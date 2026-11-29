@@ -4,6 +4,7 @@ import { Interface } from 'ethers'
 import { toTokenId } from '../resources/domain/balance'
 import { toRpcQuantity } from '../resources/domain/transaction/quantity'
 import TokenLoader from './externalData/inventory/tokens'
+import { createChainEvidenceRequest } from './provider/walletCallEvidenceRPC'
 import type { Token } from './store/state'
 import {
   INCOMING_TOKEN_REFERENCE_TTL,
@@ -22,7 +23,11 @@ type DiscoveryNetwork = {
   known: ReadonlySet<string>
   incoming: IncomingTokenReference[]
 }
-type Rpc = (chainId: number, method: string, params: readonly unknown[]) => Promise<unknown>
+type Rpc = (
+  chainId: number,
+  method: 'eth_call' | 'eth_getBlockByNumber' | 'eth_getCode',
+  params: readonly unknown[]
+) => Promise<unknown>
 type DiscoveredToken = Omit<Token, 'logoURI'> & { balance: string }
 type Target = { address: string; receipt?: IncomingTokenReference; skip: boolean }
 
@@ -39,6 +44,10 @@ const word = /^0x[0-9a-fA-F]{64}$/u
 const tokenText = (value: unknown, max: number) => {
   const text = typeof value === 'string' ? value.replace(/[\p{Cc}\p{Cf}]/gu, '').trim() : ''
   return text && text.length <= max ? text : undefined
+}
+
+export function createTokenDiscoveryRPC(connection: Parameters<typeof createChainEvidenceRequest>[0]): Rpc {
+  return createChainEvidenceRequest(connection, { timeoutMs: 8_000 })
 }
 
 export function createTokenDiscovery({
