@@ -314,7 +314,9 @@ the configured RPC connection.
 
 Token multicalls use at most 200 calls per batch. For each account on each network,
 discovery and tracked reads each run at most two batches at once. Native balance
-reads run separately.
+reads run separately. Base and Robinhood Chain use Multicall3 for catalog
+discovery and direct reads for tracked tokens. If Multicall3 is unavailable,
+the worker can still refresh tracked tokens through the configured RPC.
 
 Wren combines unchanged requests during a read and keeps successful batches.
 Token additions and metadata edits trigger a follow-up read. Tracked results with pending
@@ -324,6 +326,9 @@ units, names and artwork.
 The parent allows 12 seconds per RPC request. The worker waits five more seconds
 for the parent's reply over IPC. Wren discards late replies. An unresponsive RPC
 can still prevent discovery.
+
+The parent probes the worker every 20 seconds and replaces it after three
+unanswered probes. The worker exits when its parent IPC channel closes.
 
 ### Networks, content, and Earn
 

@@ -27,7 +27,6 @@ import { isYearnSystemToken } from '../../yearn/catalog'
 import type { Token } from '../../store/state'
 import type EthereumProvider from 'ethereum-provider'
 
-let heartbeat: NodeJS.Timeout
 let balances: BalanceLoader
 
 const tokenLoader = new TokenLoader()
@@ -261,7 +260,7 @@ async function loadTokenBalances(address: Address, tokens: Token[], kind: 'disco
           if (kind === 'tracked') {
             for (const token of targets) read.requested.set(toTokenId(token), token)
           }
-          const loaded = await balances.getTokenBalances(address, targets)
+          const loaded = await balances.getTokenBalances(address, targets, kind)
           const tokenBalances = loaded.filter((balance) =>
             kind === 'discovery' ? BigInt(balance.balance) > 0n : !read.pending.has(toTokenId(balance))
           )
@@ -281,7 +280,7 @@ async function tokenBalanceScan(address: Address, tokensToOmit: Token[] = [], ch
     // for chains that support multicall, we can attempt to load every token that we know about,
     // for all other chains we need to call each contract individually so don't scan every contract
     const omitSet = new Set(tokensToOmit.map(toTokenId))
-    const eligibleChains = chains.filter(chainSupportsScan)
+    const eligibleChains = chains.filter((chainId) => chainSupportsScan(chainId, 'discovery'))
     const tokenList = tokenLoader.getTokens(eligibleChains)
     const tokens = tokenList.filter((token) => !omitSet.has(toTokenId(token)))
 
@@ -313,20 +312,10 @@ async function chainBalanceScan(address: string, chains: { chainId: number; deci
   }
 }
 
-function disconnect() {
+process.once('disconnect', () => {
   rpcProvider.close()
-  if (process.connected) process.disconnect()
-  process.kill(process.pid, 'SIGHUP')
-}
-
-function resetHeartbeat() {
-  clearTimeout(heartbeat)
-
-  heartbeat = setTimeout(() => {
-    log.warn('no heartbeat received in 60 seconds, worker exiting')
-    disconnect()
-  }, 60 * 1000)
-}
+  process.exit(0)
+})
 
 process.on('message', (value: unknown) => {
   const message = parseBalancesWorkerCommand(value)
@@ -343,7 +332,7 @@ process.on('message', (value: unknown) => {
 
   switch (message.command) {
     case 'heartbeat':
-      resetHeartbeat()
+      sendToMainProcess({ type: 'heartbeat' })
       break
     case 'rpcResponse':
       rpcProvider.handleResponse(message.args[0])
@@ -365,5 +354,5 @@ process.on('message', (value: unknown) => {
 
 void start().catch((error) => {
   log.error('could not start balances worker', error)
-  disconnect()
+  process.exit(1)
 })

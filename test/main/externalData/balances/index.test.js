@@ -72,6 +72,31 @@ it('scans for balances every 10 minutes when paused', () => {
   expect(balancesController.updateKnownTokenBalances).toHaveBeenCalledTimes(1)
 })
 
+it('cancels a scheduled worker restart when balances stop', () => {
+  const newController = balancesController.default
+  const count = newController.mock.calls.length
+
+  balancesController.emit('close')
+  balances.stop()
+  jest.advanceTimersByTime(5_000)
+
+  expect(newController).toHaveBeenCalledTimes(count)
+})
+
+it('resumes scanning the selected account when a failed worker is replaced', () => {
+  const newController = balancesController.default
+  const count = newController.mock.calls.length
+  store.set('selected.current', address)
+  balancesController.isRunning.mockReturnValue(true)
+
+  balancesController.emit('close')
+  jest.advanceTimersByTime(5_000)
+  jest.advanceTimersByTime(1)
+
+  expect(newController).toHaveBeenCalledTimes(count + 1)
+  expect(balancesController.scanForTokenBalances).toHaveBeenCalledWith(address, expect.any(Array), [10])
+})
+
 it('tracks curated Yearn assets and shares without adding them as custom tokens', () => {
   store.set('main.networks.ethereum.1', {
     id: 1,

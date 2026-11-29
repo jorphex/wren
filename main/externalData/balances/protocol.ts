@@ -135,6 +135,7 @@ const BalancesWorkerEventSchema = z.union([
   BalanceRpcRequestSchema,
   z.discriminatedUnion('type', [
     z.object({ type: z.literal('ready') }),
+    z.object({ type: z.literal('heartbeat') }),
     z.object({
       type: z.literal('tokenBalances'),
       address: AddressSchema,
@@ -158,6 +159,7 @@ export type BalanceRpcRequest = z.infer<typeof BalanceRpcRequestSchema>
 export type BalanceRpcResponse = z.infer<typeof BalanceRpcResponseSchema>
 export type BalancesWorkerEvent =
   | { type: 'ready' }
+  | { type: 'heartbeat' }
   | BalanceRpcRequest
   | { type: 'tokenBalances'; address: Address; balances: TokenBalance[] }
   | { type: 'tokenBlacklist'; address: Address; tokens: Token[] }

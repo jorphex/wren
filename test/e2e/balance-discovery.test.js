@@ -161,6 +161,82 @@ it('keeps a saved custom balance when its contract is excluded from default disc
   evidence.push({ case: 'discovery-exclusion-with-custom-tracking', cached, refreshed })
 })
 
+it.each([8453, 4663])(
+  'discovers catalog balances on chain %i and can refresh saved tokens without Multicall',
+  async (chainId) => {
+    const catalog = new TokenLoader().getTokens([chainId])
+    const expectedBatches = Math.ceil((catalog.length - 1) / 200)
+    const [sample, saved] = catalog
+    const custom = { ...saved, name: 'My token', symbol: 'MINE', decimals: 2 }
+    const balance = erc20.encodeFunctionResult('balanceOf', [123n])
+    const queried = []
+    const batchSizes = []
+    const directCalls = []
+    let multicallAvailable = true
+    server = await startJsonRpcFixture(({ params }) => {
+      const [{ to, data }] = params
+      if (to.toLowerCase() !== '0xca11bde05977b3631167028862be2a173976ca11') {
+        directCalls.push(to.toLowerCase())
+        return { result: balance }
+      }
+      const [, calls] = multicall.decodeFunctionData('tryAggregate', data)
+      batchSizes.push(calls.length)
+      if (!multicallAvailable) return { result: '0x' }
+      return {
+        result: multicall.encodeFunctionResult('tryAggregate', [
+          calls.map(({ target }) => {
+            const address = target.toLowerCase()
+            queried.push(address)
+            if (address === sample.address) return [true, balance]
+            if (address === catalog[2].address) return [true, '0x']
+            return [false, '0x']
+          })
+        ])
+      }
+    })
+    const rpc = createDappClient(server.url, 'https://catalog-refresh.invalid')
+    worker = balanceWorkerHarness({
+      connections: { ethereum: { [chainId]: {} } },
+      send(payload, callback, target) {
+        expect(target).toEqual({ type: 'ethereum', id: chainId })
+        rpc.request(payload.method, payload.params).then(
+          (result) => callback({ result }),
+          (error) => callback({ error })
+        )
+      }
+    })
+    const scan = async () => {
+      const result = new Promise((resolve) => {
+        worker.controller.once('tokenBalances', (_owner, balances) => resolve(balances))
+      })
+      worker.controller.scanForTokenBalances(account, [custom], [chainId])
+      return result
+    }
+    await waitUntil(() => worker.events.some(({ name }) => name === 'ready'))
+    await expect(scan()).resolves.toEqual([expect.objectContaining({ address: sample.address, chainId })])
+    expect(batchSizes).toHaveLength(expectedBatches)
+    expect(Math.max(...batchSizes)).toBeLessThanOrEqual(200)
+    expect(new Set(queried)).toEqual(
+      new Set(catalog.map(({ address }) => address).filter((address) => address !== custom.address))
+    )
+
+    multicallAvailable = false
+    await expect(scan()).resolves.toEqual([])
+    expect(batchSizes).toHaveLength(2 * expectedBatches)
+    expect(directCalls).toEqual([])
+
+    worker.controller.updateKnownTokenBalances(account, [custom])
+    await waitUntil(() => worker.events.filter(({ name }) => name === 'tokenBalances').length === 3)
+    const refreshed = worker.events.filter(({ name }) => name === 'tokenBalances').at(-1).args[1]
+    expect(refreshed).toEqual([
+      expect.objectContaining({ ...custom, balance: '0x7b', displayBalance: '1.23' })
+    ])
+    expect(directCalls).toEqual([custom.address])
+    expect(batchSizes).toHaveLength(2 * expectedBatches)
+  },
+  20_000
+)
+
 it.each([
   { chainId: 1, address: '0x720cd16b011b987da3518fbf38c3071d4f0d1495' },
   { chainId: 42161, address: '0x63806c056fa458c548fb416b15e358a9d685710a' },
@@ -407,7 +483,7 @@ it('lets the parent timeout arrive over delayed IPC before the worker watchdog',
   expect(warnings).not.toEqual(
     expect.arrayContaining([expect.stringContaining('unknown balance RPC request')])
   )
-  expect(warnings).not.toEqual(expect.arrayContaining([expect.stringContaining('no heartbeat')]))
+  expect(worker.controller.isRunning()).toBe(true)
   const settled = worker.events.find(({ name }) => name === 'tokenBalances')
   expect(settled.args[1]).toEqual([])
   expect(worker.rpcResponses[0].response.error.code).toBe(-32002)

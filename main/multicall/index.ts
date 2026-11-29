@@ -137,8 +137,9 @@ async function tryAggregate<R, T>(calls: Call<R, T>[], config: MulticallConfig) 
 }
 
 // public functions
-export function supportsChain(chainId: number) {
-  return chainId in multicallAddresses
+export function supportsChain(chainId: number, kind: 'discovery' | 'tracked') {
+  const deployment = multicallAddresses[chainId]
+  return !!deployment && (kind === 'discovery' || !deployment.discoveryOnly)
 }
 
 export default function (chainId: number, eth: EthereumProvider) {
