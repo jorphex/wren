@@ -12,6 +12,7 @@ import store from '../../../main/store'
 import { commitMainState } from '../../../main/store/persist'
 import chainConfig from '../../../main/chains/config'
 import { hasSubscriptionPermission } from '../../../main/provider/subscriptions'
+import { revokeNftApprovalData } from '../../../main/tokenApprovals/authority'
 import { toRpcQuantity } from '../../../resources/domain/transaction/quantity'
 import { gweiToHex } from '../../../resources/utils'
 import { Type as SignerType } from '../../../resources/domain/signer'
@@ -24,7 +25,13 @@ import { showWalletCallStatus } from '../../../main/provider/walletCallStatusVie
 import { ApprovalType } from '../../../resources/constants'
 import { bindRequestSignal } from '../../../main/provider/requestSignal'
 import { createAccountPermission } from '../../../main/provider/permissions'
-import { FRAME_SEND_ORIGIN, WREN_DEPLOY_ORIGIN, originIdForInvoker } from '../../../resources/domain/origin'
+import {
+  FRAME_SEND_ORIGIN,
+  WREN_DEPLOY_ORIGIN,
+  WREN_INTERNAL_ORIGIN,
+  originIdForInvoker,
+  originIdForName
+} from '../../../resources/domain/origin'
 import { GasFeesSource } from '../../../resources/domain/transaction'
 import recentRecipientsRuntime from '../../../main/recentRecipients/runtime'
 import { generatePeerAuthKeyPair, peerAuthClientBundleFingerprint } from '../../../main/api/peerAuth'
@@ -3740,6 +3747,57 @@ describe('#send', () => {
           }
         }
       )
+    })
+
+    it('admits exact NFT revocation evidence in an ordinary internal transaction review', async () => {
+      const nftRevocation = { kind: 'nft-token', token: tx.to.toLowerCase(), tokenId: '42' }
+      const data = revokeNftApprovalData(nftRevocation)
+      const handlerId = await new Promise((resolve, reject) => {
+        provider.sendTransaction(
+          {
+            jsonrpc: '2.0',
+            id: 18,
+            method: 'eth_sendTransaction',
+            params: [{ ...tx, data, value: '0x0' }],
+            _origin: originIdForName(WREN_INTERNAL_ORIGIN)
+          },
+          (response) => {
+            if (response?.error) reject(new Error(response.error.message))
+          },
+          { type: 'ethereum', id: 1 },
+          resolve,
+          { nftRevocation }
+        )
+      })
+      expect(accountRequests[0]).toMatchObject({
+        handlerId,
+        type: 'transaction',
+        nftRevocation,
+        recognizedActions: [],
+        data: { data, value: '0x0' }
+      })
+      expect(Object.isFrozen(accountRequests[0].nftRevocation)).toBe(true)
+    })
+
+    it('rejects NFT revocation evidence when the transaction uses different calldata', async () => {
+      const nftRevocation = { kind: 'nft-token', token: tx.to.toLowerCase(), tokenId: '42' }
+      const response = await new Promise((resolve) => {
+        provider.sendTransaction(
+          {
+            jsonrpc: '2.0',
+            id: 18,
+            method: 'eth_sendTransaction',
+            params: [{ ...tx, data: '0x', value: '0x0' }],
+            _origin: originIdForName(WREN_INTERNAL_ORIGIN)
+          },
+          resolve,
+          { type: 'ethereum', id: 1 },
+          undefined,
+          { nftRevocation }
+        )
+      })
+      expect(response.error.message).toMatch(/NFT revocation does not match the checked permission/i)
+      expect(accountRequests).toHaveLength(0)
     })
 
     it('admits, approves, signs, and broadcasts a managed Send transaction once', (done) => {

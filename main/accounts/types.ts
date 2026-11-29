@@ -166,6 +166,7 @@ export interface TransactionRequest extends AccountRequest<'transaction'> {
   nativeMax?: NativeMaxTrustedMetadata
   recentRecipient?: RecentRecipientTrustedMetadata
   deployment?: DeploymentTrustedMetadata
+  nftRevocation?: import('../tokenApprovals/authority').NftApprovalRevocation
   submission?: Readonly<{
     status: 'unconfirmed'
     detail: string

@@ -434,53 +434,58 @@ recovery; Speed Up remains constrained.
 
 #### Observed token approvals
 
-Wren keeps at most 500 observed ERC-20 approval pairs for one year. Records contain
-the account, chain, token, spender, observation time and transaction hashes.
-The hashes support execution checks after scan catch-up. Amounts and calldata
-are not stored. Records are excluded from renderer bootstrap state, profile
-backups and diagnostics. Account removal and **Forget observed approvals** delete them.
+Wren keeps up to 500 observed permissions for one year. Records contain the
+account, chain, contract, spender or operator, optional NFT token ID,
+observation time and transaction hashes. Hashes tie execution checks to the
+record. Current amounts and calldata are absent from persisted records. Profile
+backups, diagnostics and renderer bootstrap exclude the records. Account
+removal and **Forget observed approvals** delete them.
 
-Pairs come from Wren broadcast attempts and successful direct calls found by
-Activity. Wren saves the signed hash before sending, including attempts with a
-missing RPC reply. This records an attempt, not a confirmed allowance.
-External calls use Activity's block and receipt checks. Observations and scan
-progress are saved together. Replayed calls keep one record. Clearing the list
-also excludes calls from an unfinished scan.
+Discovery uses local submission references and canonical receipt events.
+A contract-scoped historical lookup sends the account topic, contract and
+range to the configured RPC. An event identifies a candidate for a current-state
+check. Wren saves live observations and scanner progress together, deduplicates
+by permission identity and fences observations from an unfinished scan when
+the account forgets approvals.
 
-Refresh checks at most 20 pairs through the configured RPC. It runs four reads
-at once, each with a five-second deadline. Results stay in memory for one minute.
-Missing, malformed or failed replies show unavailable, never zero.
-Execution evidence triggers a fresh check. Observed changes, receipt updates
-and reorgs clear the affected cached values. Receipt approval events match known
-pairs, but event amounts are not used as current allowances.
+Refresh checks at most 20 permissions, with four concurrent reads and a
+five-second deadline per permission. ERC-20 reads allowance. ERC-721 token
+permission checks ownership and approval at the same canonical block hash.
+Collection permissions use the standard operator query. Checks stay in memory
+for one minute. An RPC failure or invalid response shows unavailable. Execution
+evidence triggers fresh checks and relevant reorgs invalidate the cache.
 Late replies cannot restore cleared history or replace a newer check.
-Queued reads stop after history or account removal.
 
-Revocation rechecks the selected account and allowance, then queues the exact
-token's `approve(spender, 0)` through normal transaction review. It does not sign,
-broadcast, or retry automatically. RPC evidence does not prove token semantics.
-The list does not discover older approvals, NFT authority, or signed permits.
+Revocation rechecks current permission and queues standard ERC-20 zero allowance,
+ERC-721 zero-address approval for the token ID or NFT operator removal through
+normal transaction review. The normal signer and broadcast boundaries apply.
+RPC evidence alone cannot prove contract semantics. Unused permit signatures
+follow their own nonce and expiry rules and live outside onchain allowance
+enumeration.
 
 #### Account activity monitoring
 
-The desktop reads blocks, receipts, and filtered transfer logs through each enabled,
-connected RPC. Filters contain saved addresses. No indexer or Wren backend is used.
-First use starts at the current chain position. Subsequent runs resume saved progress.
-The scanner waits two blocks, checks block ancestry and receipt identity, and replays
-changed branches. This delay is not finality; an entry can later become reorged.
+The desktop reads blocks, receipts and account-topic logs through each enabled,
+connected RPC. Complete block receipts can supply event evidence when a provider
+restricts log queries. First use starts from the current chain position. On later
+runs the scanner resumes from its checkpoint. It waits two blocks, validates
+ancestry and receipt identity and replays changed branches. Live entries can
+later become reorged.
 
-Work is limited to 20 blocks per network pass and 500 watched addresses. Block summaries
-skip irrelevant log queries. Responses are validated before advancing progress. Cursor
-history holds 12 block hashes and up to 1,000 notification hashes per network; the existing
-Activity retention applies to records. Cursors stay out of renderer state and backups. Observed transaction evidence stays
-in the main process until the Activity details lookup; renderer summaries carry the action and source.
-Wren-owned transaction references avoid duplicate entries for the submitting account.
+Live passes cover up to 20 blocks per network and 500 saved addresses. Block blooms
+can skip irrelevant event lookups. The cursor stores 12 block hashes and up to
+1,000 notification hashes per network. Cursors stay out of renderer state and backups.
+Observed evidence stays in the main process until Activity details are requested.
+Wren-owned transaction references prevent duplicate entries for the sender.
 
-Standard transfer events and recognised call selectors describe reported activity;
-they do not establish token value or prove a contract's intent. Internal traces and
-arbitrary indirect effects are not scanned. Alerts report mined activity and do not
-prevent execution. Catch-up alerts are grouped per network pass and omit account
-addresses and amounts.
+Explicit historical searches use one saved address and the selected configured
+RPC, up to 20 finalized blocks per page. Verified matches enter the same bounded
+Activity history. History scans leave cursor progress and incoming token discovery
+references intact. Alerts follow the live direct transaction and transfer path,
+are grouped by network and omit account addresses and amounts. Standard events
+and recognized call selectors describe what the RPC reported. See
+[RPC coverage](RPC_COMPATIBILITY.md#activity-and-approval-evidence) for trace and
+provider limits.
 
 #### Remote services and content
 

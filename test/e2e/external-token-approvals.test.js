@@ -1,6 +1,12 @@
-import { Interface } from 'ethers'
+import { Interface, id, keccak256, zeroPadValue } from 'ethers'
 
 import actions from '../../main/store/actions'
+import { createAccountActivityRPC } from '../../main/accountActivity/rpc'
+import {
+  createChainEvidenceRequest,
+  createWalletCallEvidenceRPC
+} from '../../main/provider/walletCallEvidenceRPC'
+import { TokenApprovalRevocations } from '../../main/tokenApprovals/revocations'
 import { createAccountActivityScanner } from '../../main/accountActivity/scanner'
 import { createTokenDiscovery } from '../../main/tokenDiscovery'
 import TokenLoader from '../../main/externalData/inventory/tokens'
@@ -21,6 +27,28 @@ const abi = new Interface([
   'function decimals() view returns (uint8)',
   'function totalSupply() view returns (uint256)'
 ])
+const nft = new Interface([
+  'function ownerOf(uint256) view returns (address)',
+  'function getApproved(uint256) view returns (address)',
+  'function isApprovedForAll(address,address) view returns (bool)',
+  'function setApprovalForAll(address,bool)',
+  'event Approval(address indexed owner, address indexed spender, uint256 indexed tokenId)',
+  'event ApprovalForAll(address indexed owner, address indexed operator, bool approved)'
+])
+const erc20Approval = new Interface([
+  'event Approval(address indexed owner, address indexed spender, uint256 value)'
+])
+const zero = '0x' + '0'.repeat(40)
+const blockBloom = (...values) => {
+  let result = 0n
+  for (const value of values) {
+    const hash = keccak256(value).slice(2)
+    for (const offset of [0, 4, 8])
+      result |= 1n << BigInt(parseInt(hash.slice(offset, offset + 4), 16) & 2047)
+  }
+  return `0x${result.toString(16).padStart(512, '0')}`
+}
+const event = (contract, name, values) => ({ address: TARGET, ...contract.encodeEventLog(name, values) })
 let fixtureSequence = 0
 let f
 
@@ -28,6 +56,14 @@ async function fixture() {
   const storage = profileStorage(`external-approvals-${++fixtureSequence}.json`)
   storage.save({ main: { activity: [], observedTokenApprovals: [], accountActivityCursors: {} } })
   let head = 2
+  let finalized = 0
+  let allowBulk = false
+  let corruptBulk = false
+  let clearedAt = 0
+  const blooms = new Map()
+  let nftOwner = ACCOUNT
+  let nftSpender = spender
+  let operatorApproved = true
   let active = true
   let accounts = [ACCOUNT]
   let amount = 125n
@@ -44,24 +80,62 @@ async function fixture() {
   const upstream = await startJsonRpcFixture(async ({ method, params }) => {
     if (method === 'eth_blockNumber') return { result: hex(head) }
     if (method === 'eth_getBlockByNumber') {
-      const number = Number(BigInt(params[0]))
-      await beforeHeader(number, params[1])
+      const number =
+        params[0] === 'finalized' ? finalized : params[0] === 'latest' ? head : Number(BigInt(params[0]))
+      await beforeHeader(number, params[1], params[0])
       return {
         result: {
           number: hex(number),
           hash: blockHash(number),
           parentHash: blockHash(number - 1),
           timestamp: hex(Math.floor(Date.now() / 1000) - 100 + number),
-          logsBloom: `0x${'0'.repeat(512)}`,
+          logsBloom: blooms.get(number) || blockBloom(),
           transactions: transactions.get(number) || []
         }
       }
     }
-    if (method === 'eth_getLogs') return { result: [] }
+    if (method === 'eth_getLogs') {
+      const [filter] = params
+      if (!filter.address) return { error: { code: -32701, message: 'Please specify an address' } }
+      const entries = []
+      for (const receipt of receipts.values()) {
+        const height = BigInt(receipt.blockNumber)
+        if (height < BigInt(filter.fromBlock) || height > BigInt(filter.toBlock)) continue
+        for (const log of receipt.logs) {
+          if (
+            filter.address === log.address &&
+            filter.topics[0].includes(log.topics[0]) &&
+            filter.topics[1] === log.topics[1]
+          ) {
+            entries.push({
+              transactionHash: receipt.transactionHash,
+              blockHash: receipt.blockHash,
+              blockNumber: receipt.blockNumber
+            })
+          }
+        }
+      }
+      return { result: entries }
+    }
+    if (method === 'eth_getBlockReceipts') {
+      if (!allowBulk) return { error: { code: -32601, message: 'Method unavailable' } }
+      const result = [...receipts.values()].filter((receipt) => receipt.blockNumber === params[0])
+      return { result: corruptBulk ? result.slice(1) : result }
+    }
     if (method === 'eth_getTransactionReceipt') return { result: receiptTransform(receipts.get(params[0])) }
     if (method === 'eth_getCode') return { result: '0x6000' }
     if (method === 'eth_call') {
-      const call = abi.getFunction(params[0].data.slice(0, 10))
+      const selector = params[0].data.slice(0, 10)
+      const nftCall = nft.getFunction(selector)
+      if (nftCall) {
+        if (nftCall.name !== 'isApprovedForAll') {
+          expect(params[1]).toEqual({ blockHash: blockHash(head), requireCanonical: true })
+          expect(nft.decodeFunctionData(nftCall, params[0].data)[0]).toBe(42n)
+        }
+        const values = { ownerOf: nftOwner, getApproved: nftSpender, isApprovedForAll: operatorApproved }
+        return { result: nft.encodeFunctionResult(nftCall, [values[nftCall.name]]) }
+      }
+      const call = abi.getFunction(selector)
       if (call?.name === 'balanceOf') {
         expect(abi.decodeFunctionData('balanceOf', params[0].data)[0].toLowerCase()).toBe(ACCOUNT)
         return { result: abi.encodeFunctionResult('balanceOf', [tokenBalance]) }
@@ -95,34 +169,45 @@ async function fixture() {
     }
   }
   const service = new TokenApprovalsService(approvalDependencies)
+  const connection = {
+    send(payload, done, targetChain) {
+      expect(targetChain).toEqual({ type: 'ethereum', id: 1 })
+      void rpc.request(payload.method, payload.params).then(
+        (result) => done({ id: payload.id, jsonrpc: '2.0', result }),
+        (error) =>
+          done({ id: payload.id, jsonrpc: '2.0', error: { code: error.code, message: error.message } })
+      )
+    }
+  }
+  const persistAction = (action, ...args) => {
+    const state = storage.load()
+    actions[action](
+      (path, update) => {
+        const keys = path.split('.')
+        const key = keys.pop()
+        const parent = keys.reduce((object, item) => object[item], state)
+        parent[key] = update(parent[key])
+      },
+      ...args
+    )
+    storage.save(state)
+  }
   const deps = {
-    rpc: (chainId, method, params) => {
-      expect(chainId).toBe(1)
-      return rpc.request(method, params)
-    },
+    rpc: createAccountActivityRPC(connection),
     accounts: () => accounts,
     active: () => active,
     cursor: (chainId) => storage.load().main.accountActivityCursors[chainId],
-    clearedAt: () => 0,
+    clearedAt: () => clearedAt,
     localActivity: () => undefined,
     tokenApprovals: service,
     commit: (chainId, cursor, entries, reorgAfter, approvals) => {
       if (failCommit && entries.length) throw new Error('Simulated commit failure')
-      const state = storage.load()
-      actions.commitAccountActivity(
-        (path, update) => {
-          const keys = path.split('.')
-          const key = keys.pop()
-          const parent = keys.reduce((object, item) => object[item], state)
-          parent[key] = update(parent[key])
-        },
-        chainId,
-        cursor,
-        entries,
-        reorgAfter,
-        approvals
-      )
-      storage.save(state)
+      persistAction('commitAccountActivity', chainId, cursor, entries, reorgAfter, approvals)
+    },
+    commitHistory: (chainId, entries, approvals) => {
+      expect(chainId).toBe(1)
+      if (failCommit) throw new Error('Simulated commit failure')
+      persistAction('commitHistoricalActivity', entries, approvals)
     },
     notify: (entry) => notifications.push(entry)
   }
@@ -163,6 +248,23 @@ async function fixture() {
       return restarted
     },
     head: (value) => (head = value),
+    finalized: (value) => (finalized = value),
+    clear: () => {
+      clearedAt = Date.now()
+      persistAction('clearActivity')
+    },
+    bulk: (value, corrupt = false) => {
+      allowBulk = value
+      corruptBulk = corrupt
+    },
+    bloom: (height, ...logs) => blooms.set(height, blockBloom(...logs.flatMap(({ topics }) => topics))),
+    nftAuthority: ({ owner = ACCOUNT, approved = spender, operator = true }) => {
+      nftOwner = owner
+      nftSpender = approved
+      operatorApproved = operator
+    },
+    connection,
+    discoveryRpc: createChainEvidenceRequest(connection),
     amount: (value) => (amount = value),
     tokenBalance: (value) => (tokenBalance = value),
     accounts: (value) => (accounts = value),
@@ -374,7 +476,7 @@ it('previews canonical incoming tokens after restart and tracks only a selected 
     known: new Set(),
     incoming: f.storage.load().main.accountActivityCursors[1].incomingTokens || []
   })
-  const discovery = createTokenDiscovery({ rpc: f.deps.rpc, getNetwork: network, track })
+  const discovery = createTokenDiscovery({ rpc: f.discoveryRpc, getNetwork: network, track })
   const scope = { account: ACCOUNT, chainId: 1, source: 'activity' }
   const result = await discovery.preview(scope, 0)
   expect(result.matches).toEqual([
@@ -422,7 +524,7 @@ it('paginates catalog checks and keeps exclusions and tracked tokens out of the 
   const known = new Set([`1:${tokens[2].address}`])
   const track = jest.fn()
   const discovery = createTokenDiscovery({
-    rpc: f.deps.rpc,
+    rpc: f.discoveryRpc,
     getNetwork: () => ({ routes: 'first RPC', incoming: [], known }),
     catalog: new TokenLoader(tokens),
     track
@@ -436,4 +538,206 @@ it('paginates catalog checks and keeps exclusions and tracked tokens out of the 
   expect(second.matches.map(({ address }) => address)).toEqual(tokens.slice(18).map(({ address }) => address))
   expect(second.next).toBeNull()
   expect(track).not.toHaveBeenCalled()
+})
+
+const scope = { account: ACCOUNT, chainId: 1 }
+const wrappedTransfer = () => event(abi, 'Transfer', [outside, ACCOUNT, 25n])
+
+it('uses the configured-chain adapter and preserves live cursor and notifications during historical replay', async () => {
+  const walletCalls = createWalletCallEvidenceRPC(f.connection)
+  await expect(walletCalls.rpc(1, 'eth_blockNumber')).rejects.toThrow(
+    'Invalid wallet-call evidence RPC request'
+  )
+  const direct = f.tx(4, { value: '0x1', input: '0x' }, '0x0')
+  const incoming = f.tx(5, { from: outside, to: TARGET })
+  const transfer = wrappedTransfer()
+  f.receipts.get(incoming.hash).logs = [transfer]
+  f.bloom(5, transfer)
+  f.head(32)
+  f.finalized(23)
+  const cursor = f.storage.load().main.accountActivityCursors
+  expect(await f.scanner.history(scope)).toEqual({
+    status: 'partial',
+    from: 4,
+    to: 23,
+    blocks: 20,
+    matches: 1
+  })
+  expect(f.storage.load().main.activity).toMatchObject([
+    { outcome: 'failed', observed: { hash: direct.hash } }
+  ])
+
+  f.bulk(true)
+  f.failCommit(true)
+  expect(await f.scanner.history(scope)).toEqual({ status: 'unavailable' })
+  expect(f.storage.load().main.activity).toHaveLength(1)
+  f.failCommit(false)
+  for (const scanner of [f.scanner, createAccountActivityScanner(f.deps)]) {
+    expect(await scanner.history(scope)).toEqual({
+      status: 'complete',
+      from: 4,
+      to: 23,
+      blocks: 20,
+      matches: 2
+    })
+  }
+  expect(f.storage.load().main.activity.map(({ observed }) => observed.hash)).toEqual([
+    incoming.hash,
+    direct.hash
+  ])
+  expect(f.storage.load().main.accountActivityCursors).toEqual(cursor)
+  expect(f.notifications).toHaveLength(0)
+  expect(f.upstream.requests.some(({ payload }) => payload.method === 'eth_getBlockReceipts')).toBe(true)
+  expect(f.upstream.requests.some(({ payload }) => payload.method.includes('trace'))).toBe(false)
+  expect(await f.scanner.history({ ...scope, before: 4 })).toEqual({
+    status: 'complete',
+    from: 0,
+    to: 3,
+    blocks: 4,
+    matches: 0
+  })
+})
+
+it('rejects a finalized anchor change and fences Activity clearing during a history lookup', async () => {
+  f.tx(4)
+  f.finalized(6)
+  f.beforeHeader((number, full, tag) => {
+    if (number === 6 && !full && tag !== 'finalized') f.branches.set(6, 3000)
+  })
+  expect(await f.scanner.history(scope)).toEqual({ status: 'unavailable' })
+  expect(f.storage.load().main.activity).toEqual([])
+  f.beforeHeader((number, full) => {
+    if (number === 1 && full) f.clear()
+  })
+  expect(await f.scanner.history(scope)).toEqual({ status: 'cleared' })
+  expect(f.storage.load().main.activity).toEqual([])
+})
+
+it('leaves the live cursor at the last proved block when bulk receipts are incomplete and retries without duplicate alerts', async () => {
+  f.tx(3, { value: '0x1', input: '0x' })
+  const tx = f.tx(4, { from: outside, to: TARGET })
+  const transfer = wrappedTransfer()
+  f.receipts.get(tx.hash).logs = [transfer]
+  f.bloom(4, transfer)
+  f.head(6)
+  f.bulk(true, true)
+  await expect(f.scanner.scan(1)).rejects.toThrow('Activity event evidence unavailable')
+  expect(f.storage.load().main.accountActivityCursors[1].number).toBe(3)
+  expect(f.notifications).toHaveLength(1)
+  f.bulk(true)
+  await f.scanner.scan(1)
+  await f.scanner.scan(1)
+  const cursor = f.storage.load().main.accountActivityCursors[1]
+  expect(cursor.number).toBe(4)
+  expect(cursor.incomingTokens).toMatchObject([{ token: TARGET, account: ACCOUNT, blockNumber: 4 }])
+  expect(f.notifications).toHaveLength(2)
+})
+
+it('discovers relayed onchain approval events during the live scan without treating signatures as allowances', async () => {
+  const tx = f.tx(3, { from: outside, to: TARGET })
+  const approval = event(erc20Approval, 'Approval', [ACCOUNT, spender, 9999n])
+  f.receipts.get(tx.hash).logs = [approval, approval]
+  f.bloom(3, approval)
+  f.bulk(true)
+  f.head(5)
+  await f.scanner.scan(1)
+  const [candidate] = f.service.list(ACCOUNT)
+  expect(candidate).toMatchObject({ status: 'unchecked', spender })
+  expect(candidate.amount).toBeUndefined()
+  expect(f.storage.load().main.activity).toMatchObject([{ observed: { action: 'approve', hash: tx.hash } }])
+  expect(await f.service.refresh(ACCOUNT, [candidate.id])).toMatchObject([
+    { status: 'current', amount: '125' }
+  ])
+  expect(f.service.list(ACCOUNT)).toHaveLength(1)
+  expect(f.notifications).toHaveLength(0)
+  expect(
+    f.upstream.requests.some(
+      ({ payload }) =>
+        payload.method === 'eth_getLogs' &&
+        payload.params[0].topics[0].includes(id('Approval(address,address,uint256)')) &&
+        payload.params[0].topics[1].includes(zeroPadValue(ACCOUNT, 32))
+    )
+  ).toBe(true)
+})
+
+it('looks up older contract-scoped events, checks current NFT authority and queues both revocations for review', async () => {
+  f.finalized(2000)
+  f.head(2002)
+  const tx = f.tx(350, { from: outside, to: TARGET })
+  const allowanceLog = event(erc20Approval, 'Approval', [ACCOUNT, spender, 0n])
+  const tokenLog = event(nft, 'Approval', [ACCOUNT, outside, 42n])
+  const operatorLog = event(nft, 'ApprovalForAll', [ACCOUNT, spender, true])
+  f.receipts.get(tx.hash).logs = [allowanceLog, tokenLog, operatorLog, tokenLog]
+  const unavailable = f.tx(364, { from: outside, to: TARGET })
+  f.receipts.get(unavailable.hash).logs = [operatorLog]
+  f.receiptTransform((receipt) => (receipt?.transactionHash === unavailable.hash ? null : receipt))
+  const lookup = { ...scope, token: TARGET, before: 501 }
+  expect(await f.scanner.approvalHistory(lookup)).toEqual({
+    status: 'partial',
+    from: 0,
+    to: 500,
+    blocks: 501,
+    matches: 3
+  })
+  expect(f.storage.load().main.activity).toEqual([])
+  const entries = f.service.list(ACCOUNT)
+  expect(entries).toHaveLength(3)
+  const checked = await f.service.refresh(
+    ACCOUNT,
+    entries.map(({ id }) => id)
+  )
+  expect(checked).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ status: 'current', amount: '125', spender }),
+      expect.objectContaining({ kind: 'nft-token', tokenId: '42', status: 'current', amount: '1', spender }),
+      expect.objectContaining({ kind: 'nft-operator', status: 'current', amount: '1', spender })
+    ])
+  )
+  const queued = jest.fn(async () => 'standard-review')
+  const revocations = new TokenApprovalRevocations({
+    service: f.service,
+    canReview: () => true,
+    queue: queued
+  })
+  const tokenApproval = entries.find(({ kind }) => kind === 'nft-token')
+  const operator = entries.find(({ kind }) => kind === 'nft-operator')
+  for (const { id } of [tokenApproval, operator]) {
+    expect(await revocations.request(ACCOUNT, id)).toEqual({
+      type: 'transaction',
+      account: ACCOUNT,
+      handlerId: 'standard-review'
+    })
+  }
+  const [[tokenRevoke, tokenReview], [operatorRevoke, operatorReview]] = queued.mock.calls
+  expect(tokenReview).toEqual({ kind: 'nft-token', token: TARGET, tokenId: '42' })
+  expect(operatorReview).toEqual({ kind: 'nft-operator', token: TARGET, spender })
+  expect(tokenRevoke).toMatchObject({ to: TARGET, from: ACCOUNT, value: '0x0' })
+  expect(abi.decodeFunctionData('approve', tokenRevoke.data).toArray()).toEqual([zero, 42n])
+  expect(nft.decodeFunctionData('setApprovalForAll', operatorRevoke.data).toArray()).toEqual([spender, false])
+
+  f.service.observeSubmitted(tokenRevoke, hash(100))
+  f.service.observeSubmitted(operatorRevoke, hash(101))
+  f.nftAuthority({ approved: zero, operator: false })
+  await f.service.afterExecution(1, hash(100), 'confirmed')
+  await f.service.afterExecution(1, hash(101), 'confirmed')
+  expect(f.service.list(ACCOUNT)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ kind: 'nft-token', status: 'current', amount: '0' }),
+      expect.objectContaining({ kind: 'nft-operator', status: 'current', amount: '0' })
+    ])
+  )
+  expect(f.service.list(ACCOUNT)).toHaveLength(3)
+  f.nftAuthority({ owner: outside, approved: spender, operator: false })
+  await expect(revocations.request(ACCOUNT, tokenApproval.id)).rejects.toThrow('No allowance to revoke')
+})
+
+it('does not reintroduce forgotten approvals from an in-flight historical lookup', async () => {
+  f.finalized(5)
+  const tx = f.tx(3, { from: outside, to: TARGET })
+  f.receipts.get(tx.hash).logs = [event(erc20Approval, 'Approval', [ACCOUNT, spender, 100n])]
+  f.beforeHeader((number) => {
+    if (number === 3) f.service.clear(ACCOUNT)
+  })
+  expect(await f.scanner.approvalHistory({ ...scope, token: TARGET })).toEqual({ status: 'cleared' })
+  expect(f.service.list(ACCOUNT)).toEqual([])
 })

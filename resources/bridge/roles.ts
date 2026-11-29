@@ -52,7 +52,12 @@ const dashboardOnlyInvokeChannels = new Set([
 ])
 
 const trustedWindowInvokeChannels = new Set(['tray:continueContractVerification'])
-const trayOnlyInvokeChannels = new Set(['activity:clear', 'activity:details'])
+const trayOnlyInvokeChannels = new Set([
+  'activity:clear',
+  'activity:details',
+  'activity:history',
+  'approvals:history'
+])
 
 const dashboardOnlyRpcMethods = new Set([
   'createFromKeystore',

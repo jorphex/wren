@@ -3,7 +3,8 @@ import log from 'electron-log'
 import store from '../store'
 import chains from '../chains'
 import { requireStoreAction } from '../store/action'
-import { createWalletCallEvidenceRPC } from '../provider/walletCallEvidenceRPC'
+import { createAccountActivityRPC } from './rpc'
+import type { ApprovalHistoryRequest, HistoryRequest, HistoryResult } from './historySchema'
 import { createAccountActivityScanner } from './scanner'
 import { tokenApprovals } from '../tokenApprovals/runtime'
 import {
@@ -15,13 +16,14 @@ import type { OperationLifecycle } from '../store/state/types/operationLifecycle
 import type { WalletCallBatch } from '../store/state/types/walletCallBatch'
 import type { AccountActivityCursors } from '../store/state/types/accountActivity'
 
-const rpc = createWalletCallEvidenceRPC(chains).rpc
+const rpc = createAccountActivityRPC(chains)
 const accounts = () => Object.keys(store('main.accounts') || {}).map((a) => a.toLowerCase())
 const networks = () =>
   (Object.values(store('main.networks.ethereum') || {}) as Chain[]).filter(
     (chain) => chain.on && chain.connection.endpoints.some((endpoint) => endpoint.connected)
   )
 
+let scanner: ReturnType<typeof createAccountActivityScanner> | undefined
 let generation = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 let enabled = false
@@ -31,7 +33,7 @@ function start() {
   const current = ++generation
   const active = () => enabled && generation === current
   let notifications: ActivityEntry[] = []
-  const scanner = createAccountActivityScanner({
+  const currentScanner = createAccountActivityScanner({
     rpc,
     tokenApprovals,
     accounts,
@@ -74,17 +76,23 @@ function start() {
         approvals
       )
     },
+    commitHistory: (chainId, entries, approvals) => {
+      if (!active() || !networks().some((chain) => chain.id === chainId))
+        throw new Error('Activity network disconnected')
+      requireStoreAction('commitHistoricalActivity')(entries, approvals)
+    },
     notify: (entry) => {
       notifications.push(entry)
     }
   })
+  scanner = currentScanner
   const run = async () => {
     let backlog = false
     // Sequential network scans bound RPC concurrency and keep endpoints independent.
     for (const chain of networks()) {
       if (!active()) break
       try {
-        backlog = (await scanner.scan(chain.id)) || backlog
+        backlog = (await currentScanner.scan(chain.id)) || backlog
       } catch {
         if (active()) log.verbose('Account activity scan will retry', { chainId: chain.id })
       } finally {
@@ -107,8 +115,18 @@ function start() {
 }
 function stop() {
   enabled = false
+  scanner = undefined
   generation++
   clearTimeout(timer)
   timer = undefined
 }
-export default { start, stop }
+const unavailable: HistoryResult = { status: 'unavailable' }
+const canSearch = (chainId: number) => networks().some((chain) => chain.id === chainId)
+export default {
+  start,
+  stop,
+  history: (request: HistoryRequest) =>
+    canSearch(request.chainId) && scanner ? scanner.history(request) : unavailable,
+  approvalHistory: (request: ApprovalHistoryRequest) =>
+    canSearch(request.chainId) && scanner ? scanner.approvalHistory(request) : unavailable
+}

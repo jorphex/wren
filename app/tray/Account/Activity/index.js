@@ -5,6 +5,7 @@ import { formatUnits } from 'ethers'
 
 import Icon from '../../../../resources/Components/Icon'
 import DialogSurface from '../../../../resources/Components/DialogSurface'
+import HistoryLookup from '../HistoryLookup'
 import link from '../../../../resources/link'
 import {
   WREN_INTERNAL_ORIGIN,
@@ -892,6 +893,7 @@ export class Activity extends React.Component {
 
     const filtered = filterActivity(allEntries, this.state.category, this.props.filter)
     const entries = this.props.expanded ? filtered : filtered.slice(0, ACTIVITY_PREVIEW_LIMIT)
+    const networks = Object.values(this.store('main.networks.ethereum') || {}).filter(({ on }) => on)
 
     return (
       <section
@@ -923,6 +925,10 @@ export class Activity extends React.Component {
             ))}
           </div>
         )}
+
+        {this.props.expanded && networks.length ? (
+          <HistoryLookup account={this.props.account} key={this.props.account} networks={networks} />
+        ) : null}
 
         {entries.length ? (
           <ol className='activityList'>
@@ -956,14 +962,14 @@ export class Activity extends React.Component {
           </div>
         )}
 
-        {!this.props.expanded && allEntries.length ? (
+        {!this.props.expanded && (allEntries.length || networks.length) ? (
           <button
             type='button'
             className='accountContinuationRow activityContinuation'
             disabled={this.state.navigating}
             onClick={() => this.openExpanded()}
           >
-            <span>View all activity</span>
+            <span>{allEntries.length ? 'View all activity' : 'Find earlier activity'}</span>
             <Icon name='chevron-right' size={16} />
           </button>
         ) : null}

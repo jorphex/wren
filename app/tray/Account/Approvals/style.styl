@@ -42,12 +42,18 @@
 
 .tokenApprovalField
   display grid
-  grid-template-columns 60px minmax(0, 1fr)
+  grid-template-columns 80px minmax(0, 1fr)
   align-items center
   gap 8px
   > span
     color var(--wren-text-secondary)
     font-size var(--wren-type-small)
+
+.tokenApprovalId
+  min-width 0
+  overflow-wrap anywhere
+  font-family var(--wren-font-mono)
+  font-size var(--wren-type-small)
 
 .tokenApprovalAddress
   display flex
@@ -155,4 +161,4 @@
   .tokenApprovalsBody
     padding 12px
   .tokenApprovalField
-    grid-template-columns 52px minmax(0, 1fr)
+    grid-template-columns 72px minmax(0, 1fr)

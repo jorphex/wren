@@ -1,0 +1,2 @@
+export const ACTIVITY_HISTORY_BLOCKS = 20
+export const APPROVAL_HISTORY_BLOCKS = 1000

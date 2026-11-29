@@ -3194,6 +3194,25 @@ const reviewScenarios = () => [
     layoutExpectations: [{ kind: 'hidden', selector: '.accountSelectorOpen' }]
   },
   {
+    id: 'tray-account-activity-history-short-1',
+    renderer: 'tray',
+    state: 'account-activity',
+    historyLookup: 'activity',
+    scale: 1,
+    logicalWidth: 620,
+    logicalHeight: SHORT_SHELL_HEIGHT,
+    ready: '.accountHistoryLookup',
+    action: {
+      type: 'sequence',
+      steps: [
+        { type: 'clickText', text: 'Find earlier activity' },
+        { type: 'clickText', text: 'Scan recent blocks' }
+      ]
+    },
+    requiredControls: ['Find earlier activity', 'Retry scan', 'Scan older blocks'],
+    requiredText: ['Internal calls require traces.', 'Blocks 26–45', 'Partial results.', '10 blocks checked.']
+  },
+  {
     id: 'tray-account-activity-clear-full-1',
     renderer: 'tray',
     state: 'account-activity',
@@ -4326,6 +4345,30 @@ const scenarioMatrix = ({ includeReview = false } = {}) => {
       ready: '.tokenApprovalRow',
       requiredText: ['Amount hidden'],
       layoutExpectations: [{ kind: 'hidden', selector: '.tokenApprovalAmount' }]
+    },
+    {
+      id: 'tray-account-approvals-history-short-1',
+      renderer: 'tray',
+      state: 'account-approvals',
+      historyLookup: 'approvals',
+      scale: 1,
+      logicalWidth: 620,
+      logicalHeight: SHORT_SHELL_HEIGHT,
+      ready: '.accountHistoryLookup',
+      action: {
+        type: 'sequence',
+        steps: [
+          { type: 'clickText', text: 'Find older approvals' },
+          {
+            type: 'inputLabel',
+            label: 'Token or NFT contract',
+            value: '0x1111111111111111111111111111111111111111'
+          },
+          { type: 'clickText', text: 'Scan recent blocks' }
+        ]
+      },
+      requiredControls: ['Find older approvals', 'Scan older blocks', 'Revoke NFT operator approval'],
+      requiredText: ['Blocks 501–1,500', '2 approval events', 'NFT token approval', 'Current permission']
     },
     {
       id: 'tray-account-approvals-empty-full-1',

@@ -38,6 +38,7 @@ class ActivityHarness extends Activity {
     const key = path.join('.')
     if (key === 'main.activity') return this.props.entries || entries
     if (key === 'main.origins.origin-1.name') return 'garden.example'
+    if (key === 'main.networks.ethereum') return this.props.networks || {}
     if (key === 'main.networks.ethereum.1.name') return 'Ethereum'
     if (key === 'main.networks.ethereum.1') {
       return { id: 1, name: 'Ethereum', explorer: 'https://etherscan.io' }
@@ -619,4 +620,26 @@ it('shows a concise external action and keeps it searchable by source and action
   expect(screen.getByText('Outside Wren · Ethereum')).toBeTruthy()
   expect(filterActivity([external], 'all', 'deposit')).toEqual([external])
   expect(activityOriginLabel('wren:external')).toBe('Outside Wren')
+})
+
+it('offers an earlier history lookup from an empty Activity view and labels its RPC coverage', async () => {
+  const networks = { 1: { id: 1, name: 'Ethereum', on: true } }
+  const { rerender } = render(
+    <ActivityHarness account={account} entries={[]} moduleId='activity' networks={networks} />
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Find earlier activity' }))
+  expect(link.send).toHaveBeenCalledWith('nav:forward', 'panel', {
+    view: 'expandedModule',
+    data: { id: 'activity', account, title: 'Activity' }
+  })
+
+  link.invoke.mockResolvedValue({ status: 'partial', from: 26, to: 45, blocks: 10, matches: 1 })
+  rerender(
+    <ActivityHarness account={account} entries={[]} moduleId='activity' networks={networks} expanded />
+  )
+  fireEvent.click(screen.getByText('Find earlier activity'))
+  expect(screen.getByText(/Internal calls require traces/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Scan recent blocks' }))
+  expect(link.invoke).toHaveBeenCalledWith('activity:history', { account, chainId: 1 })
+  expect(await screen.findByText(/Blocks 26–45.*Partial results.*10 blocks checked/)).toBeTruthy()
 })

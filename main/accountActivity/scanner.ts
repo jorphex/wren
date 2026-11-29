@@ -1,12 +1,26 @@
 import { createHash } from 'crypto'
-import { z } from 'zod'
-import { keccak256 } from 'ethers'
 import { decodeLocalCalldata } from '../inspector/localDecode'
-import { parseSimulationEffects } from '../transaction/effects'
+import { parseSimulationEffects, type SimulationEffect } from '../transaction/effects'
 import { parseErc20ApprovalIntent } from '../../resources/domain/transaction/allowance'
-import type { ObservedTokenApprovalCall, TokenApprovalsService } from '../tokenApprovals/service'
+import type {
+  ObservedApprovalEvent,
+  ObservedTokenApprovalCall,
+  TokenApprovalsService
+} from '../tokenApprovals/service'
 import type { TokenApprovalObservation } from '../../resources/domain/tokenApprovals'
-import type { ActivityEntry } from '../store/state/types/activity'
+import { ACTIVITY_RETENTION_MS, type ActivityEntry } from '../store/state/types/activity'
+import { ACTIVITY_HISTORY_BLOCKS, APPROVAL_HISTORY_BLOCKS } from '../../resources/domain/activity/history'
+import type { ApprovalHistoryRequest, HistoryRequest, HistoryResult } from './historySchema'
+import {
+  approvalFilter,
+  Header,
+  height,
+  hex,
+  readBlocks,
+  readEventCandidates,
+  readLogs,
+  readReceipt
+} from './evidence'
 import {
   INCOMING_TOKEN_REFERENCE_TTL,
   MAX_INCOMING_TOKEN_REFERENCES,
@@ -18,75 +32,18 @@ import {
 export const ACTIVITY_BLOCK_BATCH = 20
 export const ACTIVITY_CONFIRMATION_DEPTH = 2
 const ADDRESS = /^0x[0-9a-f]{40}$/u
-const Hash = z
-  .string()
-  .regex(/^0x[0-9a-fA-F]{64}$/u)
-  .transform((value) => value.toLowerCase())
-const Address = z
-  .string()
-  .regex(/^0x[0-9a-fA-F]{40}$/u)
-  .transform((value) => value.toLowerCase())
-const Quantity = z
-  .string()
-  .regex(/^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$/u)
-  .max(66)
-  .transform((value) => value.toLowerCase())
-const Transaction = z.object({
-  hash: Hash,
-  from: Address,
-  to: Address.nullable(),
-  value: Quantity,
-  input: z
-    .string()
-    .regex(/^0x(?:[0-9a-fA-F]{2})*$/u)
-    .transform((value) => value.toLowerCase())
-})
-const Header = z.object({
-  number: Quantity,
-  hash: Hash,
-  parentHash: Hash,
-  timestamp: Quantity,
-  logsBloom: z
-    .string()
-    .regex(/^0x[0-9a-fA-F]{512}$/u)
-    .transform((value) => value.toLowerCase())
-    .optional()
-})
-const Block = Header.extend({ transactions: z.array(Transaction).max(10000) })
-const Receipt = z.object({
-  transactionHash: Hash,
-  blockHash: Hash,
-  blockNumber: Quantity,
-  status: z.enum(['0x0', '0x1']),
-  logs: z.array(z.unknown()).max(10000)
-})
-const Log = z.object({
-  transactionHash: Hash,
-  blockHash: Hash,
-  blockNumber: Quantity,
-  removed: z.boolean().optional()
-})
-const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
-const SINGLE = '0xc3d58168c5ae7397731d063d5bbf3d657854427343f4c083240f7aacaa2d0f62'
-const BATCH = '0x4a39dc06d4c0dbc64b70af90fd698a233a518aa5d07e595d983b8c0526c8f7fb'
-const hex = (n: number) => `0x${n.toString(16)}`
-const height = (value: string) => {
-  const number = Number(BigInt(Quantity.parse(value)))
-  if (!Number.isSafeInteger(number)) throw new Error('Invalid activity block height')
-  return number
-}
-function bloomContains(bloom: string, value: string) {
-  const digest = keccak256(value).slice(2)
-  const bits = BigInt(bloom)
-  return [0, 4, 8].every(
-    (offset) => (bits & (1n << BigInt(parseInt(digest.slice(offset, offset + 4), 16) & 2047))) !== 0n
-  )
-}
 export function observedActivityId(chainId: number, account: string, hash: string) {
   const digest = createHash('sha256').update(`${chainId}:${account}:${hash}`).digest('hex').slice(0, 32)
   return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-5${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20)}`
 }
 type LocalActivity = { account: string; origin: string }
+type Transfer = Extract<SimulationEffect, { type: 'transfer' }>
+type ApprovalEffect = ObservedApprovalEvent['effect']
+type ScanPurpose =
+  | { kind: 'live'; notified: string[]; incoming: (ref: IncomingTokenReference) => void; cutoff: number }
+  | { kind: 'history'; limit: number }
+
+const MAX_HISTORY_TRANSACTIONS = 100
 export interface ActivityScannerDependencies {
   rpc: (chainId: number, method: string, params: readonly unknown[]) => Promise<unknown>
   accounts: () => string[]
@@ -99,6 +56,7 @@ export interface ActivityScannerDependencies {
     reorgAfter?: number,
     approvals?: TokenApprovalObservation[]
   ) => void
+  commitHistory?: (chainId: number, entries: ActivityEntry[], approvals?: TokenApprovalObservation[]) => void
   tokenApprovals?: TokenApprovalsService
   notify: (entry: ActivityEntry) => void
   clearedAt: () => number
@@ -107,31 +65,36 @@ export interface ActivityScannerDependencies {
 
 export function createAccountActivityScanner(deps: ActivityScannerDependencies) {
   const running = new Set<number>()
-  async function scan(chainId: number): Promise<boolean> {
-    if (running.has(chainId) || !deps.active()) return false
-    running.add(chainId)
+  const chainRpc = (chainId: number) => {
     const check = () => {
       if (!deps.active()) throw new Error('Activity scanner stopped')
     }
-    const rpc = async (method: string, params: readonly unknown[]) => {
+    return async (method: string, params: readonly unknown[]) => {
       check()
       const value = await deps.rpc(chainId, method, params)
       check()
       return value
     }
+  }
+  async function scan(chainId: number): Promise<boolean> {
+    if (running.has(chainId) || !deps.active()) return false
+    running.add(chainId)
+    const rpc = chainRpc(chainId)
     const acceptApproval = deps.tokenApprovals?.captureObservationGuard()
     const commit = (
       cursor: AccountActivityCursor,
       entries: ActivityEntry[],
       reorgAfter?: number,
-      approvals: ObservedTokenApprovalCall[] = []
+      approvals: ObservedTokenApprovalCall[] = [],
+      events: ObservedApprovalEvent[] = []
     ) => {
       if (deps.tokenApprovals) {
         deps.tokenApprovals.commitActivity(
           chainId,
           approvals.filter((call) => acceptApproval?.(call.from)),
           reorgAfter,
-          (observations) => deps.commit(chainId, cursor, entries, reorgAfter, observations)
+          (observations) => deps.commit(chainId, cursor, entries, reorgAfter, observations),
+          events.filter(({ effect }) => acceptApproval?.(effect.owner))
         )
       } else deps.commit(chainId, cursor, entries, reorgAfter)
     }
@@ -145,7 +108,7 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
         )
       ].slice(0, 500)
       if (!accounts.length) return false
-      const head = height(Quantity.parse(await rpc('eth_blockNumber', [])))
+      const head = height(await rpc('eth_blockNumber', []))
       const safeHead = Math.max(0, head - ACTIVITY_CONFIRMATION_DEPTH)
       let cursor = deps.cursor(chainId)
       if (!cursor) {
@@ -211,181 +174,34 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
           .map((ref) => [incomingReferenceKey(ref), ref])
       )
       const end = Math.min(safeHead, cursor.number + ACTIVITY_BLOCK_BATCH)
-      const blocks: Array<z.infer<typeof Block>> = []
-      let parentHash = cursor.hash
-      for (let number = cursor.number + 1; number <= end; number++) {
-        const block = Block.parse(await rpc('eth_getBlockByNumber', [hex(number), true]))
-        if (height(block.number) !== number || block.parentHash !== parentHash)
-          throw new Error('Activity block ancestry changed')
-        blocks.push(block)
-        parentHash = block.hash
-      }
+      const blocks = await readBlocks(rpc, cursor.number + 1, end, cursor.hash)
       const eligible = accounts.filter((account) => end >= cursor!.watchFrom[account]!)
-      const transfersByBlock = new Map<number, Set<string>>()
-      for (let offset = 0; blocks.length && offset < eligible.length; offset += 50) {
-        const topics = eligible
-          .slice(offset, offset + 50)
-          .map((account) => `0x${account.slice(2).padStart(64, '0')}`)
-        for (const filter of [
-          [TRANSFER, topics],
-          [TRANSFER, null, topics],
-          [[SINGLE, BATCH], null, topics],
-          [[SINGLE, BATCH], null, null, topics]
-        ]) {
-          const possible = blocks.some(
-            (block) =>
-              !block.logsBloom ||
-              filter.every(
-                (topic) =>
-                  topic === null ||
-                  (Array.isArray(topic) ? topic : [topic]).some((value) =>
-                    bloomContains(block.logsBloom!, value)
-                  )
-              )
-          )
-          if (!possible) continue
-          const logs = z
-            .array(Log)
-            .max(10000)
-            .parse(
-              await rpc('eth_getLogs', [
-                { fromBlock: hex(cursor.number + 1), toBlock: hex(end), topics: filter }
-              ])
-            )
-          for (const log of logs) {
-            const number = height(log.blockNumber)
-            const block = blocks[number - cursor.number - 1]
-            if (log.removed || !block || log.blockHash !== block.hash)
-              throw new Error('Activity log block mismatch')
-            const hashes = transfersByBlock.get(number) ?? new Set<string>()
-            hashes.add(log.transactionHash)
-            transfersByBlock.set(number, hashes)
-          }
-        }
-      }
-      for (const block of blocks) {
-        const number = height(block.number)
+      const candidates = await readEventCandidates(rpc, blocks, eligible)
+      for (const evidence of candidates) {
+        const number = height(evidence.block.number)
         const watched = accounts.filter((account) => number >= cursor!.watchFrom[account]!)
-        const transactionsByHash = new Map(block.transactions.map((tx) => [tx.hash, tx]))
-        const candidates = new Set(
-          block.transactions
-            .filter((tx) => watched.includes(tx.from) || (tx.to && watched.includes(tx.to)))
-            .map((tx) => tx.hash)
+        if (watched.length && evidence.partial) throw new Error('Activity event evidence unavailable')
+        const { entries, approvals, events, notifications, notified } = await materialize(
+          rpc,
+          chainId,
+          evidence,
+          watched,
+          {
+            kind: 'live',
+            notified: cursor.notified,
+            cutoff,
+            incoming: (ref) => {
+              const key = incomingReferenceKey(ref)
+              incoming.delete(key)
+              incoming.set(key, ref)
+              if (incoming.size > MAX_INCOMING_TOKEN_REFERENCES) {
+                const oldest = incoming.keys().next().value
+                if (oldest) incoming.delete(oldest)
+              }
+            }
+          }
         )
-        if (watched.length) transfersByBlock.get(number)?.forEach((hash) => candidates.add(hash))
-        const entries: ActivityEntry[] = []
-        const approvals: ObservedTokenApprovalCall[] = []
-        const notifications: ActivityEntry[] = []
-        const notified: Set<string> = new Set(cursor.notified)
-        for (const hash of candidates) {
-          const tx = transactionsByHash.get(hash)
-          if (!tx) throw new Error('Activity log transaction missing from block')
-          const receipt = Receipt.parse(await rpc('eth_getTransactionReceipt', [hash]))
-          if (
-            receipt.transactionHash !== hash ||
-            receipt.blockHash !== block.hash ||
-            height(receipt.blockNumber) !== number
-          )
-            throw new Error('Activity receipt block mismatch')
-          const effects =
-            receipt.status === '0x1'
-              ? receipt.logs
-                  .flatMap((log) => parseSimulationEffects([log]).effects)
-                  .filter((e) => e.type === 'transfer')
-              : []
-          const local = deps.localActivity(chainId, hash)
-          const decoded =
-            tx.input.length <= 524290 ? decodeLocalCalldata(tx.input) : { status: 'unavailable' as const }
-          if (
-            receipt.status === '0x1' &&
-            tx.to &&
-            watched.includes(tx.from) &&
-            local?.account !== tx.from &&
-            parseErc20ApprovalIntent(tx.input)
-          ) {
-            approvals.push({ from: tx.from, to: tx.to, data: tx.input, hash })
-          }
-          const timestamp = height(block.timestamp) * 1000
-          if (!Number.isSafeInteger(timestamp)) throw new Error('Invalid activity timestamp')
-          for (const account of watched) {
-            const transfers = effects.filter((e) => e.from === account || e.to === account)
-            if (timestamp > cutoff) {
-              for (const effect of transfers) {
-                if (
-                  effect.standard !== 'erc20' ||
-                  effect.to !== account ||
-                  effect.from === account ||
-                  !effect.amount ||
-                  effect.amount === '0'
-                )
-                  continue
-                const ref = {
-                  account,
-                  token: effect.token,
-                  blockHash: block.hash,
-                  blockNumber: number,
-                  timestamp
-                }
-                const key = incomingReferenceKey(ref)
-                incoming.delete(key)
-                incoming.set(key, ref)
-                if (incoming.size > MAX_INCOMING_TOKEN_REFERENCES) {
-                  const oldest = incoming.keys().next().value
-                  if (oldest) incoming.delete(oldest)
-                }
-              }
-            }
-            if (local?.account === account) continue
-            if (tx.from !== account && tx.to !== account && !transfers.length) continue
-            const outgoing = tx.from === account
-            let action: ObservedActivity['action'] =
-              outgoing ||
-              (!transfers.some((e) => e.to === account) && (tx.input !== '0x' || BigInt(tx.value) === 0n))
-                ? 'call'
-                : 'received'
-            if (outgoing && tx.to === null) action = 'deploy'
-            else if (outgoing && tx.input === '0x' && BigInt(tx.value) > 0n)
-              action = tx.to === account ? 'transfer' : 'sent'
-            else if (outgoing && decoded.status === 'decoded') {
-              if (['approve', 'deposit', 'withdraw', 'redeem', 'mint'].includes(decoded.method))
-                action = decoded.method as ObservedActivity['action']
-              else if (decoded.method === 'setApprovalForAll') action = 'approve'
-              else if (
-                ['transfer', 'transferFrom', 'safeTransferFrom', 'safeBatchTransferFrom'].includes(
-                  decoded.method
-                )
-              )
-                action = decoded.method === 'transfer' ? 'sent' : 'transfer'
-            } else if (!outgoing && !transfers.some((e) => e.to === account) && tx.to !== account)
-              action = 'sent'
-            if (timestamp <= deps.clearedAt()) continue
-            const entry: ActivityEntry = {
-              id: observedActivityId(chainId, account, hash),
-              account,
-              chainId,
-              origin: local?.origin ?? 'wren:external',
-              type: 'transaction',
-              outcome: receipt.status === '0x1' ? 'confirmed' : 'failed',
-              createdAt: timestamp,
-              completedAt: timestamp,
-              observed: {
-                hash,
-                from: tx.from,
-                blockHash: block.hash,
-                blockNumber: number,
-                source: local ? 'wren' : 'external',
-                action
-              }
-            }
-            entries.push(entry)
-            if (entries.length > 500) entries.shift()
-            if (!local && !notified.has(hash)) {
-              notifications.push(entry)
-              if (notifications.length > 1000) notifications.shift()
-              notified.add(hash)
-            }
-          }
-        }
+        const block = evidence.block
         // Recheck the block after collecting receipts/logs to avoid committing a replaced block.
         const verified = Header.parse(await rpc('eth_getBlockByNumber', [hex(number), false]))
         if (verified.hash !== block.hash || height(verified.number) !== number)
@@ -398,14 +214,300 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
           notified: [...notified].slice(-1000),
           ...(cursor.incomingTokens || incoming.size ? { incomingTokens: [...incoming.values()] } : {})
         }
-        check()
-        commit(cursor, entries, undefined, approvals)
-        notifications.forEach(deps.notify)
+        const clearedAt = deps.clearedAt()
+        commit(
+          cursor,
+          entries.filter((entry) => entry.completedAt > clearedAt),
+          undefined,
+          approvals,
+          events
+        )
+        for (const entry of notifications) if (entry.completedAt > clearedAt) deps.notify(entry)
       }
       return cursor.number < safeHead
     } finally {
       running.delete(chainId)
     }
   }
-  return { scan }
+  async function materialize(
+    rpc: ReturnType<typeof chainRpc>,
+    chainId: number,
+    evidence: Awaited<ReturnType<typeof readEventCandidates>>[number],
+    watched: string[],
+    purpose: ScanPurpose
+  ) {
+    const { block, hashes, receipts } = evidence
+    const number = height(block.number)
+    const transactions = new Map(block.transactions.map((tx) => [tx.hash, tx]))
+    const watchedSet = new Set(watched)
+    const candidates = new Set(
+      block.transactions
+        .filter((tx) => watchedSet.has(tx.from) || (tx.to && watchedSet.has(tx.to)))
+        .map(({ hash }) => hash)
+    )
+    if (watched.length) hashes.forEach((hash) => candidates.add(hash))
+    const historical = purpose.kind === 'history'
+    const limit = historical ? purpose.limit : candidates.size
+    const selected = [...candidates].slice(0, limit)
+    let partial = evidence.partial || selected.length < candidates.size
+    const timestamp = height(block.timestamp) * 1000
+    if (!Number.isSafeInteger(timestamp)) throw new Error('Invalid activity timestamp')
+    const events: ObservedApprovalEvent[] = []
+    const entries: ActivityEntry[] = []
+    const approvals: ObservedTokenApprovalCall[] = []
+    const notifications: ActivityEntry[] = []
+    const notified = new Set(historical ? [] : purpose.notified)
+    for (const hash of selected) {
+      const tx = transactions.get(hash)
+      let receipt
+      try {
+        if (!tx) throw new Error('Activity log transaction missing from block')
+        receipt = receipts?.get(hash) ?? (await readReceipt(rpc, block, hash))
+      } catch (error) {
+        if (!historical) throw error
+        partial = true
+        continue
+      }
+      const effects =
+        receipt.status === '0x1' ? receipt.logs.flatMap((log) => parseSimulationEffects([log]).effects) : []
+      const approvalEffects = effects.filter((effect) => effect.type !== 'transfer')
+      for (const effect of approvalEffects) {
+        if (watchedSet.has(effect.owner)) events.push({ effect, hash })
+      }
+      const local = deps.localActivity(chainId, hash)
+      const decoded =
+        tx.input.length <= 524290 ? decodeLocalCalldata(tx.input) : { status: 'unavailable' as const }
+      if (
+        receipt.status === '0x1' &&
+        tx.to &&
+        !historical &&
+        watchedSet.has(tx.from) &&
+        local?.account !== tx.from &&
+        parseErc20ApprovalIntent(tx.input) &&
+        !approvalEffects.some((effect) => effect.standard === 'erc721' && effect.token === tx.to)
+      ) {
+        approvals.push({ from: tx.from, to: tx.to, data: tx.input, hash })
+      }
+      for (const account of watched) {
+        const transfers = effects.filter(
+          (e): e is Transfer => e.type === 'transfer' && (e.from === account || e.to === account)
+        )
+        const approval = approvalEffects.some((effect) => effect.owner === account)
+        if (!historical && timestamp > purpose.cutoff) {
+          for (const effect of transfers) {
+            if (
+              effect.standard !== 'erc20' ||
+              effect.to !== account ||
+              effect.from === account ||
+              !effect.amount ||
+              effect.amount === '0'
+            )
+              continue
+            const ref = {
+              account,
+              token: effect.token,
+              blockHash: block.hash,
+              blockNumber: number,
+              timestamp
+            }
+            purpose.incoming(ref)
+          }
+        }
+        if (local?.account === account) continue
+        const observedTransaction = tx.from === account || tx.to === account || transfers.length > 0
+        if (!observedTransaction && !approval) continue
+        const outgoing = tx.from === account
+        let action: ObservedActivity['action'] =
+          outgoing ||
+          (!transfers.some((e) => e.to === account) && (tx.input !== '0x' || BigInt(tx.value) === 0n))
+            ? 'call'
+            : 'received'
+        if (outgoing && tx.to === null) action = 'deploy'
+        else if (outgoing && tx.input === '0x' && BigInt(tx.value) > 0n)
+          action = tx.to === account ? 'transfer' : 'sent'
+        else if (outgoing && decoded.status === 'decoded') {
+          if (['approve', 'deposit', 'withdraw', 'redeem', 'mint'].includes(decoded.method))
+            action = decoded.method as ObservedActivity['action']
+          else if (decoded.method === 'setApprovalForAll') action = 'approve'
+          else if (
+            ['transfer', 'transferFrom', 'safeTransferFrom', 'safeBatchTransferFrom'].includes(decoded.method)
+          )
+            action = decoded.method === 'transfer' ? 'sent' : 'transfer'
+        } else if (!outgoing && !transfers.some((e) => e.to === account) && tx.to !== account) action = 'sent'
+        if (!observedTransaction) action = 'approve'
+        if (timestamp <= deps.clearedAt() || (historical && timestamp < Date.now() - ACTIVITY_RETENTION_MS))
+          continue
+        const entry: ActivityEntry = {
+          id: observedActivityId(chainId, account, hash),
+          account,
+          chainId,
+          origin: local?.origin ?? 'wren:external',
+          type: 'transaction',
+          outcome: receipt.status === '0x1' ? 'confirmed' : 'failed',
+          createdAt: timestamp,
+          completedAt: timestamp,
+          observed: {
+            hash,
+            from: tx.from,
+            blockHash: block.hash,
+            blockNumber: number,
+            source: local ? 'wren' : 'external',
+            action
+          }
+        }
+        entries.push(entry)
+        if (entries.length > 500) entries.shift()
+        if (!historical && !local && observedTransaction && !notified.has(hash)) {
+          notifications.push(entry)
+          if (notifications.length > 1000) notifications.shift()
+          notified.add(hash)
+        }
+      }
+    }
+    return { entries, approvals, events, notifications, notified, partial, inspected: selected.length }
+  }
+
+  async function lookupHistory(
+    { account, chainId, before }: HistoryRequest,
+    kind: 'activity' | 'approvals',
+    lookup: (
+      rpc: ReturnType<typeof chainRpc>,
+      owner: string,
+      from: number,
+      to: number
+    ) => Promise<{
+      entries: ActivityEntry[]
+      events: ObservedApprovalEvent[]
+      matches: number
+      blocks: number
+      partial: boolean
+      lastHash?: string | undefined
+    }>
+  ): Promise<HistoryResult> {
+    const blockLimit = kind === 'activity' ? ACTIVITY_HISTORY_BLOCKS : APPROVAL_HISTORY_BLOCKS
+    const owner = account.toLowerCase()
+    const commitHistory = deps.commitHistory
+    const knownAccount = () => deps.accounts().some((address) => address.toLowerCase() === owner)
+    if (!commitHistory || !deps.active() || !knownAccount()) return { status: 'unavailable' }
+    if (running.has(chainId)) return { status: 'busy' }
+    running.add(chainId)
+    const rpc = chainRpc(chainId)
+    const clearedAt = deps.clearedAt()
+    const acceptsApproval = deps.tokenApprovals?.captureObservationGuard()
+    try {
+      const finalized = Header.parse(await rpc('eth_getBlockByNumber', ['finalized', false]))
+      const to = Math.min(height(finalized.number), before === undefined ? Infinity : before - 1)
+      if (to < 0) return { status: 'unavailable' }
+      const from = Math.max(0, to - blockLimit + 1)
+      const end =
+        finalized.number === hex(to)
+          ? finalized
+          : Header.parse(await rpc('eth_getBlockByNumber', [hex(to), false]))
+      if (height(end.number) !== to) return { status: 'unavailable' }
+      const result = await lookup(rpc, owner, from, to)
+      if (!result.blocks) return { status: 'unavailable' }
+      const last = hex(from + result.blocks - 1)
+      const canonical = Header.parse(await rpc('eth_getBlockByNumber', [last, false]))
+      if (
+        canonical.number !== last ||
+        (last === end.number && canonical.hash !== end.hash) ||
+        (result.lastHash && canonical.hash !== result.lastHash)
+      )
+        return { status: 'unavailable' }
+      if (kind === 'activity' && clearedAt !== deps.clearedAt()) return { status: 'cleared' }
+      if (!knownAccount()) return { status: 'unavailable' }
+      if (deps.tokenApprovals) {
+        const accepted = acceptsApproval?.(owner)
+        if (!accepted && kind === 'approvals') return { status: 'cleared' }
+        const events = accepted ? result.events : []
+        deps.tokenApprovals.commitActivity(
+          chainId,
+          [],
+          undefined,
+          (observations) => commitHistory(chainId, result.entries, observations),
+          events,
+          true
+        )
+      } else commitHistory(chainId, result.entries)
+      return {
+        status: result.partial || result.blocks < to - from + 1 ? 'partial' : 'complete',
+        from,
+        to,
+        blocks: result.blocks,
+        matches: result.matches
+      }
+    } catch {
+      return { status: 'unavailable' }
+    } finally {
+      running.delete(chainId)
+    }
+  }
+
+  const history = (request: HistoryRequest) =>
+    lookupHistory(request, 'activity', async (rpc, owner, from, to) => {
+      const entries: ActivityEntry[] = []
+      const events: ObservedApprovalEvent[] = []
+      let partial = false
+      let remaining = MAX_HISTORY_TRANSACTIONS
+      const blocks = await readBlocks(rpc, from, to, undefined, true)
+      for (const evidence of await readEventCandidates(rpc, blocks, [owner])) {
+        const result = await materialize(rpc, request.chainId, evidence, [owner], {
+          kind: 'history',
+          limit: remaining
+        })
+        remaining -= result.inspected
+        entries.push(...result.entries)
+        events.push(...result.events)
+        partial ||= result.partial
+      }
+      return {
+        entries,
+        events,
+        blocks: blocks.length,
+        matches: entries.length,
+        partial,
+        lastHash: blocks[blocks.length - 1]?.hash
+      }
+    })
+
+  const approvalHistory = (request: ApprovalHistoryRequest) =>
+    lookupHistory(request, 'approvals', async (rpc, owner, from, to) => {
+      const token = request.token.toLowerCase()
+      const logs = await readLogs(rpc, {
+        fromBlock: hex(from),
+        toBlock: hex(to),
+        address: token,
+        topics: approvalFilter(owner)
+      })
+      const candidates = new Map(logs.map((log) => [log.transactionHash, log]))
+      const events: ObservedApprovalEvent[] = []
+      let partial = candidates.size > 100
+      const headers = new Map<string, ReturnType<typeof Header.parse>>()
+      for (const log of [...candidates.values()].slice(-100)) {
+        try {
+          const number = height(log.blockNumber)
+          if (log.removed || number < from || number > to) throw new Error('Invalid approval log range')
+          const header =
+            headers.get(log.blockNumber) ??
+            Header.parse(await rpc('eth_getBlockByNumber', [log.blockNumber, false]))
+          if (header.number !== log.blockNumber || header.hash !== log.blockHash)
+            throw new Error('Approval log block changed')
+          headers.set(log.blockNumber, header)
+          const receipt = await readReceipt(rpc, header, log.transactionHash)
+          const effects = receipt.logs.flatMap((entry) => parseSimulationEffects([entry]).effects)
+          const approvals = effects.filter(
+            (effect): effect is ApprovalEffect =>
+              effect.type !== 'transfer' && effect.owner === owner && effect.token === token
+          )
+          if (receipt.status !== '0x1' || !approvals.length)
+            throw new Error('Approval log missing from receipt')
+          const distinct = new Map(approvals.map((effect) => [JSON.stringify(effect), effect]))
+          for (const effect of distinct.values()) events.push({ effect, hash: log.transactionHash })
+        } catch {
+          partial = true
+        }
+      }
+      return { entries: [], events, blocks: to - from + 1, matches: events.length, partial }
+    })
+  return { scan, history, approvalHistory }
 }

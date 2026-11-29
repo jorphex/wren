@@ -4099,6 +4099,28 @@ describe('#replaceTx', () => {
     expect(trustedMetadata.recentRecipient).toBe(original.recentRecipient)
   })
 
+  it.each(['speed', 'cancel'])(
+    'binds NFT review evidence to the exact %s replacement',
+    async (replacement) => {
+      const { current, original } = installOriginal()
+      original.nftRevocation = { kind: 'nft-token', token: original.data.to, tokenId: '42' }
+      original.data.value = '0x0'
+      original.data.data = '0x095ea7b3' + '0'.repeat(126) + '2a'
+      store.setGasFees('ethereum', 1, { maxBaseFeePerGas: '0x70', maxPriorityFeePerGas: '0x5' })
+
+      await expect(Accounts.replaceTx(current.id, original.handlerId, replacement)).resolves.toBeUndefined()
+
+      const [payload, , , , trustedMetadata] = provider.sendTransaction.mock.calls[0]
+      if (replacement === 'speed') {
+        expect(trustedMetadata.nftRevocation).toBe(original.nftRevocation)
+        expect(payload.params[0].data).toBe(original.data.data)
+      } else {
+        expect(trustedMetadata.nftRevocation).toBeUndefined()
+        expect(payload.params[0].data).toBe('0x')
+      }
+    }
+  )
+
   it('queues a legacy cancel as a reviewed self-transfer using the original origin', async () => {
     const { current, original } = installOriginal('legacy')
     store.setGasPrices('ethereum', 1, { fast: '0x96' })
