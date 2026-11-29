@@ -5,18 +5,24 @@ const AddressIdentity = ({
   address,
   complete = false,
   copied = false,
-  emphasizeEnds = false,
+  matchingPositions,
   label = '',
   revealOnHover = true,
   source = ''
 }) => {
   const checksummed = getAddress(address)
-  const segmentedAddress = emphasizeEnds ? (
-    <>
-      <span className='clusterAddressLookalikeEnd'>{checksummed.slice(0, 6)}</span>
-      <span>{checksummed.slice(6, -4)}</span>
-      <span className='clusterAddressLookalikeEnd'>{checksummed.slice(-4)}</span>
-    </>
+  const segmentedAddress = matchingPositions?.length ? (
+    <span className='clusterAddressLookalikeText'>
+      {Array.from(checksummed, (character, index) =>
+        matchingPositions.includes(index - 2) ? (
+          <span className='clusterAddressLookalikeMatch' key={index}>
+            {character}
+          </span>
+        ) : (
+          character
+        )
+      )}
+    </span>
   ) : (
     checksummed
   )

@@ -461,11 +461,20 @@ function unsupportedBlockSelector(error: EVMError) {
   )
 }
 
+function rejectsEraTraceBlockObject(error: EVMError | undefined) {
+  // The HTTP provider retains the code and message but can drop error.data.
+  return (
+    error?.code === -32602 &&
+    error.message === 'Invalid params' &&
+    (error.data === undefined || error.data === 'data did not match any variant of untagged enum BlockId')
+  )
+}
+
 function blockSelector(block?: TransactionSimulation['executionBlock']) {
   return block ? { blockHash: block.hash, requireCanonical: true } : 'latest'
 }
 
-async function readExecutionBlock(send: ChainSend, targetChain: Chain, timeoutMs: number) {
+async function readExecutionBlock(send: ChainSend, targetChain: Chain, timeoutMs: number, tag = 'latest') {
   if (timeoutMs <= 0) return
   const outcome = await requestRpc(
     send,
@@ -473,7 +482,7 @@ async function readExecutionBlock(send: ChainSend, targetChain: Chain, timeoutMs
       id: 6,
       jsonrpc: '2.0',
       method: 'eth_getBlockByNumber',
-      params: ['latest', false]
+      params: [tag, false]
     },
     targetChain,
     Math.min(timeoutMs, 1000)
@@ -600,16 +609,10 @@ interface ParsedCallFrame {
   children: unknown[]
 }
 
-function parseCallFrame(value: unknown): ParsedCallFrame | undefined {
-  if (
-    !isRecord(value) ||
-    typeof value['type'] !== 'string' ||
-    !CALL_TRACE_TYPES.has(value['type'] as CallTraceType)
-  ) {
-    return
-  }
-
-  const type = value['type'] as CallTraceType
+function parseCallFrame(value: unknown, era = false): ParsedCallFrame | undefined {
+  if (!isRecord(value) || typeof value['type'] !== 'string') return
+  const type = (era ? value['type'].toUpperCase() : value['type']) as CallTraceType
+  if (!CALL_TRACE_TYPES.has(type)) return
   const fromValue = value['from']
   const toValue = value['to']
   const inputValue = value['input'] === undefined ? '0x' : value['input']
@@ -629,7 +632,7 @@ function parseCallFrame(value: unknown): ParsedCallFrame | undefined {
     return
   }
 
-  const failureValue = value['error'] ?? value['revertReason']
+  const failureValue = value['error'] ?? value['revertReason'] ?? undefined
   if (failureValue !== undefined && typeof failureValue !== 'string') return
 
   const inputBytes = (input.length - 2) / 2
@@ -674,9 +677,10 @@ function callTraceRootMatches(frame: ParsedCallFrame, transaction: SimulationCal
 
 export function parseCallTrace(
   result: unknown,
-  transaction: SimulationCallData
+  transaction: SimulationCallData,
+  era = false
 ): { calls: CallTraceEntry[]; truncated: boolean } | undefined {
-  const root = parseCallFrame(result)
+  const root = parseCallFrame(result, era)
   if (!root || !callTraceRootMatches(root, transaction)) return
 
   const calls: CallTraceEntry[] = []
@@ -695,7 +699,7 @@ export function parseCallTrace(
       break
     }
 
-    const frame = parseCallFrame(candidate.value)
+    const frame = parseCallFrame(candidate.value, era)
     if (!frame) return
     inspected += 1
     inputBytes += frame.entry.inputBytes
@@ -1103,7 +1107,8 @@ async function readPrestateTrace(
       }
     }
 
-    const unsupported = isUnsupportedMethod(error)
+    const unsupported =
+      isUnsupportedMethod(error) || (targetChain.id === 324 && rejectsEraTraceBlockObject(error))
     return {
       nativeBalanceChanges: {
         status: unsupported ? 'unavailable' : 'failed',
@@ -1158,47 +1163,136 @@ async function readPrestateTrace(
   }
 }
 
+// Era traces use a bootloader root and route the reviewed call through a system
+// contract. Keep only the uniquely matched application subtree.
+function eraApplicationFrame(result: unknown, transaction: SimulationCallData, returnData: string) {
+  const bootloader = '0x0000000000000000000000000000000000008001'
+  const forwarder = '0x0000000000000000000000000000000000008009'
+  const zero = '0x0000000000000000000000000000000000000000'
+  const gas = parseRpcQuantity(buildEthCall(transaction)['gas'])
+  const root = parseCallFrame(result, true)
+  const returned = (value: unknown) =>
+    isRecord(value) &&
+    typeof value['output'] === 'string' &&
+    value['output'].length === returnData.length &&
+    value['output'].toLowerCase() === returnData
+
+  if (
+    !transaction.to ||
+    !root ||
+    !isRecord(result) ||
+    root.entry.type !== 'CALL' ||
+    root.entry.from !== zero ||
+    root.entry.to !== bootloader ||
+    root.entry.value !== '0' ||
+    root.entry.failure ||
+    root.input !== transaction.data?.toLowerCase() ||
+    gas === undefined ||
+    parseRpcQuantity(result['gas']) !== gas ||
+    !returned(result) ||
+    root.children.length > MAX_CALL_TRACE_CHILDREN
+  )
+    return
+
+  let routed: ParsedCallFrame | undefined
+  for (const candidate of root.children) {
+    const frame = parseCallFrame(candidate, true)
+    if (!frame) return
+    if (
+      frame.entry.type !== 'CALL' ||
+      frame.entry.to !== forwarder ||
+      frame.entry.from !== transaction.from?.toLowerCase() ||
+      frame.entry.value !== '0' ||
+      frame.entry.failure ||
+      frame.input !== root.input ||
+      !returned(candidate)
+    )
+      continue
+    if (routed || frame.children.length > MAX_CALL_TRACE_CHILDREN) return
+    routed = frame
+  }
+  if (!routed) return
+
+  let match: unknown
+  for (const child of routed.children) {
+    const application = parseCallFrame(child, true)
+    if (!application) return
+    if (!callTraceRootMatches(application, transaction)) continue
+    if (match || application.entry.failure || !returned(child)) return
+    match = child
+  }
+  return match
+}
+
 async function readCallTrace(
   transaction: SimulationCallData,
   send: ChainSend,
   targetChain: Chain,
   timeoutMs: number,
-  block?: TransactionSimulation['executionBlock']
+  block?: TransactionSimulation['executionBlock'],
+  returnData?: string
 ): Promise<{ callTrace: CallTraceEvidence; tokenEvents?: ReturnType<typeof parseTraceEvents> } | undefined> {
   if (timeoutMs <= 0) return
-
-  const outcome = await requestRpc(
-    send,
-    {
-      id: 5,
-      jsonrpc: '2.0',
-      method: 'debug_traceCall',
-      params: [
-        buildEthCall(transaction),
-        blockSelector(block),
-        {
-          tracer: 'callTracer',
-          timeout: `${Math.ceil(timeoutMs)}ms`,
-          tracerConfig: { onlyTopCall: false, withLog: Boolean(block) }
-        }
-      ]
-    },
-    targetChain,
-    timeoutMs
-  )
-
-  if (
-    'timedOut' in outcome ||
-    !isRecord(outcome.response) ||
-    outcome.response.id !== 5 ||
-    outcome.response.jsonrpc !== '2.0' ||
-    outcome.response.error !== undefined
-  ) {
-    return
+  const startedAt = Date.now()
+  const remaining = () => Math.max(0, timeoutMs - (Date.now() - startedAt))
+  const call = buildEthCall(transaction)
+  const read = async (selector: string | ReturnType<typeof blockSelector>, withLog: boolean) => {
+    const budget = remaining()
+    if (budget <= 0) return
+    const outcome = await requestRpc(
+      send,
+      {
+        id: 5,
+        jsonrpc: '2.0',
+        method: 'debug_traceCall',
+        params: [
+          call,
+          selector,
+          {
+            tracer: 'callTracer',
+            timeout: `${Math.ceil(budget)}ms`,
+            tracerConfig: { onlyTopCall: false, withLog }
+          }
+        ]
+      },
+      targetChain,
+      budget
+    )
+    if ('timedOut' in outcome || !isRecord(outcome.response)) return
+    if (outcome.response.id !== 5 || outcome.response.jsonrpc !== '2.0') return
+    return outcome.response
   }
 
-  const parsed = parseCallTrace(outcome.response.result, transaction)
-  if (!parsed || (!block && !parsed.calls.length && !parsed.truncated)) return
+  const response = await read(blockSelector(block), Boolean(block))
+  if (!response) return
+  const era = response.error !== undefined
+  let result = response.result
+  if (era) {
+    if (
+      targetChain.id !== 324 ||
+      !block ||
+      returnData === undefined ||
+      parseBalance(call['value'] ?? '0x0') !== 0n ||
+      !transaction.data ||
+      transaction.data === '0x' ||
+      !rejectsEraTraceBlockObject(normalizeRpcError(response.error))
+    )
+      return
+
+    const byHash = await read(block.hash, false)
+    if (!byHash || byHash.error !== undefined) return
+    result = eraApplicationFrame(byHash.result, transaction, returnData)
+  }
+
+  const parsed = parseCallTrace(result, transaction, era)
+  if (!parsed || ((era || !block) && !parsed.calls.length && !parsed.truncated)) return
+
+  if (era && block) {
+    // The string selector cannot request canonicality. Confirm the same hash at
+    // the reviewed height after tracing, and discard evidence on reorg or timeout.
+    const canonical = await readExecutionBlock(send, targetChain, remaining(), block.number)
+    if (canonical?.hash !== block.hash || canonical.number !== block.number) return
+  }
 
   return {
     callTrace: {
@@ -1206,9 +1300,7 @@ async function readCallTrace(
       calls: parsed.calls,
       ...(parsed.truncated ? { truncated: true } : {})
     },
-    ...(block
-      ? { tokenEvents: parseTraceEvents(outcome.response.result, transaction, parsed.truncated) }
-      : {})
+    ...(block && !era ? { tokenEvents: parseTraceEvents(result, transaction, parsed.truncated) } : {})
   }
 }
 
@@ -1477,6 +1569,14 @@ function legacyDelegationCheck(evidence: SenderAccountCodeEvidence): AccountDele
   return { status: 'undelegated', source: 'eth_getCode', account: evidence.account }
 }
 
+function classifyReturnData(data: string): TransactionSimulation['returnDataKind'] {
+  const normalized = data.toLowerCase()
+  if (normalized === '0x') return
+  if (normalized === `0x${'0'.repeat(63)}1`) return 'abi-bool-true'
+  if (normalized === `0x${'0'.repeat(64)}`) return 'abi-bool-false'
+  return 'other'
+}
+
 function parseSimulatedCall(call: unknown): TransactionSimulation | undefined {
   if (!isRecord(call)) return
   const gasUsed = parseGasUsed(call.gasUsed)
@@ -1486,15 +1586,7 @@ function parseSimulatedCall(call: unknown): TransactionSimulation | undefined {
   if (call.status === '0x1') {
     if (!Array.isArray(call.logs)) return
     const { effects, truncated } = parseSimulationEffects(call.logs)
-    const returnData = rawReturnData.toLowerCase()
-    const returnDataKind =
-      returnData === '0x'
-        ? undefined
-        : returnData === `0x${'0'.repeat(63)}1`
-          ? ('abi-bool-true' as const)
-          : returnData === `0x${'0'.repeat(64)}`
-            ? ('abi-bool-false' as const)
-            : ('other' as const)
+    const returnDataKind = classifyReturnData(rawReturnData)
     return {
       status: 'succeeded',
       source: 'eth_simulateV1',
@@ -1543,7 +1635,7 @@ async function simulateExecution(
   send: ChainSend,
   targetChain: Chain,
   timeoutMs: number
-): Promise<TransactionSimulation> {
+): Promise<TransactionSimulation & { fallbackReturnData?: string }> {
   const startedAt = Date.now()
   const simulatePayload: JSONRPCRequestPayload = {
     id: 1,
@@ -1632,15 +1724,24 @@ async function simulateExecution(
       : errorResult('eth_call', callError)
   }
 
-  return isData(callResponse.result)
-    ? { status: 'succeeded', source: 'eth_call', ...(executionBlock ? { executionBlock } : {}) }
-    : { status: 'failed', source: 'eth_call', reason: 'RPC returned an invalid call result' }
+  if (typeof callResponse.result !== 'string' || !isData(callResponse.result)) {
+    return { status: 'failed', source: 'eth_call', reason: 'RPC returned an invalid call result' }
+  }
+  const returnDataKind = classifyReturnData(callResponse.result)
+  return {
+    status: 'succeeded',
+    source: 'eth_call',
+    ...(executionBlock ? { executionBlock, fallbackReturnData: callResponse.result.toLowerCase() } : {}),
+    ...(returnDataKind ? { returnDataKind } : {})
+  }
 }
 
 export async function simulateTransaction(
-  transaction: TransactionData,
+  input: TransactionData,
   dependencies: SimulationDependencies
 ): Promise<TransactionSimulation> {
+  // Review edits can mutate the caller's calldata while RPCs are in flight.
+  const transaction = structuredClone(input)
   const { send } = dependencies
   const configuredTimeout = dependencies.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const timeoutMs =
@@ -1677,15 +1778,17 @@ export async function simulateTransaction(
       send,
       targetChain,
       Math.max(0, timeoutMs - (Date.now() - startedAt)),
-      simulation.executionBlock
+      simulation.executionBlock,
+      simulation.fallbackReturnData
     )
   })
   const coreStartedAt = Date.now()
-  const [simulation, allowance, accountCodeEvidence] = await Promise.all([
-    simulationPromise,
-    readTokenAllowance(transaction, send, targetChain, timeoutMs),
-    inspectAccountCodeEvidence([transaction], send, targetChain, timeoutMs)
-  ])
+  const [{ fallbackReturnData: _fallbackReturnData, ...simulation }, allowance, accountCodeEvidence] =
+    await Promise.all([
+      simulationPromise,
+      readTokenAllowance(transaction, send, targetChain, timeoutMs),
+      inspectAccountCodeEvidence([transaction], send, targetChain, timeoutMs)
+    ])
   const delegation = legacyDelegationCheck(accountCodeEvidence.sender)
   const coreResult: TransactionSimulation = {
     ...simulation,

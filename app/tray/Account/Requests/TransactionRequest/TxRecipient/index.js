@@ -89,7 +89,7 @@ class TxRecipient extends React.Component {
                 <AddressIdentity
                   address={address}
                   complete={true}
-                  emphasizeEnds={addressSafety?.state === 'lookalike'}
+                  matchingPositions={addressSafety?.matchingPositions}
                   label={localIdentity?.label || ensName}
                   revealOnHover={false}
                   source={localIdentity?.source || (ensName ? 'ENS' : '')}

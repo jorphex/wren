@@ -23,21 +23,85 @@ it('distinguishes an exact previous destination from a different full-address lo
     { address: prior, state: 'previous', lastSubmittedAt: 1_000 }
   ])
   expect(assessOutboundAddresses(memory, profile, [lookalike], 2_000).targets).toEqual([
-    { address: lookalike, state: 'lookalike' }
+    { address: lookalike, state: 'lookalike', matchingPositions: [0, 1, 2, 3, 36, 37, 38, 39] }
   ])
   expect(assessOutboundAddresses(memory, profile, [different], 2_000).targets).toEqual([
     { address: different, state: 'new' }
   ])
 })
 
-it('persists only a profile-bound digest, address ends, and the latest submitted time', () => {
+it.each([
+  [`0x1235${'b'.repeat(32)}abcd`, [0, 1, 2, 36, 37, 38, 39]],
+  [`0x1234${'b'.repeat(32)}bbcd`, [0, 1, 2, 3, 37, 38, 39]]
+])('warns on three leading and four trailing matches or the reverse (%s)', (address, matchingPositions) => {
+  const memory = recordOutboundAddresses({}, profile, [prior], 1_000)
+  expect(assessOutboundAddresses(memory, profile, [address], 2_000).targets).toEqual([
+    { address, state: 'lookalike', matchingPositions }
+  ])
+})
+
+it('persists a profile-bound digest, bounded samples, and the latest submitted time', () => {
   const memory = recordOutboundAddresses({}, profile, [prior.toUpperCase()], 1_000)
   const [digest] = Object.keys(memory)
 
   expect(digest).toMatch(/^[0-9a-f]{64}$/u)
-  expect(memory[digest]).toEqual({ digest, prefix: '1234', suffix: 'abcd', lastSubmittedAt: 1_000 })
+  expect(memory[digest]).toEqual({
+    digest,
+    prefix: '1234',
+    suffix: 'abcd',
+    middle: 'aaaaaaaa',
+    lastSubmittedAt: 1_000
+  })
   expect(JSON.stringify(memory)).not.toContain(prior.slice(6, -4))
   expect(recordOutboundAddresses(memory, profile, [prior], 2_000)[digest].lastSubmittedAt).toBe(2_000)
+})
+
+it('uses middle matches with two differing ends and retains exact legacy recognition', () => {
+  const used = '0x1234ef7819ab2dec3456789abcdef013579acdfe'
+  const similar = '0x1334ef7818ab2dec3446789abdcef003579acdee'
+  const fresh = recordOutboundAddresses({}, profile, [used], 1_000)
+  const [{ middle: _middle, ...legacyEntry }] = Object.values(fresh)
+  const legacy = { [legacyEntry.digest]: legacyEntry }
+
+  expect(assessOutboundAddresses(legacy, profile, [used, similar], 2_000).targets).toEqual([
+    { address: used, state: 'previous', lastSubmittedAt: 1_000 },
+    { address: similar, state: 'new' }
+  ])
+  expect(
+    assessOutboundAddresses(
+      recordOutboundAddresses(legacy, profile, [used], 1_500),
+      profile,
+      [similar],
+      2_000
+    ).targets
+  ).toEqual([
+    {
+      address: similar,
+      state: 'lookalike',
+      matchingPositions: [0, 2, 3, 7, 11, 15, 19, 23, 27, 31, 35, 36, 37, 39]
+    }
+  ])
+})
+
+it('keeps middle samples when an older pending fingerprint settles', () => {
+  const fresh = recordOutboundAddresses({}, profile, [prior], 1_000)
+  const [{ digest, prefix, suffix, middle }] = Object.values(fresh)
+  expect(recordOutboundAddressFingerprints(fresh, [{ digest, prefix, suffix }], 2_000)[digest]).toEqual({
+    digest,
+    prefix,
+    suffix,
+    middle,
+    lastSubmittedAt: 2_000
+  })
+})
+
+it('requires diverse middle matches when an end differs', () => {
+  const first = `0x${'0'.repeat(36)}8001`
+  const second = `0x${'0'.repeat(36)}8002`
+  const memory = recordOutboundAddresses({}, profile, [first], 1_000)
+  expect(assessOutboundAddresses(memory, profile, [second], 2_000).targets).toEqual([
+    { address: second, state: 'new' }
+  ])
 })
 
 it('merges a restart-safe fingerprint without needing the raw destination again', () => {

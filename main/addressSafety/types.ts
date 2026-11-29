@@ -2,6 +2,7 @@ export type AddressSafetyTarget = Readonly<{
   address: string
   state: 'new' | 'previous' | 'lookalike'
   lastSubmittedAt?: number
+  matchingPositions?: readonly number[]
 }>
 
 export type AddressSafetyAssessment = Readonly<{

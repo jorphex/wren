@@ -237,7 +237,11 @@
   overflow-wrap anywhere
   word-break break-all
 
-.clusterAddressLookalikeEnd
+.clusterAddressLookalikeText,
+.clusterAddressLookalikeMatch
+  padding 0
+
+.clusterAddressLookalikeMatch
   color var(--wren-warning)
   font-weight 650
 
@@ -252,6 +256,13 @@
   font-weight 450
   line-height 17px
   text-align left
+
+.addressSafetyMatchEvidence
+  position absolute
+  width 1px
+  height 1px
+  overflow hidden
+  clip-path inset(50%)
 
 .addressSafetyStatusStale
   color var(--wren-warning)

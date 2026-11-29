@@ -294,7 +294,7 @@ export class TxSending extends React.Component {
                         address={address}
                         complete={true}
                         copied={this.state.copied}
-                        emphasizeEnds={addressSafetyTarget(req.addressSafety, address)?.state === 'lookalike'}
+                        matchingPositions={addressSafetyTarget(req.addressSafety, address)?.matchingPositions}
                         label={localIdentity?.label || recipientEns}
                         revealOnHover={false}
                         source={localIdentity?.source || (recipientEns ? 'ENS' : '')}
@@ -384,8 +384,8 @@ export class TxSending extends React.Component {
                           address={address}
                           complete={true}
                           copied={this.state.copied}
-                          emphasizeEnds={
-                            addressSafetyTarget(req.addressSafety, address)?.state === 'lookalike'
+                          matchingPositions={
+                            addressSafetyTarget(req.addressSafety, address)?.matchingPositions
                           }
                           label={localIdentity?.label || contractName || spenderEns}
                           revealOnHover={false}

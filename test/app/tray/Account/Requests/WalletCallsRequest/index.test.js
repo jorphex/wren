@@ -101,7 +101,7 @@ it('shows full lookalike destinations with highlighted ends and an inline warnin
   req.addressSafety = {
     assessedAt: 1,
     fingerprint: 'lookalike',
-    targets: [{ address: target, state: 'lookalike' }]
+    targets: [{ address: target, state: 'lookalike', matchingPositions: [0, 1, 2, 3, 36, 37, 38, 39] }]
   }
   render(
     <WalletCallsRequest
@@ -112,7 +112,7 @@ it('shows full lookalike destinations with highlighted ends and an inline warnin
   )
 
   expect(screen.getByRole('alert').textContent).toContain(
-    'Possible address poisoning. Verify the full address. Its first and last four characters match a destination you used before.'
+    'Possible address poisoning. Highlighted characters match a destination you used before. Verify the full address.'
   )
 })
 

@@ -354,8 +354,8 @@ export class WalletCallsRequest extends React.Component {
                           <AddressIdentity
                             address={call.to}
                             complete={true}
-                            emphasizeEnds={
-                              addressSafetyTarget(req.addressSafety, call.to)?.state === 'lookalike'
+                            matchingPositions={
+                              addressSafetyTarget(req.addressSafety, call.to)?.matchingPositions
                             }
                             revealOnHover={false}
                           />
