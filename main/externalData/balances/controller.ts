@@ -19,6 +19,8 @@ import type { Token } from '../../store/state'
 import type { NativeCurrencyTarget } from './scan'
 
 const BOOTSTRAP_TIMEOUT_SECONDS = 20
+const HEARTBEAT_INTERVAL_MS = 20_000
+const MAX_MISSED_HEARTBEATS = 3
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -30,6 +32,7 @@ export default class BalancesWorkerController extends EventEmitter {
 
   private bootstrapTimeout: NodeJS.Timeout | undefined
   private heartbeat: NodeJS.Timeout | undefined
+  private missedHeartbeats = 0
   private readonly rpcRequests = new Map<number, NodeJS.Timeout>()
 
   constructor() {
@@ -73,10 +76,14 @@ export default class BalancesWorkerController extends EventEmitter {
 
       switch (message.type) {
         case 'ready':
+          if (!this.bootstrapTimeout) break
           this.clearBootstrapTimeout()
           log.info(`balances worker ready, pid: ${this.worker.pid}`)
-          this.heartbeat = setInterval(() => this.sendHeartbeat(), 1000 * 20)
+          this.heartbeat = setInterval(() => this.checkHeartbeat(), HEARTBEAT_INTERVAL_MS)
           this.emit('ready')
+          break
+        case 'heartbeat':
+          this.missedHeartbeats = 0
           break
         case 'rpcRequest':
           this.handleRpcRequest(message)
@@ -139,13 +146,13 @@ export default class BalancesWorkerController extends EventEmitter {
   }
 
   // private
-  private stopWorker() {
+  private stopWorker(signal: NodeJS.Signals = 'SIGTERM') {
     this.clearHeartbeat()
 
     this.clearBootstrapTimeout()
     this.clearRpcRequests()
 
-    this.worker.kill('SIGTERM')
+    this.worker.kill(signal)
   }
 
   private isWorkerReachable() {
@@ -168,7 +175,14 @@ export default class BalancesWorkerController extends EventEmitter {
     }
   }
 
-  private sendHeartbeat() {
+  private checkHeartbeat() {
+    // Count missed replies over checks the parent actually ran.
+    if (this.missedHeartbeats >= MAX_MISSED_HEARTBEATS) {
+      log.warn(`balances worker missed ${this.missedHeartbeats} heartbeats, pid: ${this.worker.pid}`)
+      this.stopWorker('SIGKILL')
+      return
+    }
+    this.missedHeartbeats++
     this.sendCommandToWorker({ command: 'heartbeat', args: [] })
   }
 

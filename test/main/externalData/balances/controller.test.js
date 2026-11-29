@@ -137,4 +137,30 @@ describe('balances worker RPC controller', () => {
       args: [{ id: 33, error: { code: -32005, message: 'Balance RPC limit reached' } }]
     })
   })
+
+  it('kills an unresponsive worker after three missed heartbeats and stops sending', () => {
+    worker.emit('message', { type: 'ready' })
+    jest.advanceTimersByTime(79_999)
+    expect(worker.send).toHaveBeenCalledTimes(3)
+    expect(worker.kill).not.toHaveBeenCalled()
+
+    jest.advanceTimersByTime(1)
+    expect(worker.kill).toHaveBeenCalledWith('SIGKILL')
+    expect(controller.isRunning()).toBe(false)
+
+    jest.advanceTimersByTime(60_000)
+    expect(worker.send).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps a worker that replies after delayed heartbeats', () => {
+    worker.emit('message', { type: 'ready' })
+    for (let period = 0; period < 3; period++) {
+      jest.advanceTimersByTime(60_000)
+      worker.emit('message', { type: 'heartbeat' })
+    }
+
+    expect(worker.send).toHaveBeenCalledTimes(9)
+    expect(worker.kill).not.toHaveBeenCalled()
+    expect(controller.isRunning()).toBe(true)
+  })
 })

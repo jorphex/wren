@@ -28,7 +28,16 @@ export const abi = [
 
 export const functionSignatureMatcher = /function\s+(?<signature>\w+)/
 
-export const multicallAddresses: Record<number, { version: MulticallVersion; address: Address }> = {
+const catalogMulticall3 = {
+  version: MulticallVersion.V2, // Multicall3 implements the V2 tryAggregate interface.
+  address: '0xca11bde05977b3631167028862be2a173976ca11',
+  discoveryOnly: true
+}
+
+export const multicallAddresses: Record<
+  number,
+  { version: MulticallVersion; address: Address; discoveryOnly?: boolean }
+> = {
   1: {
     version: MulticallVersion.V2,
     address: '0x5ba1e12693dc8f9c48aad8770482f4739beed696' // mainnet
@@ -73,6 +82,8 @@ export const multicallAddresses: Record<number, { version: MulticallVersion; add
     version: MulticallVersion.V1,
     address: '0x11ce4b23bd875d7f5c6a31084f55fde1e9a87507' // polygon
   },
+  4663: catalogMulticall3, // Robinhood Chain
+  8453: catalogMulticall3, // Base
   42161: {
     version: MulticallVersion.V2,
     address: '0x7a8eaD64B79C466d8A9Bcfd2a7B7BF938F9Cb542'

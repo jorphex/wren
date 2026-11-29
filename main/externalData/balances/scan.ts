@@ -35,7 +35,11 @@ export interface NativeCurrencyTarget {
 
 export interface BalanceLoader {
   getCurrencyBalances: (address: Address, chains: NativeCurrencyTarget[]) => Promise<CurrencyBalance[]>
-  getTokenBalances: (address: Address, tokens: TokenDefinition[]) => Promise<TokenBalance[]>
+  getTokenBalances: (
+    address: Address,
+    tokens: TokenDefinition[],
+    kind?: 'discovery' | 'tracked'
+  ) => Promise<TokenBalance[]>
 }
 
 function createBalance(rawBalance: string, decimals: number): ExternalBalance {
@@ -135,14 +139,18 @@ export default function (eth: EthereumProvider) {
 
       return Promise.all(chains.map(fetchChainBalance))
     },
-    getTokenBalances: async function (owner: string, tokens: TokenDefinition[]) {
+    getTokenBalances: async function (
+      owner: string,
+      tokens: TokenDefinition[],
+      kind: 'discovery' | 'tracked' = 'tracked'
+    ) {
       const tokensByChain = tokens.reduce(groupByChain, {} as TokensByChain)
 
       const tokenBalances = await Promise.all(
         Object.entries(tokensByChain).map(([chain, tokens]) => {
           const chainId = parseInt(chain)
 
-          return multicallSupportsChain(chainId)
+          return multicallSupportsChain(chainId, kind)
             ? getTokenBalancesFromMulticall(owner, tokens, chainId)
             : getTokenBalancesFromContracts(owner, tokens)
         })

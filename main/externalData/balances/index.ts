@@ -51,17 +51,16 @@ export default function (store: Store) {
   let scan: NodeJS.Timeout | null
   let workerController: BalancesWorkerController | null
   let onResume: (() => void) | null
-
-  function attemptRestart() {
-    log.warn(`balances controller stopped, restarting in ${RESTART_WAIT} seconds`)
-    stop()
-
-    setTimeout(restart, RESTART_WAIT * 1000)
-  }
+  let restartTimer: NodeJS.Timeout | undefined
 
   function handleClose() {
     workerController = null
-    attemptRestart()
+    stopScan()
+    log.warn(`balances controller stopped, restarting in ${RESTART_WAIT} seconds`)
+    restartTimer = setTimeout(() => {
+      restartTimer = undefined
+      restart()
+    }, RESTART_WAIT * 1000)
   }
 
   function runWhenReady(fn: () => unknown) {
@@ -131,6 +130,8 @@ export default function (store: Store) {
     log.verbose('stopping balances updates')
 
     stopScan()
+    clearTimeout(restartTimer)
+    restartTimer = undefined
 
     if (workerController) {
       // if controller is explicitly stopped, don't attempt to restart

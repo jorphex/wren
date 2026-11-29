@@ -72,8 +72,7 @@ import { contractVerificationArtifactErrorCode } from './contractVerification/ar
 import { wakeContractVerificationPollingForActiveResult } from './contractVerification/pollingRuntime'
 import { createSecretClipboard } from './security/secretClipboard'
 import activityDetails from './activity/detailsRuntime'
-import { createTokenDiscovery, type DiscoveryScope } from './tokenDiscovery'
-import { createWalletCallEvidenceRPC } from './provider/walletCallEvidenceRPC'
+import { createTokenDiscovery, createTokenDiscoveryRPC, type DiscoveryScope } from './tokenDiscovery'
 import { toTokenId } from '../resources/domain/balance'
 import type { Chain as StoredChain, Token } from './store/state'
 import type { AccountActivityCursor } from './store/state/types/accountActivity'
@@ -735,7 +734,7 @@ handleRenderer('send:queueSweep', async (e, request) => {
 })
 
 const tokenDiscovery = createTokenDiscovery({
-  rpc: createWalletCallEvidenceRPC(chains, { timeoutMs: 8_000 }).rpc,
+  rpc: createTokenDiscoveryRPC(chains),
   getNetwork: ({ account, chainId }: DiscoveryScope) => {
     const network = store('main.networks.ethereum', chainId) as StoredChain | undefined
     if (!store('main.accounts', account) || !network?.on) return

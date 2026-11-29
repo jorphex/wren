@@ -28,7 +28,7 @@ function rpcError(error: unknown) {
   return new Error('Wallet-call evidence RPC failed')
 }
 
-export function createWalletCallEvidenceRPC(
+export function createChainEvidenceRequest(
   connection: WalletCallEvidenceConnection,
   options: WalletCallEvidenceRPCOptions = {}
 ) {
@@ -108,6 +108,14 @@ export function createWalletCallEvidenceRPC(
     })
   }
 
+  return request
+}
+
+export function createWalletCallEvidenceRPC(
+  connection: WalletCallEvidenceConnection,
+  options: WalletCallEvidenceRPCOptions = {}
+) {
+  const request = createChainEvidenceRequest(connection, options)
   return Object.freeze({
     getTransactionReceipt: (chainId: string, hash: string) =>
       HASH.test(hash)
