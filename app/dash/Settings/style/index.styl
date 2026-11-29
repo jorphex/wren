@@ -742,11 +742,10 @@
     border-radius var(--wren-radius-sm)
 
     &[aria-pressed='true'],
-    &[aria-pressed='true']:hover:not(:disabled)
-      border-color var(--wren-border-subtle)
+    &[aria-pressed='true']:hover:not(:disabled),
+    &[aria-pressed='true']:active:not(:disabled)
       color var(--wren-text-primary)
-      background var(--wren-surface-active)
-      box-shadow var(--wren-shadow-sm)
+      wrenViewSelection()
   flex-wrap wrap
   margin-bottom 20px
 

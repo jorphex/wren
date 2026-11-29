@@ -64,7 +64,7 @@ export class Command extends React.Component {
     )
   }
   render() {
-    const nav = this.store('windows.dash.nav') || []
+    const nav = this.props.navigation || this.store('windows.dash.nav') || []
     const { data = {}, view } = nav[0] || { view: '', data: {} }
     const titles = {
       accounts: 'Accounts',

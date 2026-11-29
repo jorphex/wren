@@ -42,8 +42,8 @@ export class SettingsExpanded extends React.Component {
   }
 
   saveName() {
-    const currentName = this.store('main.accounts', this.props.account, 'name') || ''
-    const name = String(this.state.name || '').trim()
+    const currentName = this.pendingName || this.store('main.accounts', this.props.account, 'name') || ''
+    const name = this.state.name.trim()
 
     if (name && name !== currentName) {
       this.pendingName = name
@@ -54,10 +54,19 @@ export class SettingsExpanded extends React.Component {
   }
 
   render() {
+    const currentName = this.pendingName || this.store('main.accounts', this.props.account, 'name') || ''
+    const name = this.state.name.trim()
+
     return (
       <div className='accountViewScroll accountSettingsExpandedView'>
         <div className='expandedModule'>
-          <section className='panelBlock accountSettingsEditor'>
+          <form
+            className='panelBlock accountSettingsEditor'
+            onSubmit={(event) => {
+              event.preventDefault()
+              this.saveName()
+            }}
+          >
             <div className='accountSettingsAddress'>
               <span>Address</span>
               <code>{this.props.account}</code>
@@ -77,19 +86,24 @@ export class SettingsExpanded extends React.Component {
                 this.nameDirty = true
                 this.setState({ name: e.target.value })
               }}
-              onBlur={() => this.saveName()}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') e.currentTarget.blur()
-                if (e.key === 'Escape') {
-                  e.preventDefault()
-                  const name = this.store('main.accounts', this.props.account, 'name') || ''
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault()
                   this.nameDirty = false
-                  this.pendingName = ''
-                  this.setState({ name })
+                  this.setState({ name: currentName })
                 }
               }}
             />
-          </section>
+            <div className='accountSettingsActions'>
+              <button
+                type='submit'
+                className='wrenControl wrenControlSecondary'
+                disabled={!name || name === currentName}
+              >
+                Save name
+              </button>
+            </div>
+          </form>
         </div>
       </div>
     )

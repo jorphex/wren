@@ -616,6 +616,7 @@
 
 .accountDrawerItemIcon
   display flex
+  padding-left 2px
   width 32px
   height 32px
   box-sizing border-box
@@ -710,7 +711,7 @@ button.accountSwitcherTrigger.wrenControl.wrenControlGhost
   max-width 310px
   height 44px
   min-height 44px
-  padding 0
+  padding 0 var(--wren-space-2)
   grid-template-columns 32px minmax(0, 1fr)
   column-gap var(--wren-space-2)
   border 0
@@ -718,14 +719,13 @@ button.accountSwitcherTrigger.wrenControl.wrenControlGhost
   background transparent
   box-shadow none
 
-  &:hover:not(:disabled)
-    background var(--wren-surface-hover)
-    box-shadow none
-
+  &:hover:not(:disabled),
+  &:active:not(:disabled),
   &[aria-expanded='true']
     color var(--wren-text-primary)
     background var(--wren-surface-active)
     box-shadow none
+    transform none
 
 .accountSwitcherBrand
   display block

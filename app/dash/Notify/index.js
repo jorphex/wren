@@ -75,12 +75,12 @@ export class Notify extends React.Component {
     }
   }
 
-  renderDialog(content, dismissible = true, ariaLabel) {
+  renderDialog(content, dismissible = true, ariaLabel, className = 'cardShow') {
     return (
       <DialogSurface
         key={this.activeNotificationId()}
         ref={this.dialogRef}
-        className='notify cardShow'
+        className={`notify ${className}`}
         modal
         ariaLabel={ariaLabel}
         labelledBy={ariaLabel ? undefined : 'wren-dash-notify-title'}
@@ -639,7 +639,8 @@ export class Notify extends React.Component {
           </div>
         </>,
         true,
-        `Remove ${chain.name}?`
+        `Remove ${chain.name}?`,
+        'notifyNetworkRemoval wrenModalBackdrop'
       )
     } else if (notify === 'openExternal') {
       return this.renderDialog(this.openExternal(notifyData))

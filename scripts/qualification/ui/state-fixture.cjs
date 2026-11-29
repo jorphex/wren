@@ -1763,6 +1763,7 @@ const fixtureFor = (scenario) => {
   }
 
   if (scenario.state === 'native-pairing') {
+    prepareSelectedAccount(state)
     state.view = {
       ...state.view,
       notify: 'nativeConnect',
@@ -1797,24 +1798,6 @@ const fixtureFor = (scenario) => {
         }
       }
     ]
-  }
-
-  if (scenario.state === 'dash-notify-remove-network') {
-    state.windows.dash = {
-      ...state.windows.dash,
-      showing: true,
-      nav: [
-        {
-          view: 'notify',
-          data: {
-            notify: 'confirmRemoveChain',
-            notifyData: {
-              chain: { id: 10, type: 'ethereum', name: 'Optimism Mainnet' }
-            }
-          }
-        }
-      ]
-    }
   }
 
   if (scenario.state === 'networks') {
@@ -1920,8 +1903,9 @@ const fixtureFor = (scenario) => {
     }
   }
 
-  if (scenario.state === 'network-editor') {
-    const selectedNetworkId = scenario.variant === 'removable' ? 10 : 1
+  if (scenario.state === 'network-editor' || scenario.state === 'dash-notify-remove-network') {
+    const showRemoval = scenario.state === 'dash-notify-remove-network'
+    const selectedNetworkId = showRemoval || scenario.variant === 'removable' ? 10 : 1
     const selectedNetworkName = selectedNetworkId === 1 ? 'Ethereum' : 'Optimism Mainnet'
     state.windows.dash = {
       ...state.windows.dash,
@@ -1962,6 +1946,16 @@ const fixtureFor = (scenario) => {
         icon: '',
         nativeCurrency: { symbol: 'ETH', name: 'Ether', decimals: 18, icon: '' }
       }
+    }
+    if (showRemoval) {
+      state.windows.dash.nav.unshift({
+        view: 'notify',
+        data: {
+          notify: 'confirmRemoveChain',
+          notifyData: { chain: { id: selectedNetworkId, type: 'ethereum', name: selectedNetworkName } }
+        }
+      })
+      state.windows.dash.nav.push({ view: 'chains', data: {} })
     }
   }
 

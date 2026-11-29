@@ -289,7 +289,7 @@
     line-height 1.45
 
 .sendQuotePanelReview
-  border-color var(--wren-accent-primary)
+  border-color var(--wren-amount-outline)
 
 .sendQuoteHeading
   display flex
@@ -780,28 +780,12 @@ button.sendSweepSelectAll.wrenControl
   flex-direction column
   gap 3px
 
-  strong,
-  span
+  strong
     overflow hidden
     text-overflow ellipsis
     white-space nowrap
-
-  > span
-    overflow visible
-    text-overflow clip
-    white-space normal
-    overflow-wrap anywhere
-    word-break break-all
-    line-height 17px
-
-  strong
     font-size var(--wren-type-body)
     font-weight 610
-
-  span
-    color var(--wren-text-muted)
-    font-family var(--wren-font-mono)
-    font-size var(--wren-type-caption)
 
   code
     color var(--wren-text-muted)
@@ -809,19 +793,6 @@ button.sendSweepSelectAll.wrenControl
     font-size var(--wren-type-caption)
     line-height 17px
     overflow-wrap anywhere
-    word-break break-word
-
-.sendRecentRecipientOption
-  min-height 76px
-  align-items start
-  padding-top 10px
-  padding-bottom 10px
-
-  .sendContactIcon
-    margin-top 2px
-
-  .sendContactContext
-    white-space normal
 
 .sendContactContext
   max-width 132px

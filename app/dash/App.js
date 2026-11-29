@@ -141,7 +141,11 @@ export class Dash extends React.Component {
   }
 
   render() {
-    const { view, data } = this.store('windows.dash.nav')[0] || { view: 'default', data: {} }
+    const nav = this.store('windows.dash.nav')
+    const notification =
+      nav[0]?.view === 'notify' && nav[0].data?.notify === 'confirmRemoveChain' ? nav[0] : undefined
+    const panelNav = notification ? nav.slice(1) : nav
+    const { view, data } = panelNav[0] || { view: 'default', data: {} }
     const hardwarePrompt = this.store('windows.dash.hardwarePrompt')
     const promptSigner = hardwarePrompt?.signerId
       ? this.store('main.signers', hardwarePrompt.signerId)
@@ -156,7 +160,7 @@ export class Dash extends React.Component {
 
     return (
       <div className='dash'>
-        <Command />
+        <Command navigation={panelNav} />
         <div className='dashMain'>
           <div className='dashMainOverlay' />
           <div className='dashMainScroll'>
@@ -170,6 +174,7 @@ export class Dash extends React.Component {
             )}
           </div>
         </div>
+        {notification ? <Notify data={notification.data} /> : null}
         {promptSigner ? (
           <Signer
             key={`hardware-prompt-${promptSigner.id}`}

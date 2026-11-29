@@ -97,12 +97,12 @@ export class Notify extends React.Component {
     }
   }
 
-  renderDialog(content, dismissible = true) {
+  renderDialog(content, dismissible = true, className = 'cardShow') {
     return (
       <DialogSurface
         key={this.activeNotificationId()}
         ref={this.dialogRef}
-        className='notify cardShow'
+        className={`notify ${className}`}
         modal
         labelledBy='wren-notify-title'
         onCancel={
@@ -711,7 +711,8 @@ export class Notify extends React.Component {
           requestId={requestId}
           onClose={() => this.dismissNotification(notificationId)}
         />,
-        false
+        false,
+        'notifyNativePairing wrenModalBackdrop'
       )
     } else {
       return null

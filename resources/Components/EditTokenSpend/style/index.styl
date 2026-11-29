@@ -146,13 +146,20 @@
 .wrenTokenApprovalModes
   margin-top var(--wren-space-3)
 
+.wrenTokenApprovalActions
+  display flex
+  flex-wrap wrap
+  align-items center
+  justify-content flex-end
+  gap var(--wren-space-3)
+  margin-top var(--wren-space-3)
+
+  > .wrenTokenApprovalDecisionCopy
+    flex 1 1 200px
+    margin 0
+
 button.wrenControl.wrenTokenApprovalRevoke
   min-height 44px
-  margin var(--wren-space-2) 0 0
-
-  &[aria-pressed='true']:not(:disabled)
-    background-color var(--wren-surface-active)
-    box-shadow var(--wren-control-shadow-pressed)
 
 .wrenTokenApprovalAmountEditor
   margin-top var(--wren-space-2)

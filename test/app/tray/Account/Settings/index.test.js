@@ -31,15 +31,17 @@ const renderWithStore = (Component, props = {}, accountState = { name: 'Primary'
   return { ...render(<TestComponent account={account} moduleId='settings' {...props} />), store }
 }
 
-it('restores the persisted name instead of submitting an empty name', () => {
+it('disables Save name for unchanged and blank input', () => {
   renderWithStore(SettingsExpanded, { expanded: true })
   const input = screen.getByDisplayValue('Primary')
+  const save = screen.getByRole('button', { name: 'Save name' })
 
+  expect(save.disabled).toBe(true)
   fireEvent.change(input, { target: { value: '   ' } })
-  fireEvent.blur(input)
+  fireEvent.click(save)
 
   expect(link.send).not.toHaveBeenCalled()
-  expect(screen.getByDisplayValue('Primary')).toBeTruthy()
+  expect(save.disabled).toBe(true)
 })
 
 it('focuses the expanded account name editor and saves with Enter', async () => {
@@ -72,12 +74,14 @@ it('keeps an in-progress account name through unrelated store refreshes', () => 
   expect(link.send).not.toHaveBeenCalledWith('tray:renameAccount', account, expect.anything())
 })
 
-it('keeps a submitted name while the persisted account update catches up', () => {
-  const { store } = renderWithStore(SettingsExpanded, { expanded: true })
+it('saves by button and keeps the submitted name while the persisted account update catches up', async () => {
+  const { store, user } = renderWithStore(SettingsExpanded, { expanded: true })
   const input = screen.getByRole('textbox', { name: 'Account name' })
 
   fireEvent.change(input, { target: { value: 'Patiently saved name' } })
   fireEvent.blur(input)
+  expect(link.send).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Save name' }))
   act(() => {
     store.api.replaceState({
       ...store(),
@@ -86,6 +90,7 @@ it('keeps a submitted name while the persisted account update catches up', () =>
   })
 
   expect(input.value).toBe('Patiently saved name')
+  expect(link.send).toHaveBeenCalledTimes(1)
   expect(link.send).toHaveBeenCalledWith('tray:renameAccount', account, 'Patiently saved name')
 
   act(() => {

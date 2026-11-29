@@ -87,7 +87,14 @@ const inspect = async () => {
     checks.push('current network: flat selected row')
   }
   const tabs = document.querySelector('.networkEditorSections')
-  if (tabs) {
+  const networkRemoval = document.querySelector('.notifyNetworkRemoval')
+  if (networkRemoval) {
+    ensure(tabs?.closest('[inert]'), 'Network editor must remain visible and inert behind removal')
+    const box = networkRemoval.querySelector('.notifyCompactConfirmation')
+    ensure(box.scrollHeight === box.clientHeight, 'Network removal scrolls in the short fixture')
+    checks.push('network removal: inert editor and no empty scrollbar')
+  }
+  if (tabs && !tabs.closest('[inert]')) {
     ensure(tabs.getAttribute('role') === 'tablist', 'Network sections lack tablist semantics')
     const buttons = [...tabs.querySelectorAll('[role="tab"]')]
     const initial = buttons.find((button) => button.getAttribute('aria-selected') === 'true')

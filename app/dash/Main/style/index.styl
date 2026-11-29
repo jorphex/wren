@@ -639,11 +639,10 @@ button.dashSupportWrenButton.wrenControl
     border-radius var(--wren-radius-sm)
 
     &[aria-selected='true'],
-    &[aria-selected='true']:hover:not(:disabled)
-      border-color var(--wren-border-subtle)
+    &[aria-selected='true']:hover:not(:disabled),
+    &[aria-selected='true']:active:not(:disabled)
       color var(--wren-text-primary)
-      background var(--wren-surface-active)
-      box-shadow var(--wren-shadow-sm)
+      wrenViewSelection()
   margin-bottom 16px
 
 .networkEditorLiveStatus

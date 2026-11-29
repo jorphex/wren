@@ -7,8 +7,10 @@
   align-items center
   text-align center
   color var(--wren-text-primary)
-  background var(--wren-bg-canvas)
   font-family var(--wren-font-ui)
+
+  &:not(.wrenModalBackdrop)
+    background var(--wren-bg-canvas)
 
   ::selection
     color var(--wren-text-inverse)
@@ -318,6 +320,14 @@
           font-size var(--wren-type-small)
           line-height 1.5
 
+.notify.notifyNetworkRemoval
+  position absolute
+  inset 0
+  z-index 4000
+
+.dash:has(> .notifyNetworkRemoval) > .command
+  z-index 1000
+
 .notify .notifyBoxWrap.notifyCompactConfirmation
   position absolute
   inset auto
@@ -326,9 +336,18 @@
   transform translate(-50%, -50%)
   width calc(100% - 40px)
   max-width 420px
+  max-height calc(100% - 40px)
   height auto
   padding 24px
   box-sizing border-box
+  align-items flex-start
+  overflow-y auto
+
+  .notifyBoxSlide
+    max-height none
+    overflow visible
+    flex none
+    margin auto 0
 
   .confirmDialog
     width 100%

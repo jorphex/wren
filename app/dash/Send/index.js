@@ -1084,7 +1084,7 @@ export class Send extends React.Component {
                     </span>
                     <span className='sendContactIdentity'>
                       <strong>{account.ensName || account.name || 'Account'}</strong>
-                      <span>{address}</span>
+                      <code>{address}</code>
                     </span>
                     <span className='sendContactContext'>
                       {current ? COPY.currentAccount : COPY.activeWrenAccount}
@@ -1113,7 +1113,7 @@ export class Send extends React.Component {
                   </span>
                   <span className='sendContactIdentity'>
                     <strong>{contact.name}</strong>
-                    <span>{contact.address}</span>
+                    <code>{contact.address}</code>
                   </span>
                   <span className='sendContactContext'>
                     {contact.provenance.status === 'verified-out-of-band' ? 'Checked outside Wren' : 'Saved'}
@@ -1127,7 +1127,7 @@ export class Send extends React.Component {
               <h3 id='send-recent-title'>{COPY.recentRecipients}</h3>
               {recentRecipients.map(({ address }) => (
                 <button
-                  className='sendContactOption sendRecentRecipientOption'
+                  className='sendContactOption'
                   key={`recent:${address}`}
                   onClick={() => {
                     this.updateRecipient(address, COPY.recentRecipientSource)

@@ -77,12 +77,11 @@
     border-color transparent
     border-radius var(--wren-radius-sm)
 
-  button.inspectorModeSelected,
-  button.inspectorModeSelected:hover:not(:disabled)
-    border-color var(--wren-border-subtle)
+  button.wrenControl.inspectorModeSelected,
+  button.wrenControl.inspectorModeSelected:hover:not(:disabled),
+  button.wrenControl.inspectorModeSelected:active:not(:disabled)
     color var(--wren-text-primary)
-    background var(--wren-surface-active)
-    box-shadow var(--wren-shadow-sm)
+    wrenViewSelection()
 
 .inspectorInputPanel,
 .inspectorResult

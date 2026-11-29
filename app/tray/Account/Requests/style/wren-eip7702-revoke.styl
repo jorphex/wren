@@ -226,7 +226,8 @@
   display flex
   margin-top var(--wren-space-4)
   padding var(--wren-space-3)
-  border-left 3px solid var(--wren-border-strong)
+  border 1px solid var(--wren-border-subtle)
+  border-radius var(--wren-radius-sm)
   color var(--wren-text-secondary)
   background var(--wren-surface-inset)
   flex-direction column
@@ -237,15 +238,6 @@
   strong
     color var(--wren-text-primary)
     font-size 13px
-
-.eip7702RevokeRequest-verified .eip7702RevokeOutcome
-  border-left-color var(--wren-success)
-
-.eip7702RevokeRequest-changed .eip7702RevokeOutcome,
-.eip7702RevokeRequest-unclear .eip7702RevokeOutcome,
-.eip7702RevokeRequest-unverified .eip7702RevokeOutcome,
-.eip7702RevokeRequest-unavailable .eip7702RevokeOutcome
-  border-left-color var(--wren-warning)
 
 .eip7702RevokeHash
   color var(--wren-text-muted)
@@ -318,11 +310,13 @@
     font-size 18px
 
   .eip7702RevokeFeeRow
-    grid-template-columns 1fr auto
+    grid-template-columns minmax(0, 1fr) auto
+    row-gap var(--wren-space-2)
 
     > span:first-child
       strong
         grid-column 1
+        grid-row 1
 
       small
         grid-column 1 / -1
@@ -332,9 +326,9 @@
       grid-column 2
 
     > button
-      grid-column 1 / -1
+      grid-column 2
       grid-row 3
-      width 100%
+      justify-self end
 
 @media (max-width: 560px)
   .eip7702StopMonitoringDialog

@@ -193,6 +193,7 @@ const EditTokenSpend = ({
     decimals > MAX_TOKEN_DECIMALS
   const unlimitedWarning =
     mode === 'unlimited' ? `This contract can keep using ${symbol} until you revoke access.` : ''
+  const showRevoke = canRevoke && !hasInvalidAmount
 
   return (
     <div className='updateTokenApproval wrenTokenApprovalEditor'>
@@ -311,19 +312,6 @@ const EditTokenSpend = ({
           </div>
         ) : null}
 
-        {canRevoke && !hasInvalidAmount ? (
-          <button
-            type='button'
-            aria-label='Revoke'
-            className='wrenTokenApprovalRevoke wrenControl wrenControlDanger'
-            disabled={approvalSubmitting}
-            aria-pressed={mode === 'revoke'}
-            onClick={(event) => activateOnce(event, setToRevoke)}
-          >
-            Revoke allowance
-          </button>
-        ) : null}
-
         {isCustom ? (
           <div className='wrenTokenApprovalAmountEditor'>
             <label htmlFor='wren-token-approval-custom'>Custom limit</label>
@@ -380,12 +368,28 @@ const EditTokenSpend = ({
           </div>
         ) : null}
 
-        {unlimitedWarning ? (
-          <p className='wrenTokenApprovalDecisionCopy wrenTokenApprovalDecisionCopyWarning'>
-            {unlimitedWarning}
-          </p>
-        ) : !inputLock ? (
-          <p className='wrenTokenApprovalDecisionCopy'>Changes apply to this transaction immediately.</p>
+        {!inputLock || unlimitedWarning || showRevoke ? (
+          <div className='wrenTokenApprovalActions'>
+            {unlimitedWarning ? (
+              <p className='wrenTokenApprovalDecisionCopy wrenTokenApprovalDecisionCopyWarning'>
+                {unlimitedWarning}
+              </p>
+            ) : !inputLock ? (
+              <p className='wrenTokenApprovalDecisionCopy'>Changes apply to this transaction immediately.</p>
+            ) : null}
+            {showRevoke ? (
+              <button
+                type='button'
+                aria-label='Revoke'
+                className='wrenTokenApprovalRevoke wrenControl wrenControlDanger'
+                disabled={approvalSubmitting}
+                aria-pressed={mode === 'revoke'}
+                onClick={(event) => activateOnce(event, setToRevoke)}
+              >
+                Revoke allowance
+              </button>
+            ) : null}
+          </div>
         ) : null}
 
         {inputLock ? (

@@ -20,8 +20,16 @@
   align-items center
   text-align center
   color var(--wren-text-primary)
-  background var(--wren-bg-canvas)
   font-family var(--wren-font-ui)
+
+  &:not(.wrenModalBackdrop)
+    background var(--wren-bg-canvas)
+
+  &.notifyNativePairing .notifyBoxWrap
+    background transparent
+
+    .notifyBox.extensionConnectBox
+      background var(--wren-surface-overlay)
 
   ::selection
     color var(--wren-text-inverse)

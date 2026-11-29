@@ -1031,9 +1031,14 @@
     font-family var(--wren-font-ui)
     letter-spacing 0
 
-  button.wrenControl.earnTabActive
-    background var(--wren-surface-active)
+.earnTabs button.wrenControl
+  border 1px solid transparent
+
+  &.earnTabActive,
+  &.earnTabActive:hover:not(:disabled),
+  &.earnTabActive:active:not(:disabled)
     color var(--wren-text-primary)
+    wrenViewSelection()
 
 .earnActions button.wrenControl.wrenControlSelected
   &, &:disabled, &:hover:not(:disabled), &:active:not(:disabled)

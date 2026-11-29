@@ -2111,7 +2111,15 @@ const reviewScenarios = () => [
     ready: '[role="dialog"][aria-label="Remove Optimism Mainnet?"]',
     expectedInitialFocus: 'Cancel',
     requiredControls: ['Cancel', 'Remove network'],
-    requiredText: ['Remove Optimism Mainnet?', 'This removes the network from Wren.']
+    requiredText: ['Remove Optimism Mainnet?', 'This removes the network from Wren.'],
+    layoutExpectations: [
+      {
+        kind: 'computed-style',
+        selector: '.notifyNetworkRemoval',
+        property: 'backdropFilter',
+        value: 'blur(4px)'
+      }
+    ]
   },
   {
     id: 'tray-transaction-method-verified-full-1.5',
@@ -3671,8 +3679,9 @@ const reviewScenarios = () => [
     logicalWidth: 620,
     logicalHeight: FULL_SHELL_HEIGHT,
     ready: '.accountSettingsExpandedView #wren-account-name',
+    action: { type: 'inputLabel', label: 'Account name', value: 'Treasury account' },
     expectedInitialFocus: 'Account name',
-    requiredControls: ['Back', 'Account name'],
+    requiredControls: ['Back', 'Account name', 'Save name'],
     requiredText: ['Account settings', 'Account', 'Address'],
     layoutExpectations: [
       ...WALLET_VIEW_CHROME,
@@ -4351,9 +4360,17 @@ const scenarioMatrix = ({ includeReview = false } = {}) => {
       requiredText: ['Delegation evidence', 'Network fee'],
       layoutExpectations: [
         {
-          kind: 'full-width',
+          kind: 'computed-style',
           selector: '.eip7702RevokeFeeRow > button',
-          container: '.eip7702RevokeFeeRow'
+          property: 'width',
+          minimum: 44,
+          maximum: 80
+        },
+        {
+          kind: 'computed-style',
+          selector: '.eip7702RevokeFeeRow > button',
+          property: 'gridRowStart',
+          value: '3'
         }
       ]
     }
