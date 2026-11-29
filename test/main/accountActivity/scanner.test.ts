@@ -5,6 +5,7 @@ import {
   pruneAccountActivityCursors,
   type AccountActivityCursor
 } from '../../../main/store/state/types/accountActivity'
+import { APPROVAL_FOR_ALL_TOPIC, APPROVAL_TOPIC } from '../../../main/transaction/effects'
 
 const a = `0x${'1'.repeat(40)}`,
   b = `0x${'2'.repeat(40)}`,
@@ -250,10 +251,25 @@ test('does not advance after stopping during an RPC request', async () => {
   expect(f.notify).not.toHaveBeenCalled()
 })
 
-test('shares four transfer-log queries across a full block batch', async () => {
+test('shares transfer and approval log queries across a full block batch', async () => {
   const f = fixture()
   await f.scanner.scan(1)
   f.head(100)
   await f.scanner.scan(1)
-  expect(f.rpc.mock.calls.filter((call) => call[1] === 'eth_getLogs')).toHaveLength(4)
+  const logCalls = f.rpc.mock.calls.filter((call) => call[1] === 'eth_getLogs')
+  expect(logCalls).toHaveLength(5)
+  expect(logCalls).toContainEqual([
+    1,
+    'eth_getLogs',
+    [
+      {
+        fromBlock: '0x1',
+        toBlock: hex(ACTIVITY_BLOCK_BATCH),
+        topics: [
+          [APPROVAL_TOPIC, APPROVAL_FOR_ALL_TOPIC],
+          [a, b].map((owner) => `0x${owner.slice(2).padStart(64, '0')}`)
+        ]
+      }
+    ]
+  ])
 })
