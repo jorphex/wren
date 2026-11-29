@@ -444,7 +444,9 @@ describe('#addRequest', () => {
 
     account.addRequest(request)
 
-    expect(request.addressSafety.targets).toEqual([{ address: lookalike, state: 'lookalike' }])
+    expect(request.addressSafety.targets).toEqual([
+      { address: lookalike, state: 'lookalike', matchingPositions: [0, 1, 2, 3, 36, 37, 38, 39] }
+    ])
     expect(request.approvals).toEqual([])
     account.clearRequest(request.handlerId)
   })

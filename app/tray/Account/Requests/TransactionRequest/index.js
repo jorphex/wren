@@ -13,7 +13,7 @@ import EditTokenSpend from '../../../../../resources/Components/EditTokenSpend'
 import link from '../../../../../resources/link'
 import { erc20Interface } from '../../../../../resources/contracts'
 import { ReviewDetails } from '../../../../../resources/Components/SigningReview'
-import { TransactionDataRow } from './TxMainNew/overview'
+import { getAccessListPresentation, TransactionDataRow } from './TxMainNew/overview'
 import ReviewAcknowledgements from '../ReviewAcknowledgements'
 
 export class TransactionRequest extends React.Component {
@@ -80,6 +80,7 @@ export class TransactionRequest extends React.Component {
       id: parseInt(req.data.chainId, 'hex')
     }
 
+    const accessList = getAccessListPresentation(req.data)
     const recognizedActions = req.recognizedActions || []
     const approval = recognizedActions.some((action) => action.id === 'erc20:approve')
     const actions = recognizedActions.map((action, i) => (
@@ -148,6 +149,7 @@ export class TransactionRequest extends React.Component {
                       <NonceControl req={req} hint='Transaction sequence' readOnly={readOnly} />
                     </div>
                   </div>
+                  {accessList ? <div className='signingReviewTechnical'>{accessList.label}</div> : null}
                   <TransactionDataRow method={req.decodedData?.method} />
                   {req.decodedData?.source ? (
                     <div className='signingReviewTechnical'>ABI source: {req.decodedData.source}</div>

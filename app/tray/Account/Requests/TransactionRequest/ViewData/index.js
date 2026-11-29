@@ -7,6 +7,7 @@ import { hasSimulationEffects } from '../../../../../../resources/domain/transac
 import {
   SimulationAllowance,
   SimulationAdvancedChecks,
+  SimulationExecution,
   SimulationCallTrace,
   SimulationDelegation,
   SimulationEffects,
@@ -195,6 +196,7 @@ export class ViewData extends React.Component {
       simulation.delegation?.status === 'delegated' ||
       simulation.delegation?.status === 'unavailable'
     const showExecution =
+      Boolean(simulation.source) ||
       Boolean(simulation.advancedChecks) ||
       Boolean(simulation.nativeBalanceChanges) ||
       (Boolean(simulation.proxyImplementationCheck) &&
@@ -242,6 +244,7 @@ export class ViewData extends React.Component {
           this.renderEvidenceGroup(
             'Execution',
             <>
+              <SimulationExecution simulation={simulation} />
               <SimulationAdvancedChecks simulation={simulation} />
               <SimulationProxyImplementationChanges simulation={simulation} />
               <SimulationCallTrace simulation={simulation} />

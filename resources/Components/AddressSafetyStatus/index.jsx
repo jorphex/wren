@@ -24,8 +24,15 @@ const AddressSafetyStatus = ({ address, assessment }) => {
       <div className='addressSafetyStatus addressSafetyStatusLookalike' role='alert'>
         <Icon name='alert' size={16} />
         <span>
-          <strong>Possible address poisoning.</strong> Verify the full address. Its first and last four
-          characters match a destination you used before.
+          <strong>Possible address poisoning.</strong> Highlighted characters match a destination you used
+          before. Verify the full address.
+          {target.matchingPositions?.length ? (
+            <span className='addressSafetyMatchEvidence'>
+              {' '}
+              Matching hexadecimal positions{' '}
+              {target.matchingPositions.map((position) => position + 1).join(', ')}.
+            </span>
+          ) : null}
         </span>
       </div>
     )

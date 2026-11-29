@@ -21,7 +21,6 @@ import {
   getDelegationPresentation,
   getExpectedAssetChanges,
   getExpectedNativeBalanceChange,
-  getNativeBalanceChangesPresentation,
   getProxyImplementationChangesPresentation,
   getReviewStatusPresentation,
   getSimulationEffectsPresentation,
@@ -240,7 +239,7 @@ describe('confirm', () => {
     expect(screen.getByText('Previously submitted to this address · 40 days ago')).toBeTruthy()
     unmount()
 
-    const lookalike = `0x1234${'b'.repeat(32)}abcd`
+    const lookalike = '0x1334ef7818ab2dec3446789abdcef003579acdee'
     render(
       <TxRecipient
         i={0}
@@ -250,14 +249,27 @@ describe('confirm', () => {
           addressSafety: {
             assessedAt: 1,
             fingerprint: 'lookalike',
-            targets: [{ address: lookalike, state: 'lookalike' }]
+            targets: [
+              {
+                address: lookalike,
+                state: 'lookalike',
+                matchingPositions: [0, 2, 3, 7, 11, 15, 19, 23, 27, 31, 35, 36, 37, 39]
+              }
+            ]
           }
         }}
       />
     )
 
+    const address = screen.getByRole('button', { name: 'Copy transaction recipient address' })
+    const displayed = address.parentElement.querySelector('.clusterAddressRecipientComplete')
+    expect(displayed.textContent.toLowerCase()).toBe(lookalike)
+    const hits = Array.from(displayed.querySelectorAll('.clusterAddressLookalikeMatch'))
+    expect(hits.map((hit) => hit.textContent.toLowerCase()).join('')).toBe(
+      [0, 2, 3, 7, 11, 15, 19, 23, 27, 31, 35, 36, 37, 39].map((index) => lookalike[index + 2]).join('')
+    )
     expect(screen.getByRole('alert').textContent).toContain(
-      'Possible address poisoning. Verify the full address. Its first and last four characters match a destination you used before.'
+      'Possible address poisoning. Highlighted characters match a destination you used before. Verify the full address.'
     )
   })
 
@@ -1204,10 +1216,6 @@ describe('simulation review', () => {
       ]
     }
 
-    expect(getNativeBalanceChangesPresentation({ nativeBalanceChanges: evidence })).toEqual({
-      className: '_txMainTagWarning',
-      label: '2 RPC-reported native balance changes (truncated)'
-    })
     render(<SimulationNativeBalanceChanges simulation={{ nativeBalanceChanges: evidence }} />)
 
     expect(screen.getByText('RPC-Reported Native Balance Changes')).toBeTruthy()
@@ -1226,10 +1234,6 @@ describe('simulation review', () => {
       reason: 'Configured RPC does not support native balance-change tracing'
     }
 
-    expect(getNativeBalanceChangesPresentation({ nativeBalanceChanges: evidence })).toEqual({
-      className: '_txMainTagWarning',
-      label: 'Native balance-change preview unavailable'
-    })
     render(
       <SimulationNativeBalanceChanges simulation={{ status: 'succeeded', nativeBalanceChanges: evidence }} />
     )
@@ -1237,9 +1241,6 @@ describe('simulation review', () => {
     expect(screen.getByRole('note').textContent).toMatch(/could not derive/i)
     expect(screen.getByRole('note').textContent).toMatch(/does not support/i)
     expect(screen.queryByText(/Native Balance Increase/i)).toBeNull()
-    expect(
-      getNativeBalanceChangesPresentation({ nativeBalanceChanges: evidence }, { suppressUnavailable: true })
-    ).toBeNull()
   })
 
   it('does not suppress an actual native balance trace failure', () => {
@@ -1249,18 +1250,13 @@ describe('simulation review', () => {
       reason: 'Malformed trace response'
     }
 
-    expect(
-      getNativeBalanceChangesPresentation({ nativeBalanceChanges: evidence }, { suppressUnavailable: true })
-    ).toEqual({ className: '_txMainTagWarning', label: 'Native balance-change preview failed' })
+    render(<SimulationNativeBalanceChanges simulation={{ nativeBalanceChanges: evidence }} />)
+    expect(screen.getByRole('note').textContent).toContain(evidence.reason)
   })
 
   it('renders a successful empty native balance diff without claiming a change', () => {
     const evidence = { status: 'succeeded', source: 'debug_traceCall', changes: [] }
 
-    expect(getNativeBalanceChangesPresentation({ nativeBalanceChanges: evidence })).toEqual({
-      className: '_txMainTagGood',
-      label: '0 RPC-reported native balance changes'
-    })
     render(<SimulationNativeBalanceChanges simulation={{ nativeBalanceChanges: evidence }} />)
 
     expect(screen.getByText('No native balance changes were reported.')).toBeTruthy()
@@ -1323,18 +1319,12 @@ describe('simulation review', () => {
       reason: 'Configured RPC does not support tracing'
     }
 
-    expect(getProxyImplementationChangesPresentation({ proxyImplementationCheck })).toEqual({
-      className: '_txMainTagWarning',
-      label: 'ERC-1967 implementation-slot check unavailable'
-    })
+    expect(getProxyImplementationChangesPresentation({ proxyImplementationCheck })).toBeNull()
     render(<SimulationProxyImplementationChanges simulation={{ proxyImplementationCheck }} />)
 
     expect(screen.getByText('ERC-1967 Implementation Slot Check')).toBeTruthy()
     expect(screen.getByRole('note').textContent).toMatch(/could not derive net/i)
     expect(screen.getByRole('note').textContent).toMatch(/does not support tracing/i)
-    expect(
-      getProxyImplementationChangesPresentation({ proxyImplementationCheck }, { suppressUnavailable: true })
-    ).toBeNull()
   })
 
   it('summarizes and renders bounded configured-RPC execution traces', () => {

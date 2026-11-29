@@ -9,7 +9,11 @@ export const OutboundAddressFingerprintSchema = z
   .object({
     digest: DigestSchema,
     prefix: z.string().regex(/^[0-9a-f]{4}$/u),
-    suffix: z.string().regex(/^[0-9a-f]{4}$/u)
+    suffix: z.string().regex(/^[0-9a-f]{4}$/u),
+    middle: z
+      .string()
+      .regex(/^[0-9a-f]{8}$/u)
+      .optional()
   })
   .strict()
 

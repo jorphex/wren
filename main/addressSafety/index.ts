@@ -22,7 +22,42 @@ const addressDigest = (instanceId: string, address: string) => {
   return createHash('sha256').update(`wren-address-safety-v1:${instanceId}:${address}`, 'utf8').digest('hex')
 }
 
-const ends = (address: string) => ({ prefix: address.slice(2, 6), suffix: address.slice(-4) })
+const PREFIX_POSITIONS = [0, 1, 2, 3]
+const SUFFIX_POSITIONS = [36, 37, 38, 39]
+const MIDDLE_POSITIONS = [7, 11, 15, 19, 23, 27, 31, 35]
+
+const sampleAddress = (address: string) => ({
+  prefix: address.slice(2, 6),
+  suffix: address.slice(-4),
+  middle: MIDDLE_POSITIONS.map((position) => address[position + 2]).join('')
+})
+
+const matchingPositions = (positions: number[], current: string, previous: string) =>
+  positions.filter((_, index) => current[index] === previous[index])
+
+function findLookalike(entries: OutboundAddressFingerprint[], address: string) {
+  const sample = sampleAddress(address)
+  let best: number[] | undefined
+  for (const entry of entries) {
+    const prefix = matchingPositions(PREFIX_POSITIONS, sample.prefix, entry.prefix)
+    const suffix = matchingPositions(SUFFIX_POSITIONS, sample.suffix, entry.suffix)
+    const ends = prefix.length + suffix.length
+    if (ends < 6) continue
+
+    const middle = entry.middle ? matchingPositions(MIDDLE_POSITIONS, sample.middle, entry.middle) : []
+    const contiguousEnds =
+      (suffix.length === 4 && sample.prefix.slice(0, 3) === entry.prefix.slice(0, 3)) ||
+      (prefix.length === 4 && sample.suffix.slice(1) === entry.suffix.slice(1))
+    if (!contiguousEnds) {
+      // Repeated characters in system or vanity addresses offer weak evidence.
+      if (middle.length < 4 || new Set(middle.map((position) => address[position + 2])).size < 3) continue
+    }
+
+    const matches = [...prefix, ...middle, ...suffix]
+    if (!best || matches.length > best.length) best = matches
+  }
+  return best
+}
 
 export const fingerprintOutboundAddresses = (
   instanceId: string,
@@ -32,7 +67,7 @@ export const fingerprintOutboundAddresses = (
     .flatMap((candidate) => normalizeAddress(candidate) || [])
     .filter((address, index, normalized) => normalized.indexOf(address) === index)
     .slice(0, MAX_OUTBOUND_ADDRESS_MEMORY)
-    .map((address) => ({ digest: addressDigest(instanceId, address), ...ends(address) }))
+    .map((address) => ({ digest: addressDigest(instanceId, address), ...sampleAddress(address) }))
 
 export const recordOutboundAddressFingerprints = (
   value: unknown,
@@ -44,7 +79,9 @@ export const recordOutboundAddressFingerprints = (
   for (const candidate of fingerprints.slice(0, MAX_OUTBOUND_ADDRESS_MEMORY)) {
     const parsed = OutboundAddressFingerprintSchema.safeParse(candidate)
     if (!parsed.success) continue
-    memory[parsed.data.digest] = { ...parsed.data, lastSubmittedAt: now }
+    const { digest } = parsed.data
+    const middle = parsed.data.middle ?? memory[digest]?.middle
+    memory[digest] = { ...parsed.data, ...(middle ? { middle } : {}), lastSubmittedAt: now }
   }
   return pruneOutboundAddressMemory(memory, now)
 }
@@ -100,11 +137,10 @@ export const assessOutboundAddresses = (
     .map((address) => {
       const exact = profileAvailable ? memory[addressDigest(instanceId, address)] : undefined
       if (exact) return { address, state: 'previous' as const, lastSubmittedAt: exact.lastSubmittedAt }
-      const fingerprint = ends(address)
-      const lookalike = entries.some(
-        (entry) => entry.prefix === fingerprint.prefix && entry.suffix === fingerprint.suffix
-      )
-      return { address, state: lookalike ? ('lookalike' as const) : ('new' as const) }
+      const matches = findLookalike(entries, address)
+      return matches
+        ? { address, state: 'lookalike' as const, matchingPositions: matches }
+        : { address, state: 'new' as const }
     })
   const fingerprint = createHash('sha256')
     .update(targets.map(({ address, state }) => `${address}:${state}`).join('|'), 'utf8')

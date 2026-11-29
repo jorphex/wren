@@ -5,7 +5,7 @@ const QUALIFICATION_DELEGATE = '0x6f96E6fDaA7492965aB0f9C92E978De807747901'
 const QUALIFICATION_REQUEST = 'qualification-eip7702-revocation'
 const QUALIFICATION_CODE_HASH = `0x${'ab'.repeat(32)}`
 const QUALIFICATION_TX_HASH = `0x${'cd'.repeat(32)}`
-const QUALIFICATION_LOOKALIKE = `0x1234${'b'.repeat(32)}abcd`
+const QUALIFICATION_LOOKALIKE = '0x1334ef7818ab2dec3446789abdcef003579acdee'
 const QUALIFICATION_RECIPIENT = '0x2222222222222222222222222222222222222222'
 const QUALIFICATION_CONTACT = '0x3333333333333333333333333333333333333333'
 const QUALIFICATION_RECENT_RECIPIENT = '0x5555555555555555555555555555555555555555'
@@ -515,7 +515,13 @@ const addressLookalikeRequest = () => ({
   addressSafety: {
     assessedAt: Date.UTC(2026, 7, 12),
     fingerprint: 'a'.repeat(64),
-    targets: [{ address: QUALIFICATION_LOOKALIKE, state: 'lookalike' }]
+    targets: [
+      {
+        address: QUALIFICATION_LOOKALIKE,
+        state: 'lookalike',
+        matchingPositions: [0, 2, 3, 7, 11, 15, 19, 23, 27, 31, 35, 36, 37, 39]
+      }
+    ]
   }
 })
 
@@ -740,8 +746,29 @@ const responsiveTransactionRequest = (variant) => {
 
   if (variant === 'advanced-pending') {
     request.simulation.advancedChecks.status = 'pending'
+  } else if (variant === 'preview-unavailable') {
+    const { accountCodeEvidence } = request.simulation
+    request.simulation = { status: 'unavailable', source: 'eth_call', accountCodeEvidence }
   } else if (variant === 'advanced-partial') {
+    request.simulation.source = 'eth_call'
+    delete request.simulation.effects
     request.simulation.advancedChecks.status = 'partly-unavailable'
+    request.simulation.executionBlock = { hash: `0x${'ab'.repeat(32)}`, number: '0x123' }
+    request.simulation.returnDataKind = 'abi-bool-true'
+    request.simulation.callTrace = {
+      source: 'debug_traceCall',
+      calls: [
+        {
+          type: 'DELEGATECALL',
+          from: request.data.to,
+          to: '0x3333333333333333333333333333333333333333',
+          value: '0',
+          inputBytes: 68,
+          depth: 1,
+          selector: '0xa9059cbb'
+        }
+      ]
+    }
     request.simulation.nativeBalanceChanges = {
       status: 'unavailable',
       source: 'debug_traceCall',
@@ -825,7 +852,13 @@ const responsiveTransactionRequest = (variant) => {
         }
       ]
     }
-  } else if (variant === 'approval') {
+  } else if (variant === 'approval' || variant === 'approval-false') {
+    if (variant === 'approval-false') {
+      request.simulation.source = 'eth_call'
+      request.simulation.returnDataKind = 'abi-bool-false'
+      request.simulation.advancedChecks.status = 'partly-unavailable'
+      delete request.simulation.effects
+    }
     request.data.value = '0x0'
     request.data.data =
       '0x095ea7b30000000000000000000000006f96e6fdaa7492965ab0f9c92e978de80774790100000000000000000000000000000000000000000000000000000000350c5280'

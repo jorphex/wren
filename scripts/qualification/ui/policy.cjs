@@ -211,10 +211,17 @@ const transactionLookalikeScenario = (geometry, scale, logicalHeight) => ({
   requiredControls: ['Copy transaction recipient address', 'Decline', 'Sign transaction'],
   requiredText: [
     'Possible address poisoning.',
-    'Verify the full address. Its first and last four characters match a destination you used before.'
+    'Highlighted characters match a destination you used before. Verify the full address.'
   ],
-  layoutExpectations:
-    geometry === 'short' ? [{ kind: 'viewport-bottom', selector: '.signingDecisionShelf' }] : []
+  layoutExpectations: [
+    {
+      kind: 'computed-style',
+      selector: '.clusterAddressLookalikeText, .clusterAddressLookalikeMatch',
+      property: 'paddingRight',
+      value: '0px'
+    },
+    ...(geometry === 'short' ? [{ kind: 'viewport-bottom', selector: '.signingDecisionShelf' }] : [])
+  ]
 })
 
 const transactionDeploymentScenario = (geometry, scale, logicalHeight) => ({
@@ -1807,6 +1814,40 @@ const reviewScenarios = () => [
     ready: '.transactionEvidenceGroupDisclosure',
     requiredText: ['Execution', 'Raw data']
   },
+  ...[
+    ['full', FULL_SHELL_HEIGHT],
+    ['short', SHORT_SHELL_HEIGHT]
+  ].flatMap(([geometry, logicalHeight]) =>
+    [
+      ['advanced-partial', ['Partial preview', 'Token preview unavailable']],
+      ['preview-unavailable', ['Preview unavailable']]
+    ].map(([variant, labels]) => ({
+      id: `tray-transaction-${variant}-review-${geometry}-1`,
+      renderer: 'tray',
+      state: 'transaction-responsive',
+      variant,
+      scale: 1,
+      logicalWidth: 620,
+      logicalHeight,
+      ready: '#panel:has(.transactionReviewSummaryStatus) .requestSign:not(:disabled)',
+      requiredText: labels,
+      requiredControls: ['Copy transaction recipient address', 'Decline', 'Sign transaction'],
+      layoutExpectations: [{ kind: 'viewport-bottom', selector: '.signingDecisionShelf' }]
+    }))
+  ),
+  {
+    id: 'tray-transaction-partial-execution-short-1',
+    renderer: 'tray',
+    state: 'transaction-responsive',
+    variant: 'advanced-partial',
+    viewData: true,
+    scale: 1,
+    logicalWidth: 620,
+    logicalHeight: SHORT_SHELL_HEIGHT,
+    action: { type: 'clickText', text: 'Execution' },
+    ready: '.transactionEvidenceGroupDisclosure[open]',
+    requiredText: ['Execution check', 'eth_call', 'RPC-Reported Execution Trace', 'Block 291', 'Raw data']
+  },
   {
     id: 'tray-transaction-asset-changes-full-1',
     renderer: 'tray',
@@ -1934,6 +1975,19 @@ const reviewScenarios = () => [
       { kind: 'viewport-bottom', selector: '.signingDecisionShelf' },
       { kind: 'hidden', selector: '.signingReviewDetails:not([open]) .transactionNonceButton' }
     ]
+  },
+  {
+    id: 'tray-transaction-approval-false-short-1',
+    renderer: 'tray',
+    state: 'transaction-responsive',
+    variant: 'approval-false',
+    scale: 1,
+    logicalWidth: 620,
+    logicalHeight: SHORT_SHELL_HEIGHT,
+    ready: '#panel:has(.transactionReviewSummaryStatus) .requestSign:not(:disabled)',
+    requiredText: ['Allow token spending', 'Token call returned false', 'Partial preview', 'Spender'],
+    requiredControls: ['Decline', 'Sign transaction'],
+    layoutExpectations: [{ kind: 'viewport-bottom', selector: '.signingDecisionShelf' }]
   },
   {
     id: 'tray-transaction-approval-editor-full-1',

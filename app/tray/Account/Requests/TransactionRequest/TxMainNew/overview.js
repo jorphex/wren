@@ -89,8 +89,7 @@ export const BalanceChanges = ({ account, req, simulation, symbol, tokenFor }) =
   const partial = Boolean(simulation?.effectsTruncated || simulation?.nativeBalanceChanges?.truncated)
   if (!tracedNativeChange && !sentNativeValue && !changes.length && !partial && !tokenChangesUnavailable)
     return null
-  const hasEstimate =
-    tracedNativeChange || changes.length || (sentNativeValue && simulation?.status === 'succeeded')
+  const hasEstimate = tracedNativeChange || changes.length
   let title = 'Token preview unavailable'
   if (partial) title = 'Partial estimate'
   else if (hasEstimate) title = 'Estimated changes'
@@ -189,7 +188,7 @@ export const BalanceChanges = ({ account, req, simulation, symbol, tokenFor }) =
               </span>
             </div>
           ) : null}
-          {changes.length || (tokenChangesUnavailable && hasEstimate) ? (
+          {changes.length || (tokenChangesUnavailable && title !== 'Token preview unavailable') ? (
             <span className='transactionReviewAssetChangesDisclaimer'>
               {tokenChangesUnavailable ? 'Token preview unavailable' : 'From token events'}
             </span>
@@ -380,7 +379,7 @@ function renderRecognizedActions(req, assetContext) {
 const simulationLabels = {
   pending: 'Checking transaction',
   reverted: 'Simulation reverted',
-  unavailable: 'Simulation unavailable',
+  unavailable: 'Preview unavailable',
   failed: 'Simulation failed'
 }
 
@@ -407,8 +406,13 @@ export function getSimulationPresentation(simulation) {
 }
 
 export function getAdvancedChecksPresentation(simulation) {
-  if (simulation?.advancedChecks?.status !== 'pending') return null
-  return { className: '_txMainTagQuiet', label: 'Additional checks pending' }
+  if (simulation?.advancedChecks?.status === 'pending') {
+    return { className: '_txMainTagQuiet', label: 'Additional checks pending' }
+  }
+  if (simulation?.advancedChecks?.status === 'partly-unavailable') {
+    return { className: '_txMainTagWarning', label: 'Partial preview' }
+  }
+  return null
 }
 
 export function getSimulationEffectsPresentation(simulation, account) {
@@ -421,30 +425,6 @@ export function getSimulationEffectsPresentation(simulation, account) {
   return {
     broadApproval,
     truncated: Boolean(simulation.effectsTruncated)
-  }
-}
-
-export function getNativeBalanceChangesPresentation(simulation, options = {}) {
-  const evidence = simulation?.nativeBalanceChanges
-  if (!evidence) return null
-  if (evidence.status !== 'succeeded') {
-    if (evidence.status === 'unavailable' && options.suppressUnavailable) return null
-    return {
-      className: '_txMainTagWarning',
-      label:
-        evidence.status === 'failed'
-          ? 'Native balance-change preview failed'
-          : 'Native balance-change preview unavailable'
-    }
-  }
-  if (options.suppressSucceeded) return null
-
-  const count = evidence.changes.length
-  return {
-    className: count || evidence.truncated ? '_txMainTagWarning' : '_txMainTagGood',
-    label: `${count} RPC-reported native balance change${count === 1 ? '' : 's'}${
-      evidence.truncated ? ' (truncated)' : ''
-    }`
   }
 }
 
@@ -468,20 +448,9 @@ export function getCallTracePresentation(simulation) {
   }
 }
 
-export function getProxyImplementationChangesPresentation(simulation, options = {}) {
+export function getProxyImplementationChangesPresentation(simulation) {
   const evidence = simulation?.proxyImplementationCheck
-  if (!evidence) return null
-  if (evidence.status !== 'succeeded') {
-    if (evidence.status === 'unavailable' && options.suppressUnavailable) return null
-    return {
-      className: '_txMainTagWarning',
-      label:
-        evidence.status === 'failed'
-          ? 'ERC-1967 implementation-slot check failed'
-          : 'ERC-1967 implementation-slot check unavailable'
-    }
-  }
-  if (!evidence.changes.length) return null
+  if (evidence?.status !== 'succeeded' || !evidence.changes.length) return null
 
   const count = evidence.changes.length
   return {
@@ -615,32 +584,22 @@ const TxOverview = ({
   const visibleSimulation = req.simulation?.status === 'succeeded' ? null : simulation
   const advancedChecks = getAdvancedChecksPresentation(req.simulation)
   const simulationEffects = getSimulationEffectsPresentation(req.simulation, req.account)
-  const nativeBalanceChanges = getNativeBalanceChangesPresentation(req.simulation, {
-    suppressUnavailable: true,
-    suppressSucceeded: true
-  })
-  const callTrace = getCallTracePresentation(req.simulation)
-  const proxyImplementationChanges = getProxyImplementationChangesPresentation(req.simulation, {
-    suppressUnavailable: true
-  })
+  const innerCallFailed = req.simulation?.callTrace?.calls.some((call) => call.failure)
   const allowance = getAllowancePresentation(req.simulation)
-  const delegation = getDelegationPresentation(req.simulation)
-  const accessList = getAccessListPresentation(req.data)
+  const tokenCallReturnedFalse =
+    req.simulation?.returnDataKind === 'abi-bool-false' &&
+    req.recognizedActions?.some(({ id }) => ['erc20:approve', 'erc20:revoke', 'erc20:transfer'].includes(id))
   const reviewStatus = getReviewStatusPresentation([
+    tokenCallReturnedFalse ? { className: '_txMainTagBad', label: 'Token call returned false' } : null,
     simulationEffects?.broadApproval
       ? { className: '_txMainTagBad', label: 'RPC reports broad token approval' }
       : null,
-    proxyImplementationChanges,
-    delegation,
-    allowance,
-    callTrace,
-    nativeBalanceChanges,
-    simulationEffects?.truncated
-      ? { className: '_txMainTagWarning', label: 'Balance preview may be incomplete' }
-      : null,
-    accessList
+    getProxyImplementationChangesPresentation(req.simulation),
+    getDelegationPresentation(req.simulation),
+    allowance?.className === '_txMainTagBad' ? allowance : null,
+    innerCallFailed ? getCallTracePresentation(req.simulation) : null
   ])
-  const supportingStatus = reviewStatus || advancedChecks
+  const previewStatus = visibleSimulation || advancedChecks
 
   const Description = BaseOverviews[classification]
   const chainId = typeof tx.chainId === 'string' ? Number.parseInt(tx.chainId, 16) : Number(tx.chainId)
@@ -693,12 +652,14 @@ const TxOverview = ({
             </div>
           </ClusterValue>
         </ClusterRow>
-        {(visibleSimulation || supportingStatus) && (
+        {(previewStatus || reviewStatus) && (
           <ClusterRow className='transactionReviewStatusRow'>
             <ClusterValue>
               <div className='transactionReviewSummaryStatus' role='status' aria-live='polite'>
-                <span className={visibleSimulation?.className || ''}>{visibleSimulation?.label || ''}</span>
-                <span className={supportingStatus?.className || ''}>{supportingStatus?.label || ''}</span>
+                {reviewStatus ? <span className={reviewStatus.className}>{reviewStatus.label}</span> : null}
+                {previewStatus ? (
+                  <span className={previewStatus.className}>{previewStatus.label}</span>
+                ) : null}
               </div>
             </ClusterValue>
           </ClusterRow>

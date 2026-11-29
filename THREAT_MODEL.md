@@ -193,11 +193,16 @@ backups and support data.
 The address-safety index is also local and unencrypted. It keeps at most 500
 records for one year. Each record contains a profile-bound SHA-256 digest of
 the full address and the latest accepted outbound-submission time. It also
-keeps the first and last four hexadecimal characters to compare similar
-addresses. A digest is not encryption. The index never learns from incoming
-activity, explorers, RPC history, simulation, arbitrary calldata, declines, or
-failed pre-broadcast work; clearing Activity clears the index, and profile
-backup excludes it.
+keeps the first and last four hexadecimal characters and eight spaced
+characters from the middle to compare similar addresses. Matching three
+contiguous characters at one end and four at the other is enough for a
+warning. With fewer end matches, the comparison requires diverse matches in
+the middle as well. Existing records without middle characters still support
+exact recognition and end matching. The index
+stores an abbreviated fingerprint in plaintext. The digest is not encryption.
+The index never learns from incoming activity, explorers, RPC history,
+simulation, arbitrary calldata, declines, or failed pre-broadcast work.
+Clearing Activity clears the index. Profile backups exclude it.
 
 These warnings are evidence for review, not an assertion that a destination is
 safe or malicious.

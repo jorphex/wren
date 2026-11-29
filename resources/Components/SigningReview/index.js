@@ -14,7 +14,7 @@ export const ReviewContext = ({ origin, network }) => (
   </div>
 )
 
-export const ReviewAddress = ({ address, label, name, source, emphasizeEnds = false }) => {
+export const ReviewAddress = ({ address, label, name, source, matchingPositions }) => {
   const [copied, copy] = useCopiedMessage(address)
   if (!address) return null
   return (
@@ -32,7 +32,7 @@ export const ReviewAddress = ({ address, label, name, source, emphasizeEnds = fa
             complete
             label={source?.label}
             source={source?.source}
-            emphasizeEnds={emphasizeEnds}
+            matchingPositions={matchingPositions}
             revealOnHover={false}
           />
         </span>

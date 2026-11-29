@@ -12,7 +12,7 @@ After a successful fallback, Wren can collect token events from its existing
 changes section. Broad-approval consent uses these events too.
 
 Execution and traces use the same canonical block hash and reviewed call fields.
-The header lookup takes at most one second within the existing review deadline.
+Each header lookup takes at most one second within the review deadline.
 If headers or hash selectors are unsupported, basic execution can continue
 without merged traces. A reorg or execution failure does not trigger a retry
 against a different block.
@@ -33,6 +33,23 @@ does not bind the reviewed creation nonce.
 No dependency, injected code, compiler, indexer, or hosted service was added.
 The [Geth callTracer reference](https://geth.ethereum.org/docs/developers/evm-tracing/built-in-tracers#calltracer)
 describes log collection.
+
+## ZKsync Era call traces
+
+When the configured Era RPC rejects the canonical object selector for
+`callTracer`, Wren can try the same block hash as a string for a zero-value
+contract call. The HTTP transport can report this rejection as a generic
+invalid-parameter error. The trace must still pass the same validation.
+Wren checks the bootloader gas and the single matching application
+call through the system forwarder. The sender, recipient, calldata, value, and
+return data must match the reviewed execution. Wren checks the canonical hash
+at that height again after tracing. The execution and trace share the review
+deadline.
+
+The Era response contributes application call details only. Token events,
+native balance changes, and net proxy slot changes remain unavailable through
+this path. Wren can also display a boolean-shaped `eth_call` result as execution
+evidence. The return value by itself does not establish asset effects.
 
 ## Public endpoint checks
 
@@ -57,11 +74,20 @@ A separate read-only token approval on Linea produced the expected event through
 Wren's fallback. No transaction was signed or broadcast. RPCs without usable
 simulation or tracing retain limited previews.
 
+Read-only approval calls on 29 November 2026 rechecked Linea, Avalanche,
+ZKsync Era, and Ethereum. Linea returned a block-bound approval event.
+Avalanche's public RPC supported `eth_call` and declined the simulation and
+trace methods tested. The Era endpoint supported the hash-string call trace
+format documented in the [Era Debug API](https://docs.zksync.io/zksync-protocol/api/debug-rpc).
+Ethereum PublicNode completed `eth_simulateV1`. These results describe the
+particular RPCs and requests tested.
+
 ## Verification
 
 Run `npm run test:e2e` for isolated HTTP RPC integration cases. They cover method
 errors, canonical snapshots, unchanged call fields, reverts, emitters, ordering,
-missing evidence, caps, deadlines, and the Wallet Calls boundary. The suite writes
+missing evidence, caps, deadlines, canonical Era call traces, in-flight edits,
+and the Wallet Calls boundary. The suite writes
 `compiled/simulation-fallback-e2e.json`; retain its Jest result with that artifact.
 
 Four additional cases ran compiled Wren against isolated Geth 1.17.10: nested

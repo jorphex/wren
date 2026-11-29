@@ -236,11 +236,12 @@ export const SimulationCallTrace = ({ simulation }) => {
   const evidence = simulation?.callTrace
   if (!evidence || (!evidence.calls.length && !evidence.truncated)) return null
 
+  const block = parseRpcQuantity(simulation.executionBlock?.number)
   return (
     <div className='txViewData'>
       <div className='txViewDataHeader'>RPC-Reported Execution Trace</div>
       <div className='simulationEffectsNotice' role='note'>
-        Call trace · Raw input and return data omitted
+        Call trace{block !== undefined ? ` · Block ${block}` : ''} · Raw input and return data omitted
       </div>
       {evidence.calls.map((call, index) => (
         <section
@@ -272,6 +273,27 @@ export const SimulationCallTrace = ({ simulation }) => {
           Partial execution trace · Some calls are not shown
         </div>
       )}
+    </div>
+  )
+}
+
+export const SimulationExecution = ({ simulation }) => {
+  if (!simulation.source) return null
+  const block = parseRpcQuantity(simulation.executionBlock?.number)
+  const booleanResult = {
+    'abi-bool-true': 'Returned the ABI encoding of true',
+    'abi-bool-false': 'Returned the ABI encoding of false'
+  }[simulation.returnDataKind]
+  return (
+    <div className='txViewData'>
+      <div className='txViewDataHeader'>Execution check</div>
+      <div className='simulationEffectsNotice' role='note'>
+        {simulation.source}
+        {block !== undefined ? ` · Block ${block}` : ''}
+      </div>
+      {simulation.reason || booleanResult ? (
+        <div className='simulationEffectsNotice'>{simulation.reason || booleanResult}</div>
+      ) : null}
     </div>
   )
 }
