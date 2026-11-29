@@ -6,16 +6,13 @@ import {
   type TokenApprovalObservation,
   type TokenApprovalView
 } from '../../resources/domain/tokenApprovals'
-import {
-  buildErc20AllowanceCalldata,
-  parseErc20AllowanceResult,
-  parseErc20ApprovalIntent
-} from '../../resources/domain/transaction/allowance'
+import { parseErc20ApprovalIntent } from '../../resources/domain/transaction/allowance'
 import { parseRpcQuantity } from '../../resources/domain/transaction/quantity'
-import { erc20Interface } from '../../resources/contracts'
-import { parseSimulationEffects } from '../transaction/effects'
+import { parseSimulationEffects, type SimulationEffect } from '../transaction/effects'
+import { nftRevocationFor, readApprovalAuthority, revokeApprovalData } from './authority'
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/u
+const ZERO = '0x0000000000000000000000000000000000000000'
 const HASH = /^0x[0-9a-f]{64}$/u
 const CHECK_LIFETIME_MS = 60_000
 const RPC_DEADLINE_MS = 5_000
@@ -24,6 +21,11 @@ export type ObservedTokenApprovalCall = {
   from: string
   to: string
   data: string
+  hash: string
+}
+
+export type ObservedApprovalEvent = {
+  effect: Extract<SimulationEffect, { type: 'approval' | 'operator-approval' }>
   hash: string
 }
 
@@ -39,13 +41,20 @@ type Check = {
   observation: string
   status: 'current' | 'unavailable'
   amount?: string
+  spender?: string
   checkedAt: number
 }
 
-const identifier = (entry: Pick<TokenApprovalObservation, 'account' | 'chainId' | 'token' | 'spender'>) =>
-  createHash('sha256')
-    .update(`${entry.account}:${entry.chainId}:${entry.token}:${entry.spender}`)
+const identifier = (
+  entry: Pick<TokenApprovalObservation, 'account' | 'chainId' | 'token' | 'spender' | 'kind' | 'tokenId'>
+) => {
+  const identity = entry.kind === 'nft-token' ? entry.tokenId : entry.spender
+  return createHash('sha256')
+    .update(
+      `${entry.account}:${entry.chainId}:${entry.token}:${entry.kind ? `${entry.kind}:` : ''}${identity}`
+    )
     .digest('hex')
+}
 const generation = (entry: TokenApprovalObservation) =>
   `${entry.transactionHash}:${entry.submittedTransactionHash || ''}:${entry.observedAt}`
 
@@ -101,20 +110,51 @@ export class TokenApprovalsService {
     const account = transaction.from.toLowerCase()
     if (!this.dependencies.accounts().some((saved) => saved.toLowerCase() === account)) return observations
     const chainId = Number(parseRpcQuantity(transaction.chainId))
-    const intent = parseErc20ApprovalIntent(transaction.data)
-    if (!Number.isSafeInteger(chainId) || chainId < 1 || !intent || !this.dependencies.chainEnabled(chainId))
+    if (!Number.isSafeInteger(chainId) || chainId < 1 || !this.dependencies.chainEnabled(chainId))
       return observations
-    const entry = {
-      account,
-      chainId,
-      token: transaction.to.toLowerCase(),
-      spender: intent.spender,
-      transactionHash: hash,
-      observedAt: Date.now()
+    const token = transaction.to.toLowerCase()
+    if (source === 'submitted') {
+      const revoking = observations.find(
+        (entry) =>
+          entry.kind &&
+          entry.account === account &&
+          entry.chainId === chainId &&
+          entry.token === token &&
+          revokeApprovalData(entry).toLowerCase() === transaction.data
+      )
+      if (revoking) {
+        return this.upsert(
+          observations,
+          { ...revoking, transactionHash: hash, observedAt: Date.now() },
+          source
+        )
+      }
     }
+    const intent = parseErc20ApprovalIntent(transaction.data)
+    if (!intent || intent.spender === ZERO) return observations
+    return this.upsert(
+      observations,
+      {
+        account,
+        chainId,
+        token,
+        spender: intent.spender,
+        transactionHash: hash,
+        observedAt: Date.now()
+      },
+      source
+    )
+  }
+
+  private upsert(
+    observations: TokenApprovalObservation[],
+    entry: Omit<TokenApprovalObservation, 'id'>,
+    source: 'submitted' | 'external' | 'historical'
+  ) {
+    const hash = entry.transactionHash
     const id = identifier(entry)
     const previous = observations.find((item) => item.id === id)
-    if (previous?.transactionHash === hash) return observations
+    if (previous && (previous.transactionHash === hash || source === 'historical')) return observations
     // Catch-up may observe an older external call after a newer Wren submission.
     // Keep its hash so execution/reorg evidence still refreshes this pair after restart.
     const submittedTransactionHash =
@@ -123,6 +163,47 @@ export class TokenApprovalsService {
       { ...entry, id, ...(submittedTransactionHash ? { submittedTransactionHash } : {}) },
       ...observations.filter((item) => item.id !== id)
     ])
+  }
+
+  private mergeEvent(
+    observations: TokenApprovalObservation[],
+    chainId: number,
+    { effect, hash }: ObservedApprovalEvent,
+    historical: boolean
+  ) {
+    const account = effect.owner
+    if (
+      !HASH.test(hash) ||
+      !this.dependencies.chainEnabled(chainId) ||
+      !this.dependencies.accounts().some((saved) => saved.toLowerCase() === account)
+    )
+      return observations
+    const operator = effect.type === 'operator-approval'
+    const spender = operator ? effect.operator : effect.spender
+    const nftToken = !operator && effect.standard === 'erc721'
+    if (spender === ZERO && !nftToken) return observations
+    const entry = {
+      account,
+      chainId,
+      token: effect.token,
+      spender,
+      transactionHash: hash,
+      observedAt: Date.now(),
+      ...(operator && { kind: 'nft-operator' as const }),
+      ...(nftToken && { kind: 'nft-token' as const, tokenId: effect.tokenId })
+    }
+    if (nftToken && !entry.tokenId) return observations
+    // A confirmed event resolves the ERC-20/ERC-721 approve selector collision.
+    const retained = nftToken
+      ? observations.filter(
+          (candidate) =>
+            candidate.kind ||
+            candidate.id !== identifier({ account, chainId, token: entry.token, spender }) ||
+            (candidate.transactionHash !== hash && candidate.submittedTransactionHash !== hash)
+        )
+      : observations
+    const base = retained.length === observations.length ? observations : retained
+    return this.upsert(base, entry, historical ? 'historical' : 'external')
   }
 
   private observationsChanged(previous: TokenApprovalObservation[]) {
@@ -166,7 +247,9 @@ export class TokenApprovalsService {
     chainId: number,
     calls: readonly ObservedTokenApprovalCall[],
     reorgAfter: number | undefined,
-    commit: (observations?: TokenApprovalObservation[]) => void
+    commit: (observations?: TokenApprovalObservation[]) => void,
+    events: readonly ObservedApprovalEvent[] = [],
+    historical = false
   ) {
     const previous = this.observations()
     let next = previous
@@ -178,6 +261,7 @@ export class TokenApprovalsService {
         'external'
       )
     }
+    for (const event of events) next = this.mergeEvent(next, chainId, event, historical)
     // Persist observations and scanner progress together. Failed commits remain retryable.
     commit(next === previous ? undefined : next)
     if (next !== previous) this.observationsChanged(previous)
@@ -207,7 +291,13 @@ export class TokenApprovalsService {
       return { ...visible, status: 'unchecked' }
     }
     return checked.status === 'current' && checked.amount !== undefined
-      ? { ...visible, status: 'current', amount: checked.amount, checkedAt: checked.checkedAt }
+      ? {
+          ...visible,
+          ...(checked.spender && { spender: checked.spender }),
+          status: 'current',
+          amount: checked.amount,
+          checkedAt: checked.checkedAt
+        }
       : { ...visible, status: 'unavailable' }
   }
 
@@ -226,21 +316,17 @@ export class TokenApprovalsService {
     if (inProgress) return inProgress
     const operation = (async () => {
       let timer: ReturnType<typeof setTimeout> | undefined
-      let amount: string | undefined
+      let authority: Awaited<ReturnType<typeof readApprovalAuthority>>
       try {
-        const result = await Promise.race([
-          this.dependencies.rpc(entry.chainId, 'eth_call', [
-            { to: entry.token, data: buildErc20AllowanceCalldata(entry.account, entry.spender) },
-            'latest'
-          ]),
+        authority = await Promise.race([
+          readApprovalAuthority(entry, this.dependencies.rpc),
           new Promise<never>((_resolve, reject) => {
-            timer = setTimeout(() => reject(new Error('Allowance request timed out')), RPC_DEADLINE_MS)
+            timer = setTimeout(() => reject(new Error('Approval check timed out')), RPC_DEADLINE_MS)
             timer.unref?.()
           })
         ])
-        amount = parseErc20AllowanceResult(result)
       } catch {
-        amount = undefined
+        authority = undefined
       } finally {
         if (timer) clearTimeout(timer)
       }
@@ -253,8 +339,8 @@ export class TokenApprovalsService {
         return
       this.checks.set(entry.id, {
         observation: version,
-        status: amount === undefined ? 'unavailable' : 'current',
-        ...(amount === undefined ? {} : { amount }),
+        status: authority ? 'current' : 'unavailable',
+        ...authority,
         checkedAt: Date.now()
       })
     })()
@@ -302,12 +388,14 @@ export class TokenApprovalsService {
     const [checked] = await this.refresh(account, [id])
     if (!checked || checked.status !== 'current') throw new Error('Allowance unavailable. Try again.')
     if (checked.amount === '0') throw new Error('No allowance to revoke')
+    const nftRevocation = nftRevocationFor(checked)
     return Object.freeze({
       from: checked.account,
       to: checked.token,
       chainId: `0x${checked.chainId.toString(16)}`,
       value: '0x0',
-      data: erc20Interface.encodeFunctionData('approve', [checked.spender, '0'])
+      data: revokeApprovalData(checked),
+      ...(nftRevocation && { nftRevocation })
     })
   }
 
@@ -330,19 +418,40 @@ export class TokenApprovalsService {
       receipt?.['transactionHash'] === hash && receipt['status'] === '0x1' && Array.isArray(receipt['logs'])
         ? receipt['logs'].slice(0, 10000).flatMap((log) => parseSimulationEffects([log]).effects)
         : []
-    const entries = this.observations().filter(
+    const previous = this.observations()
+    let next = previous
+    for (const effect of effects) {
+      if (effect.type !== 'transfer' && effect.standard !== 'erc20') {
+        next = this.mergeEvent(next, chainId, { effect, hash }, false)
+      }
+    }
+    if (next !== previous) {
+      this.dependencies.save(next)
+      this.observationsChanged(previous)
+    }
+    const entries = next.filter(
       (entry) =>
         entry.chainId === chainId &&
         (entry.transactionHash === hash ||
           entry.submittedTransactionHash === hash ||
-          effects.some(
-            (effect) =>
-              effect.type === 'approval' &&
-              effect.standard === 'erc20' &&
-              effect.token === entry.token &&
-              effect.owner === entry.account &&
-              effect.spender === entry.spender
-          ))
+          effects.some((effect) => {
+            if (effect.token !== entry.token) return false
+            if (effect.type === 'transfer') {
+              return (
+                entry.kind === 'nft-token' &&
+                effect.standard === 'erc721' &&
+                effect.tokenId === entry.tokenId &&
+                (effect.from === entry.account || effect.to === entry.account)
+              )
+            }
+            if (effect.owner !== entry.account) return false
+            if (effect.type === 'operator-approval') {
+              return entry.kind === 'nft-operator' && effect.operator === entry.spender
+            }
+            return entry.kind === 'nft-token'
+              ? effect.standard === 'erc721' && effect.tokenId === entry.tokenId
+              : !entry.kind && effect.standard === 'erc20' && effect.spender === entry.spender
+          }))
     )
     const selected: TokenApprovalObservation[] = []
     for (const entry of entries) {

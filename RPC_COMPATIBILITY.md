@@ -8,6 +8,7 @@ is documented separately.
 
 - [Scope and routes](#scope-and-routes)
 - [Wallet-owned methods](#wallet-owned-methods)
+- [Activity and approval evidence](#activity-and-approval-evidence)
 - [Forwarded methods](#forwarded-methods)
 - [Routing and errors](#routing-and-errors)
 - [Events and subscriptions](#events-and-subscriptions)
@@ -214,6 +215,93 @@ The historical `caip_request` and `wallet_request` envelopes are removed and
 always return `4200`. Send the inner EIP-1193 method directly and put a
 canonical hexadecimal `chainId` at the top level. Wren does not claim current
 CAIP-27 `wallet_invokeMethod` session or scope support.
+
+## Activity and approval evidence
+
+Wren reads history over the configured RPC for a saved address and selected
+network. Full block bodies identify top-level senders and recipients. Canonical
+receipts give transaction status and committed events. Account-topic logs or a
+complete, block-bound receipt set can find standard transfers and approvals
+whose owner or recipient is absent from the transaction envelope. A receipt
+without an event establishes no inner caller, callee or native value transfer. A
+transaction trace can show nested calls for a known transaction. Discovering
+unknown transactions requires block traces or an address-indexed trace query.
+Supporting it would require validating coverage, failed subcalls, pagination
+and canonicality for each provider response. See the [Geth tracing guide] and
+[call tracer].
+
+### Representative RPC probes
+
+Read-only probes on November 29, 2026 used preset PublicNode URLs and
+Robinhood Chain's public mainnet URL. They used public contract identities or
+the zero address and sent no wallet profile data. The numbers below identify
+the sampled finalized blocks. These are point-in-time observations.
+
+| Network and finalized block | `eth_getBlockReceipts` | Contract-scoped 1,000-block approval logs | Account topic without contract | Trace methods           |
+| --------------------------- | ---------------------: | ----------------------------------------- | ------------------------------ | ----------------------- |
+| Ethereum 26,521,251         |           244 receipts | Served                                    | Required a contract            | Unavailable or HTTP 403 |
+| Base 63,842,929             |           104 receipts | Served                                    | Required a contract            | Unavailable or HTTP 403 |
+| Arbitrum One 528,567,861    |             4 receipts | HTTP 403 in this probe                    | HTTP 403 in this probe         | Unavailable or HTTP 403 |
+| Robinhood Chain 125,779,363 |             2 receipts | Served                                    | Served                         | Unavailable             |
+
+For each row, `eth_getBlockByNumber("finalized", false)` returned the anchor,
+and the block's receipt set matched its transaction hashes. A follow-up
+contract-scoped 20-block query matched a receipt's approval log on Ethereum
+and Base. The 1,000-block log filter covered that height and the preceding 999 blocks, using
+`Approval` and the indexed owner topic. Contract-scoped probes used USDC on
+Ethereum, Base and Arbitrum and the public NUKE contract on Robinhood Chain.
+Ethereum and Base also supplied full bodies and individual receipts at
+sampled heights around 100,000 blocks below head. The sampled endpoints
+accepted a canonical-block-hash `eth_call`. The trace probe used `trace_filter`
+over 20 blocks, `trace_block` at the anchor, and `debug_traceBlockByHash` with
+`callTracer`. An HTTP 403 establishes that the probe did not obtain data,
+including when a gateway may have returned the refusal.
+
+### Coverage and provider decision
+
+- **Activity.** Live monitoring verifies a checkpoint and commits complete
+  evidence in order. Manual history scans up to 20 finalized blocks and 100
+  matching transaction candidates per request. Verified matches enter the
+  normal ledger. A partial scan reports the requested range and retains the
+  evidence Wren could verify. An unavailable live block is retried from the
+  last committed checkpoint.
+- **Approvals.** Live receipts identify standard ERC-20 and NFT permission
+  candidates. Contract-scoped scans can find older candidates in windows of
+  up to 1,000 finalized blocks and verify up to 100 receipt candidates per
+  request. Current ERC-20 allowance, ERC-721 ownership and token approval, and
+  ERC-721/1155 operator status come from RPC reads. A mined ERC-2612 or
+  ERC-4494 permit can be found through its standard approval event. Offchain
+  signatures signed in Wren belong to local Activity history. Contract-specific
+  permits, Permit2 sub-permissions and undisclosed signatures fall outside
+  the standard lookup. [ERC-20], [ERC-721], [ERC-1155], [ERC-2612], [ERC-4494].
+- **Wider coverage.** Wallet-wide older activity, internal native transfers and
+  approval discovery across arbitrary contracts require an explicit provider
+  decision for supported trace and address-history methods and acceptable
+  retention, rate limits, and address disclosure. Standard RPC has no general
+  owner-to-permissions enumeration. Broad search on a self-hosted tracing
+  node is another provider choice.
+- **Shared token-discovery research.** Chat 1 qualified configured RPC for
+  validating known holdings and shortlisted Blockscout PRO for optional
+  unknown-contract portfolio discovery. Its Base and Robinhood portfolio
+  routes returned HTTP 402 anonymously. Legacy explorer requests returned
+  HTTP 403 in the probe environment. A keyed two-chain trial is still required
+  to qualify coverage and terms. Alchemy's Robinhood portfolio coverage
+  remains unverified. A portfolio response can identify candidate contracts.
+  Address history, traces and spender discovery require their own capability
+  and privacy review. An optional service would learn the queried wallet
+  address and chain and may associate them with an API key. See
+  [Blockscout Base], [Blockscout Robinhood], and [Alchemy Portfolio].
+
+[Geth tracing guide]: https://geth.ethereum.org/docs/developers/evm-tracing
+[call tracer]: https://geth.ethereum.org/docs/developers/evm-tracing/built-in-tracers
+[ERC-20]: https://eips.ethereum.org/EIPS/eip-20
+[ERC-721]: https://eips.ethereum.org/EIPS/eip-721
+[ERC-1155]: https://eips.ethereum.org/EIPS/eip-1155
+[ERC-2612]: https://eips.ethereum.org/EIPS/eip-2612
+[ERC-4494]: https://eips.ethereum.org/EIPS/eip-4494
+[Blockscout Base]: https://docs.blockscout.com/base-api
+[Blockscout Robinhood]: https://docs.blockscout.com/robinhood-api
+[Alchemy Portfolio]: https://www.alchemy.com/docs/how-to-get-crosschain-token-balances
 
 ## Forwarded methods
 

@@ -432,6 +432,31 @@ describe('confirm', () => {
     expect(screen.queryByText(/unknown action/i)).toBeNull()
   })
 
+  it.each([
+    [{ kind: 'nft-token', tokenId: '42' }, 'Revoke NFT token approval', '42'],
+    [
+      { kind: 'nft-operator', spender: '0x5555555555555555555555555555555555555555' },
+      'Revoke NFT operator approval',
+      '0x5555555555555555555555555555555555555555'
+    ]
+  ])('keeps NFT revocation scope visible in standard review', (nftRevocation, title, scope) => {
+    const req = {
+      account,
+      handlerId: 'nft-review',
+      type: 'transaction',
+      data: { chainId: '0x89', to: '0x2222222222222222222222222222222222222222', value: '0x0' },
+      classification: TxClassification.CONTRACT_CALL,
+      simulation: { status: 'pending' },
+      recognizedActions: [],
+      nftRevocation
+    }
+    addRequest(req)
+    render(<TxRequest req={req} step='confirm' />)
+    expect(screen.getByText(title)).toBeTruthy()
+    expect(screen.getByText(scope)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /edit .* approval/i })).toBeNull()
+  })
+
   it('renders a confirming transaction', () => {
     const req = {
       handlerId: 'test-req',

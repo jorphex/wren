@@ -757,6 +757,8 @@ class FrameAccount {
   }
 
   private async recognizeActions(req: TransactionRequest) {
+    // The ERC-721 revoke selector also decodes as an editable ERC-20 approval.
+    if (req.nftRevocation) return
     const binding = actionRecognitionBinding(req)
     const version = (this.actionRecognitionVersions[req.handlerId] || 0) + 1
     this.actionRecognitionVersions[req.handlerId] = version
@@ -1009,7 +1011,7 @@ class FrameAccount {
   }
 
   private syncTokenAllowanceChangeRisk(req: TransactionRequest, simulation: TransactionSimulation) {
-    const allowance = simulation.allowance
+    const allowance = req.nftRevocation ? undefined : simulation.allowance
     const intent = parseErc20ApprovalIntent(req.data.data)
     const sameAddress = (left: unknown, right: unknown) =>
       typeof left === 'string' && typeof right === 'string' && left.toLowerCase() === right.toLowerCase()

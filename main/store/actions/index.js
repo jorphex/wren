@@ -307,6 +307,16 @@ module.exports = {
     })
     u('main.accountActivityCursors', (cursors = {}) => ({ ...cursors, [chainId]: cursor }))
   },
+  commitHistoricalActivity: (u, entries, approvals) => {
+    if (approvals !== undefined)
+      u('main.observedTokenApprovals', () => pruneObservedTokenApprovals(approvals))
+    if (entries.length) {
+      const ids = new Set(entries.map((entry) => entry.id))
+      u('main.activity', (activity = []) =>
+        pruneActivity([...entries, ...activity.filter((entry) => !ids.has(entry.id))])
+      )
+    }
+  },
   recordActivity: (u, entry) => {
     u('main.activity', (activity = []) => {
       const current = activity.find(({ id }) => id === entry.id)

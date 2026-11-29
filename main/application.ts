@@ -265,6 +265,10 @@ handleRenderer('activity:clear', async () => {
 })
 
 handleRenderer('activity:details', async (e, activityId) => activityDetails.get(activityId))
+handleRenderer('activity:history', async (_event, request) => accountActivityRuntime.history(request))
+handleRenderer('approvals:history', async (_event, request) =>
+  accountActivityRuntime.approvalHistory(request)
+)
 
 handleRenderer('tray:revokeAccess', async (e, account, permissionId) => {
   let revokedInMemory = false

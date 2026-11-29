@@ -20,6 +20,8 @@ const QUALIFICATION_VERIFICATION_TOKEN = '77777777-7777-4777-8777-777777777777'
 const QUALIFICATION_VERIFICATION_RUNTIME_HASH = `0x${'67'.repeat(32)}`
 const QUALIFICATION_INVOKE_CHANNELS = Object.freeze([
   'activity:details',
+  'activity:history',
+  'approvals:history',
   'tokens:find',
   'signers:protectionStatus',
   'tray:revokeAccess',
@@ -2975,6 +2977,20 @@ const fixtureFor = (scenario) => {
 const rpcReplyFor = (scenario, method) => {
   if (['getTokenApprovals', 'refreshTokenApprovals'].includes(method)) {
     if (scenario.approvalsEmpty) return []
+    if (scenario.historyLookup === 'approvals')
+      return ['nft-token', 'nft-operator'].map((kind, index) => ({
+        id: String(index).repeat(64),
+        account: QUALIFICATION_ACCOUNT.toLowerCase(),
+        chainId: 1,
+        token: '0x1111111111111111111111111111111111111111',
+        spender: '0x3333333333333333333333333333333333333333',
+        observedAt: 1,
+        kind,
+        ...(kind === 'nft-token' && { tokenId: '42' }),
+        status: 'current',
+        amount: '1',
+        checkedAt: Date.now()
+      }))
     return [
       {
         id: 'a'.repeat(64),
@@ -3095,6 +3111,14 @@ const qualificationVerificationJob = (scenario) => ({
 })
 
 const invokeReplyFor = (scenario, method, args = []) => {
+  if (scenario.historyLookup && method === `${scenario.historyLookup}:history`) {
+    const [scope] = args
+    if (scope?.account !== QUALIFICATION_ACCOUNT || scope?.chainId !== 1)
+      throw new Error('Qualification history scope changed')
+    return scenario.historyLookup === 'activity'
+      ? { status: 'partial', from: 26, to: 45, blocks: 10, matches: 1 }
+      : { status: 'complete', from: 501, to: 1500, blocks: 1000, matches: 2 }
+  }
   if (scenario.state === 'find-tokens' && method === 'tokens:find') {
     return {
       success: true,

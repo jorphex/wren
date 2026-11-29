@@ -114,7 +114,12 @@ import { parseMessageRequest } from '../signatures/message'
 import { hasAddress } from '../../resources/domain/account'
 import { isLegacyRequestEnvelope, normalizeTransactionChainId } from '../requests'
 import { chainUsesOptimismFees } from '../../resources/utils/chains'
-import { FRAME_SEND_ORIGIN, WREN_DEPLOY_ORIGIN, originIdForName } from '../../resources/domain/origin'
+import {
+  FRAME_SEND_ORIGIN,
+  WREN_DEPLOY_ORIGIN,
+  WREN_INTERNAL_ORIGIN,
+  originIdForName
+} from '../../resources/domain/origin'
 import {
   buildSweepBalanceCall,
   createSweepEvidence,
@@ -138,6 +143,7 @@ import type { Origin, Token } from '../store/state'
 import type { NativeMaxTrustedMetadata } from '../send/max'
 import recentRecipientsRuntime from '../recentRecipients/runtime'
 import { recordSubmittedTokenApproval } from '../tokenApprovals/runtime'
+import { revokeNftApprovalData } from '../tokenApprovals/authority'
 import type { DeploymentTrustedMetadata } from '../deployment'
 import { snapshotDeploymentMetadata } from '../deployment/metadata'
 
@@ -2160,7 +2166,10 @@ export class Provider extends EventEmitter {
     res: RPCRequestCallback,
     targetChain: Chain,
     onQueued?: (handlerId: string) => void,
-    trustedMetadata?: Pick<TransactionRequest, 'replacement' | 'nativeMax' | 'recentRecipient' | 'deployment'>
+    trustedMetadata?: Pick<
+      TransactionRequest,
+      'replacement' | 'nativeMax' | 'recentRecipient' | 'deployment' | 'nftRevocation'
+    >
   ) {
     try {
       const txParams = payload.params[0]
@@ -2306,6 +2315,16 @@ export class Provider extends EventEmitter {
               return resError('Prepared deployment changed during transaction admission', payload, res)
             }
           }
+          const nftRevocation = trustedMetadata?.nftRevocation
+          if (
+            nftRevocation &&
+            (payload._origin !== originIdForName(WREN_INTERNAL_ORIGIN) ||
+              data.to?.toLowerCase() !== nftRevocation.token ||
+              data.data !== revokeNftApprovalData(nftRevocation) ||
+              parseRpcQuantity(data.value) !== 0n)
+          ) {
+            return resError('NFT revocation does not match the checked permission', payload, res)
+          }
           const handlerId = this.addRequestHandler(res)
           if (!handlerId) return
 
@@ -2328,7 +2347,8 @@ export class Provider extends EventEmitter {
                 }
               : {}),
             ...(recentRecipientMetadata ? { recentRecipient: recentRecipientMetadata } : {}),
-            ...(deploymentMetadata ? { deployment: deploymentMetadata } : {})
+            ...(deploymentMetadata ? { deployment: deploymentMetadata } : {}),
+            ...(nftRevocation && { nftRevocation: Object.freeze({ ...nftRevocation }) })
           } as Omit<TransactionRequest, 'classification'>
 
           const classification = classifyTransaction(unclassifiedReq)

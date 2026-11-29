@@ -35,14 +35,21 @@ See [supported standards](SUPPORTED_EIPS.md),
 
 ## Account activity
 
-While Wren runs, Activity tracks direct transactions and standard token transfers
-for saved addresses on enabled, connected networks. Calls made outside Wren show
-**Outside Wren**. Common approvals, deposits, and withdrawals have short action names.
+Activity tracks direct transactions and standard token events for saved
+addresses on enabled, connected networks. Entries from outside Wren show
+**Outside Wren**. Common approvals, deposits, and withdrawals have short action
+names.
 
-Monitoring starts at the current chain position. Wren saves progress and catches up
-after reconnecting. Alerts appear while Wren is hidden; use **Wallet activity
-notifications** in Settings to turn them off. Alerts omit amounts and addresses.
-Monitoring does not include internal-call traces or activity from before it began.
+Live monitoring starts at the current chain position and resumes from saved
+progress. Alerts appear while Wren is hidden and omit amounts and addresses.
+Use **Wallet activity notifications** in Settings to turn them off.
+
+Open **Find earlier activity** to scan up to 20 finalized blocks at a time
+through the selected network's RPC. You can start at a specific block or page
+backward. Wren keeps verified matches when some evidence is unavailable.
+Historical scans are silent and use the usual 90-day Activity retention.
+For internal calls, the sampled RPCs lacked the required traces. See
+[RPC coverage](RPC_COMPATIBILITY.md#activity-and-approval-evidence).
 
 ## Find tokens
 
@@ -56,16 +63,21 @@ address, you can also use **Add token** in **Tokens**.
 
 ## Token approvals
 
-On the wallet's account screen, open **Approvals** below the balance card and
-**Receive / Send** buttons. The list includes approvals sent through Wren and
-successful direct approvals found by Activity. **Refresh** checks allowances
-through your configured RPC. **Revoke** opens a zero-allowance transaction for
-review and signing.
+On the account screen, open **Approvals** below the balance card. The list
+includes Wren submissions and observed standard approval events. **Find older
+approvals** searches up to 1,000 finalized blocks per window for a token or
+NFT contract you specify. You can start at an earlier block.
 
-The list covers locally observed ERC-20 approval calls. Earlier approvals, NFT
-approvals, and signed permits are not included. Records stay on this device for
-up to a year, with a limit of 500. They are excluded from profile backups.
-**Forget observed approvals** clears the list without changing onchain allowances.
+**Refresh** checks current ERC-20 allowances, ERC-721 token approvals and
+ERC-721/1155 operator permissions through the configured RPC. **Revoke** puts
+the applicable transaction into normal review and Wren checks the resulting
+permission after execution. An approval event can identify a permission,
+including one created by a mined permit. Unused permit signatures follow
+their own nonce and expiry rules. Wren's local signing history is in Activity.
+
+Records stay on this device for up to a year, with a limit of 500. They are
+excluded from profile backups. **Forget observed approvals** clears the local list
+and leaves onchain permissions in effect.
 
 ## Support
 

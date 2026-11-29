@@ -11,7 +11,12 @@ const Address = z
   .regex(/^0x[0-9a-fA-F]{40}$/u)
   .transform((value) => value.toLowerCase())
 
-export const TokenApprovalObservationSchema = z
+const Uint256 = z
+  .string()
+  .regex(/^(?:0|[1-9][0-9]{0,77})$/u)
+  .refine((value) => value.length < 78 || value <= ((1n << 256n) - 1n).toString())
+
+const ApprovalObservation = z
   .object({
     id: z.string().regex(/^[0-9a-f]{64}$/u),
     account: Address,
@@ -23,24 +28,31 @@ export const TokenApprovalObservationSchema = z
       .string()
       .regex(/^0x[0-9a-f]{64}$/u)
       .optional(),
+    kind: z.enum(['nft-token', 'nft-operator']).optional(),
+    tokenId: Uint256.optional(),
     observedAt: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
   })
   .strict()
 
+const validKind = ({ kind, tokenId }: { kind?: string | undefined; tokenId?: string | undefined }) =>
+  (kind === 'nft-token') === (tokenId !== undefined)
+export const TokenApprovalObservationSchema = ApprovalObservation.refine(validKind)
 export type TokenApprovalObservation = z.infer<typeof TokenApprovalObservationSchema>
 
-const VisibleObservation = TokenApprovalObservationSchema.omit({
+const VisibleObservation = ApprovalObservation.omit({
   transactionHash: true,
   submittedTransactionHash: true
 })
-export const TokenApprovalViewSchema = z.discriminatedUnion('status', [
-  VisibleObservation.extend({
-    status: z.literal('current'),
-    amount: z.string().regex(/^(?:0|[1-9][0-9]{0,77})$/u),
-    checkedAt: z.number().int().nonnegative()
-  }),
-  VisibleObservation.extend({ status: z.enum(['unchecked', 'unavailable', 'network-off']) })
-])
+export const TokenApprovalViewSchema = z
+  .discriminatedUnion('status', [
+    VisibleObservation.extend({
+      status: z.literal('current'),
+      amount: Uint256,
+      checkedAt: z.number().int().nonnegative()
+    }),
+    VisibleObservation.extend({ status: z.enum(['unchecked', 'unavailable', 'network-off']) })
+  ])
+  .refine(validKind)
 export type TokenApprovalView = z.infer<typeof TokenApprovalViewSchema>
 
 export const pruneObservedTokenApprovals = (input: unknown, now = Date.now()): TokenApprovalObservation[] => {

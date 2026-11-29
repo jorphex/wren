@@ -1,0 +1,39 @@
+.accountHistoryLookup
+  margin 12px 0
+  color var(--wren-text-secondary)
+  font-size var(--wren-type-small)
+  line-height 20px
+
+  > summary
+    cursor pointer
+    min-height 44px
+    align-content center
+
+  > p
+    margin 0 0 8px
+
+  form
+    display flex
+    align-items flex-end
+    flex-wrap wrap
+    gap 8px
+
+  label
+    min-width 120px
+    display grid
+    gap 4px
+    flex 1 1 calc(50% - 8px)
+
+  .accountHistoryContract
+    flex-basis 60%
+
+  input, select
+    min-height 44px
+    width 100%
+    padding 0 8px
+
+  > [role='status']:not(:empty)
+    margin-top 8px
+
+.activityModuleExpanded > .accountHistoryLookup
+  margin-inline 20px

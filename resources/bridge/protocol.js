@@ -44,6 +44,8 @@ export const requestEventChannels = new Set([
 export const requestInvokeChannels = new Set([
   'activity:clear',
   'activity:details',
+  'activity:history',
+  'approvals:history',
   'addressBook:export',
   'addressBook:import',
   'addressBook:remove',

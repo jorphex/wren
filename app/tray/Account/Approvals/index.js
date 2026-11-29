@@ -7,6 +7,7 @@ import { formatTokenBaseUnitAmount } from '../../../../resources/domain/token/am
 import { MAX_TOKEN_APPROVAL_REFRESH } from '../../../../resources/domain/tokenApprovalsLimits'
 import { displayValueData } from '../../../../resources/utils/displayValue'
 import link from '../../../../resources/link'
+import HistoryLookup from '../HistoryLookup'
 
 const rpc = (send) =>
   new Promise((resolve, reject) => {
@@ -52,6 +53,7 @@ const amountLabel = (entry, token) => {
       entry.status
     ]
   if (entry.amount === '0') return 'None'
+  if (entry.kind) return 'Approved'
   if (entry.amount === ((1n << 256n) - 1n).toString()) return 'Unlimited'
   return token
     ? `${formatTokenBaseUnitAmount(entry.amount, token.decimals)} ${token.symbol}`
@@ -74,8 +76,10 @@ const Allowance = ({ entry, token, hidden }) => {
     : exact
   return (
     <div className='tokenApprovalLimit'>
-      <span>Current allowance</span>
-      <strong className={hidden ? '' : 'tokenApprovalAmount'}>{hidden ? 'Amount hidden' : summary}</strong>
+      <span>{entry.kind ? 'Current permission' : 'Current allowance'}</span>
+      <strong className={hidden ? '' : 'tokenApprovalAmount'}>
+        {hidden ? (entry.kind ? 'Permission hidden' : 'Amount hidden') : summary}
+      </strong>
       {!hidden && shortened ? (
         <details className='tokenApprovalExact'>
           <summary>Exact allowance</summary>
@@ -126,7 +130,10 @@ export class Approvals extends React.Component {
   }
 
   async load(refresh) {
-    if (this.pending) return
+    if (this.pending) {
+      if (refresh) this.refreshAfterPending = true
+      return
+    }
     const operation = ++this.operation
     const account = this.props.account
     this.pending = true
@@ -161,6 +168,10 @@ export class Approvals extends React.Component {
       if (this.mounted && operation === this.operation) {
         this.pending = false
         this.setState({ busy: false })
+        if (this.refreshAfterPending) {
+          this.refreshAfterPending = false
+          void this.load(true)
+        }
       }
     }
   }
@@ -227,6 +238,7 @@ export class Approvals extends React.Component {
     const canRevoke =
       Boolean(account.signer) && this.store('main.signers', account.signer, 'type') !== 'watch'
     const pages = Math.ceil(entries.length / MAX_TOKEN_APPROVAL_REFRESH)
+    const networks = Object.values(this.store('main.networks.ethereum') || {})
     return (
       <section className='accountViewScroll tokenApprovalsView' aria-label='Token approvals'>
         <div className='tokenApprovalsBody'>
@@ -242,6 +254,13 @@ export class Approvals extends React.Component {
               {busy ? 'Checking…' : 'Refresh'}
             </button>
           </header>
+          <HistoryLookup
+            account={this.props.account}
+            key={this.props.account}
+            networks={networks}
+            approvals
+            onFound={() => void this.load(true)}
+          />
           {error ? (
             <p className='tokenApprovalsError' role='alert'>
               {error}
@@ -252,29 +271,48 @@ export class Approvals extends React.Component {
               {entries
                 .slice(page * MAX_TOKEN_APPROVAL_REFRESH, (page + 1) * MAX_TOKEN_APPROVAL_REFRESH)
                 .map((entry) => {
-                  const token = metadataFor(tokens, entry)
+                  const token = entry.kind ? undefined : metadataFor(tokens, entry)
+                  const kindLabel =
+                    entry.kind === 'nft-token'
+                      ? 'NFT token approval'
+                      : entry.kind === 'nft-operator'
+                        ? 'NFT operator approval'
+                        : 'ERC-20 approval'
+                  const delegate = entry.kind === 'nft-operator' ? 'Operator' : 'Spender'
                   const networkName =
                     this.store('main.networks.ethereum', entry.chainId, 'name') || `Chain ${entry.chainId}`
                   return (
                     <li key={entry.id} className='tokenApprovalRow'>
                       <header>
-                        <strong>{token?.symbol || 'ERC-20 approval'}</strong>
+                        <strong>{token?.symbol || kindLabel}</strong>
                         <span>{networkName}</span>
                       </header>
                       <div className='tokenApprovalField'>
-                        <span>Token</span>
-                        <CopyAddress address={entry.token} label='Token' />
+                        <span>{entry.kind ? 'Collection' : 'Token'}</span>
+                        <CopyAddress address={entry.token} label={entry.kind ? 'Collection' : 'Token'} />
                       </div>
-                      <div className='tokenApprovalField'>
-                        <span>Spender</span>
-                        <CopyAddress address={entry.spender} label='Spender' />
-                      </div>
+                      {entry.tokenId !== undefined ? (
+                        <div className='tokenApprovalField'>
+                          <span>Token ID</span>
+                          <strong className='tokenApprovalId'>{entry.tokenId}</strong>
+                        </div>
+                      ) : null}
+                      {entry.kind !== 'nft-token' || entry.status !== 'current' || entry.amount !== '0' ? (
+                        <div className='tokenApprovalField'>
+                          <span>
+                            {entry.kind === 'nft-token' && entry.status !== 'current'
+                              ? 'Observed spender'
+                              : delegate}
+                          </span>
+                          <CopyAddress address={entry.spender} label={delegate} />
+                        </div>
+                      ) : null}
                       <div className='tokenApprovalActions'>
                         <Allowance entry={entry} token={token} hidden={hidden} />
                         <button
                           type='button'
                           className='wrenControl wrenControlDanger wrenControlLarge'
-                          aria-label={`Revoke ${token?.symbol || 'token'} approval`}
+                          aria-label={`Revoke ${token?.symbol || (entry.kind ? kindLabel.replace(' approval', '') : 'token')} approval`}
                           disabled={
                             busy ||
                             Boolean(opening) ||
@@ -322,13 +360,14 @@ export class Approvals extends React.Component {
           <details className='tokenApprovalsAbout'>
             <summary>About this list</summary>
             <p>
-              Approvals sent through Wren and direct approvals observed by Activity appear here. Opening this
-              list checks current allowances through your RPC. Refresh checks again. Earlier approvals, NFT
-              approvals, and signed permits are not included.
+              This list comes from Wren submissions and observed approval events. Refresh checks current
+              allowances and NFT permissions through your RPC. A mined permit can appear when it emits a
+              standard approval event. Unused permits follow their own nonce and expiry rules. Wren signing
+              history is in Activity.
             </p>
             <p>
               Records stay on this device for up to a year, with a limit of 500. Forgetting them does not
-              change onchain allowances.
+              change onchain permissions.
             </p>
             {entries.length ? (
               <button

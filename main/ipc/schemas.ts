@@ -23,6 +23,11 @@ import { InspectorInputSchema } from '../../resources/domain/inspector'
 import { InspectorInvokeResultSchema } from '../inspector/schema'
 import { ActivityDetailsResultSchema } from '../activity/detailsSchema'
 import {
+  ApprovalHistoryRequestSchema,
+  HistoryRequestSchema,
+  HistoryResultSchema
+} from '../accountActivity/historySchema'
+import {
   MAX_DEPLOYMENT_INITCODE_HEX_LENGTH,
   MAX_DEPLOYMENT_INITCODE_BYTES
 } from '../../resources/domain/deployment'
@@ -823,6 +828,8 @@ const eventSchemas: Record<string, z.ZodType> = {
 const invokeSchemas = {
   'activity:clear': z.tuple([]),
   'activity:details': z.tuple([z.uuid()]),
+  'activity:history': z.tuple([HistoryRequestSchema]),
+  'approvals:history': z.tuple([ApprovalHistoryRequestSchema]),
   'addressBook:export': z.tuple([]),
   'addressBook:import': z.tuple([]),
   'addressBook:remove': z.tuple([AddressBookAddressInputSchema]),
@@ -953,6 +960,8 @@ const PrivacyClearResultSchema = z.union([
 const invokeResultSchemas = {
   'activity:clear': PrivacyClearResultSchema,
   'activity:details': ActivityDetailsResultSchema,
+  'activity:history': HistoryResultSchema,
+  'approvals:history': HistoryResultSchema,
   'addressBook:export': z.union([
     z.object({ success: z.literal(true), exported: z.number().int().nonnegative() }).strict(),
     z.object({ success: z.literal(false), canceled: z.literal(true) }).strict(),
