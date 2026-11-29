@@ -461,13 +461,11 @@ wrong updater target, wrong target/amount, cross-chain request, stale deposit,
 duplicate broadcast, unrecoverable workflow, or unrevokable approval block a
 release. Report only versions, checksums, pass/fail, sanitized errors, and steps.
 
-### Current dependency audit
+### 0.1.13 dependency audit
 
-On September 9, 2026, the full dependency audit reports 20 low-severity
-findings; the production audit reports 19. Neither reports moderate, high, or
-critical findings. The release includes the `js-yaml` 4.3.2 patch and removes
-`query-string` and `decode-uri-component`. Remaining findings cover `elliptic`
-and its dependency paths, plus development-only `joi` in the full audit.
+The 28 November 2026 release audit reported 11 low and 27 moderate findings.
+`npm run audit:release` passed at the high severity threshold.
+[Release gate](https://github.com/jorphex/wren/actions/runs/46117003414/attempts/2)
 
 ### Historical 0.8.0 Linux x64 evidence
 

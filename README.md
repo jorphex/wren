@@ -44,6 +44,16 @@ after reconnecting. Alerts appear while Wren is hidden; use **Wallet activity
 notifications** in Settings to turn them off. Alerts omit amounts and addresses.
 Monitoring does not include internal-call traces or activity from before it began.
 
+## Find tokens
+
+Open **Tokens** in Control Center and choose **Find tokens**. Select a saved
+account and a connected network. **Recent activity** looks for incoming tokens
+Wren saw in the past seven days. **Token catalog** checks Wren’s bundled list.
+Both use your configured RPC to check balances.
+
+Select **Add** beside a result to track it. If you have a token’s contract
+address, you can also use **Add token** in **Tokens**.
+
 ## Token approvals
 
 On the wallet's account screen, open **Approvals** below the balance card and
