@@ -104,7 +104,7 @@
     "@ledgerhq/hw-transport": "6.37.0",
     "@ledgerhq/hw-transport-node-hid-noevents": "6.36.0",
     "@metamask/eth-sig-util": "8.2.0",
-    "@primer/octicons-react": "19.42.0",
+    "@primer/octicons-react": "19.43.0",
     "@scure/bip32": "1.7.0",
     "@trezor/connect-common": "10.0.1",
     "@trezor/connect-web": "10.0.1",
