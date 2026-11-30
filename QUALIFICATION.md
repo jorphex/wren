@@ -26,12 +26,17 @@ The follow-up build, device models, firmware, and Suite version are pending.
 Run `npm run test:trezor-suite` for simulated checks and a JSON report. See
 [Trezor Suite verification](TREZOR_SUITE.md#verification) for device tests.
 
-## 0.1.14 candidate
+## 0.1.14 release record
 
-The maintainer confirmed the Linux x64 deb from `2067a6da`.
-That build passed startup and a profile upgrade from 0.1.13.
-The draft also includes the reviewed dependency updates.
-Physical Keychain testing across two macOS builds remains pending.
+Built from `d7297746b26196818e84cfc6a96b3d3aa5acdede`. All seven release
+files passed checksum checks. Ten attestations verified.
+[Release build](https://github.com/jorphex/wren/actions/runs/46394007031)
+
+Both Linux x64 packages started successfully. The deb passed a 0.1.13
+upgrade, a Frame profile import, and Companion 0.1.3 pairing in Chrome
+and Firefox. The maintainer confirmed the earlier Linux deb from `2067a6da`.
+Physical Windows and macOS checks remain pending, including Keychain
+access after a macOS app update.
 
 ## 0.1.13 release record
 

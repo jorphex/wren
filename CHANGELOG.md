@@ -6,16 +6,17 @@ For release details and platform limits, see
 
 ## Unreleased
 
-## 0.1.14
+## 0.1.14 - 2026-11-30
 
 - Added automatic catalog discovery and optional Alchemy lookups on Base and Robinhood Chain.
-- Added macOS Keychain support for Alchemy and Etherscan API keys.
 - Fixed **Find tokens** balance checks through your configured RPC.
 - Added searches for earlier activity and approvals in block ranges.
 - Added checks and revocation for observed NFT permissions and standing Permit2 allowances on supported networks.
-- Highlighted matching characters in lookalike addresses and clarified partial transaction previews.
+- Expanded lookalike address checks and highlighted matching characters in signing review.
+- Made incomplete transaction previews easier to spot.
 - Sped up fallback previews on ZKsync Era.
 - Improved recovery when balance updates stall.
+- Added macOS Keychain support for Alchemy and Etherscan API keys.
 - Added **Save name** to account settings. Refined Send and approval controls.
 - Updated Ledger, icon, styling, archive, and development libraries.
 
