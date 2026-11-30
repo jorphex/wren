@@ -16,7 +16,7 @@ function asNodeArchive(archive) {
   return stream
 }
 
-test('confines archive paths to the private staging directory', async () => {
+test('rejects archive entries that escape the private staging directory', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'frame-dapp-archive-'))
   const source = path.join(root, 'source')
   const staging = path.join(root, 'staging')
@@ -33,12 +33,10 @@ test('confines archive paths to the private staging directory', async () => {
         map: (header) => ({ ...header, name: 'root/../../escaped.txt' })
       })
     )
-    await extractDappArchive(archive, staging)
+    await expect(extractDappArchive(archive, staging)).rejects.toThrow()
 
     await expect(fs.readFile(escaped)).rejects.toMatchObject({ code: 'ENOENT' })
-    await expect(fs.readFile(path.join(staging, 'escaped.txt'), 'utf8')).resolves.toBe(
-      'untrusted archive content'
-    )
+    await expect(fs.readdir(staging)).resolves.toEqual([])
   } finally {
     await fs.rm(root, { recursive: true, force: true })
   }
