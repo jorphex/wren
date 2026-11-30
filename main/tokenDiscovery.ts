@@ -302,7 +302,8 @@ export function createTokenDiscovery({
           scope.account,
           scope.chainId,
           search.cursor,
-          search.controller.signal
+          search.controller.signal,
+          () => searchCurrent(search)
         )
         if (!searchCurrent(search)) throw new AlchemyDiscoveryError('alchemy-lookup-expired')
         for (const address of page.addresses) {

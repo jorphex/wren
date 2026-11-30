@@ -19,7 +19,11 @@ import type {
   ContractVerificationArtifactIntake,
   ConsumedContractVerificationArtifact
 } from './artifactIntake'
-import type { EtherscanApiKeyStore, ExplorerCredentialStatus } from './credentialStorage'
+import {
+  KeychainAccessError,
+  type EtherscanApiKeyStore,
+  type ExplorerCredentialStatus
+} from './credentialStorage'
 import type {
   EtherscanSubmitResult,
   EtherscanVerificationInput,
@@ -61,7 +65,9 @@ export const CONTRACT_VERIFICATION_SERVICE_ERROR_CODES = Object.freeze([
   'refresh-unavailable',
   'etherscan-unsupported',
   'api-key-required',
+  'keychain-unavailable',
   'already-submitted',
+  'credential-changed',
   'credential-unavailable'
 ] as const)
 
@@ -1039,7 +1045,8 @@ export function createContractVerificationService(
   }
 
   const refresh = async (
-    input: unknown
+    input: unknown,
+    allowKeychainPrompt = true
   ): Promise<ContractVerificationServiceResult<{ readonly job: ContractVerificationJobRecord }>> => {
     let job: ContractVerificationJobRecord | undefined
     let acquired = false
@@ -1075,13 +1082,19 @@ export function createContractVerificationService(
         job.destinations.find(({ destination: name }) => name === 'etherscan-direct') ||
         destination('etherscan-direct', 'not-submitted')
       if (['checking', 'needs-api-key'].includes(direct.status) && direct.remoteId) {
+        const credentialRevision = dependencies.credentialStore.getRevision()
         let apiKey: string | undefined
         try {
-          apiKey = dependencies.credentialStore.load()
-        } catch {
-          return failure('credential-unavailable', job)
+          apiKey = await dependencies.credentialStore.load(allowKeychainPrompt)
+        } catch (error) {
+          return failure(
+            error instanceof KeychainAccessError ? 'keychain-unavailable' : 'credential-unavailable',
+            job
+          )
         }
         if (!apiKey) return failure('api-key-required', job)
+        if (credentialRevision !== dependencies.credentialStore.getRevision())
+          return failure('credential-changed', job)
         const polled = await dependencies.etherscan.status(job.target.chainId, direct.remoteId, apiKey)
         apiKey = undefined
         if (polled.status === 'pending' && direct.status === 'needs-api-key') {
@@ -1247,14 +1260,18 @@ export function createContractVerificationService(
       ) {
         return fail('source-reselection-required')
       }
-      await revalidateTarget(job.target, Boolean(job.target.creationEvidence))
+      const credentialRevision = dependencies.credentialStore.getRevision()
       let apiKey: string | undefined
       try {
-        apiKey = dependencies.credentialStore.load()
-      } catch {
-        return fail('credential-unavailable')
+        apiKey = await dependencies.credentialStore.load()
+      } catch (error) {
+        return fail(error instanceof KeychainAccessError ? 'keychain-unavailable' : 'credential-unavailable')
       }
       if (!apiKey) return fail('api-key-required')
+      await revalidateTarget(job.target, Boolean(job.target.creationEvidence))
+      if (source.expiresAt <= now() || cached.get(jobId) !== source)
+        return fail('source-reselection-required')
+      if (credentialRevision !== dependencies.credentialStore.getRevision()) return fail('credential-changed')
       const request = etherscanInput(job, source.submission, constructorArguments)
       job = updateJob(job, {
         status: job.status,
@@ -1359,14 +1376,14 @@ export function createContractVerificationService(
     }
   }
 
-  const saveCredential = (
+  const saveCredential = async (
     apiKey: unknown
-  ): ContractVerificationServiceResult<{ readonly credential: ExplorerCredentialStatus }> => {
+  ): Promise<ContractVerificationServiceResult<{ readonly credential: ExplorerCredentialStatus }>> => {
     try {
       if (typeof apiKey !== 'string') return fail('invalid-request')
-      return success({ credential: dependencies.credentialStore.save(apiKey) })
-    } catch {
-      return failure('credential-unavailable')
+      return success({ credential: await dependencies.credentialStore.save(apiKey) })
+    } catch (error) {
+      return failure(error instanceof KeychainAccessError ? 'keychain-unavailable' : 'credential-unavailable')
     }
   }
 

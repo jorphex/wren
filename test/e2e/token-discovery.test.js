@@ -107,7 +107,11 @@ const holding = (tokenAddress, tokenBalance = '0x1') => ({
 })
 const page = (tokens, pageKey) => Response.json({ data: { tokens, pageKey } })
 
-async function openAlchemyFixture(respond, loadKey = () => key, beforeRpc = () => {}) {
+async function openAlchemyFixture(
+  respond,
+  credential = { load: async () => key, getRevision: () => 0 },
+  beforeRpc = () => {}
+) {
   let routes = 'loopback'
   let current = true
   const owner = { document: {}, current: () => current }
@@ -136,7 +140,7 @@ async function openAlchemyFixture(respond, loadKey = () => key, beforeRpc = () =
       expect(chain).toBe(chainId)
       return client.request(method, params)
     },
-    alchemyHoldings: createAlchemyHoldings(loadKey, (url, init) => {
+    alchemyHoldings: createAlchemyHoldings(credential, (url, init) => {
       expect(url).toBe('https://api.g.alchemy.com/data/v1/assets/tokens/balances/by-address')
       expect(init.headers.Authorization).toBe(`Bearer ${key}`)
       expect(init.redirect).toBe('error')
@@ -278,7 +282,7 @@ it('rejects unsupported networks and missing or rejected keys without exposing p
   let currentKey
   const { discovery, owner, requests } = await openAlchemyFixture(
     async () => Response.json({ message: key }, { status: 401 }),
-    () => currentKey
+    { load: async () => currentKey, getRevision: () => 0 }
   )
   await expect(discovery.preview(alchemy, 0, owner)).rejects.toThrow('alchemy-key-required')
   expect(requests).toEqual([])
@@ -287,6 +291,57 @@ it('rejects unsupported networks and missing or rejected keys without exposing p
   expect(requests).toEqual([])
   await expect(discovery.preview(alchemy, 0, owner)).rejects.toThrow('alchemy-key-rejected')
   expect(requests).toHaveLength(1)
+})
+
+it.each([
+  ['cancellation', ({ discovery, owner }) => discovery.cancelAlchemy(alchemy, owner)],
+  ['dashboard replacement', ({ switchDocument }) => switchDocument()],
+  ['RPC route change', ({ changeRpc }) => changeRpc()]
+])('keeps %s during Keychain access from sending an Alchemy request', async (_reason, invalidate) => {
+  const started = Promise.withResolvers()
+  const unlocked = Promise.withResolvers()
+  const fixture = await openAlchemyFixture(async () => page([holding(incomingToken)]), {
+    load: () => {
+      started.resolve()
+      return unlocked.promise
+    },
+    getRevision: () => 0
+  })
+  const { discovery, owner, requests } = fixture
+
+  const pending = discovery.preview(alchemy, 0, owner)
+  await started.promise
+  invalidate(fixture)
+  unlocked.resolve(key)
+
+  await expect(pending).rejects.toThrow('alchemy-lookup-expired')
+  expect(requests).toEqual([])
+})
+
+it('keeps a replaced key from reaching Alchemy after the credential read resolves', async () => {
+  const started = Promise.withResolvers()
+  const unlocked = Promise.withResolvers()
+  let revision = 0
+  const { discovery, owner, requests } = await openAlchemyFixture(
+    async () => page([holding(incomingToken)]),
+    {
+      load: () => {
+        started.resolve()
+        return unlocked.promise
+      },
+      getRevision: () => revision
+    }
+  )
+
+  const pending = discovery.preview(alchemy, 0, owner)
+  await started.promise
+  unlocked.resolve(key)
+  revision += 1
+
+  await expect(pending).rejects.toThrow('alchemy-lookup-expired')
+  expect(requests).toEqual([])
+  await expect(discovery.preview(alchemy, 0, owner)).resolves.toMatchObject({ success: true })
+  expect(requests).toEqual([undefined])
 })
 
 it('cancels a pending provider request and expires results after a document or RPC change', async () => {

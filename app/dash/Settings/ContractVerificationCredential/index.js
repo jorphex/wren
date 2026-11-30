@@ -57,6 +57,10 @@ export class ContractVerificationCredential extends Component {
       const result = await link.invoke('contractVerification:saveCredential', apiKey)
       apiKey = ''
       if (!this.mounted) return
+      if (result?.error === 'keychain-unavailable') {
+        this.setState({ busy: false, error: 'Restart Wren and allow Keychain access.' })
+        return
+      }
       if (!result?.success) throw new Error('save unavailable')
       this.setState({
         credential: result.credential,

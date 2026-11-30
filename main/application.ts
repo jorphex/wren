@@ -74,7 +74,11 @@ import { createSecretClipboard } from './security/secretClipboard'
 import activityDetails from './activity/detailsRuntime'
 import { createTokenDiscovery, createTokenDiscoveryRPC, type DiscoveryScope } from './tokenDiscovery'
 import { AlchemyDiscoveryError, createAlchemyHoldings } from './alchemyHoldings'
-import { createAlchemyApiKeyStore, type SafeStorageLike } from './contractVerification/credentialStorage'
+import {
+  createAlchemyApiKeyStore,
+  KeychainAccessError,
+  type SafeStorageLike
+} from './contractVerification/credentialStorage'
 import { configureBalanceDiagnostics } from './externalData/balances/diagnostics'
 import { toTokenId } from '../resources/domain/balance'
 import type { Chain as StoredChain, Token } from './store/state'
@@ -742,10 +746,11 @@ handleRenderer('send:queueSweep', async (e, request) => {
 })
 
 const alchemyKey = createAlchemyApiKeyStore(app.getPath('userData'), {
+  commandLine: app.commandLine,
   safeStorage: safeStorage as SafeStorageLike
 })
 const tokenDiscovery = createTokenDiscovery({
-  alchemyHoldings: createAlchemyHoldings(alchemyKey.load),
+  alchemyHoldings: createAlchemyHoldings(alchemyKey),
   rpc: createTokenDiscoveryRPC(chains),
   getNetwork: ({ account, chainId }: DiscoveryScope) => {
     const network = store('main.networks.ethereum', chainId) as StoredChain | undefined
@@ -800,23 +805,25 @@ handleRenderer('tokens:cancelAlchemy', async (event, scope) => {
   return { success: true as const }
 })
 
-const alchemyCredential = (
+const alchemyCredential = async (
   event: Parameters<typeof dashboardDocument>[0],
-  operation: () => ReturnType<typeof alchemyKey.status>
+  operation: () => ReturnType<typeof alchemyKey.status> | ReturnType<typeof alchemyKey.save>
 ) => {
   if (!dashboardDocument(event)) return { success: false as const }
   try {
-    const { available, configured } = operation()
+    const { available, configured } = await operation()
     return { success: true as const, available, configured }
-  } catch {
+  } catch (error) {
+    if (error instanceof KeychainAccessError)
+      return { success: false as const, error: 'keychain-unavailable' as const }
     return { success: false as const }
   }
 }
 
 handleRenderer('tokens:alchemyKeyStatus', async (event) => alchemyCredential(event, alchemyKey.status))
 handleRenderer('tokens:saveAlchemyKey', async (event, key) =>
-  alchemyCredential(event, () => {
-    const status = alchemyKey.save(key)
+  alchemyCredential(event, async () => {
+    const status = await alchemyKey.save(key)
     tokenDiscovery.clearAlchemy()
     return status
   })

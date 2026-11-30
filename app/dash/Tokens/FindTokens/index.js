@@ -11,6 +11,7 @@ const lookupError = {
   'alchemy-key-required': 'Add an Alchemy API key in Settings → Advanced.',
   'alchemy-key-rejected': 'Alchemy rejected this key. Check it in Settings → Advanced.',
   'alchemy-storage-unavailable': 'Secure storage unavailable.',
+  'keychain-unavailable': 'Restart Wren and allow Keychain access.',
   'alchemy-rate-limited': 'Alchemy is limiting requests. Try again shortly.',
   'alchemy-lookup-expired': 'This lookup expired. Start a new lookup.',
   'alchemy-unavailable': 'Alchemy is unavailable. Try again.'

@@ -58,11 +58,10 @@ account and a connected network. **Recent activity** looks for incoming tokens
 Wren saw in the past seven days. **Token catalog** checks Wren’s bundled list.
 Both use your configured RPC to check balances.
 
-On Linux and Windows, **Alchemy** can look for other ERC-20 holdings on Base
-and Robinhood Chain. Add your own API key in **Settings → Advanced**, then
-choose **Look up tokens** in **Find tokens**. Wren sends the selected address
-and network to Alchemy and checks the results through your RPC. Select
-**Load more** to check the next page.
+**Alchemy** can look for other ERC-20 holdings on Base and Robinhood Chain.
+Add your own API key in **Settings → Advanced**, then choose **Look up tokens**
+in **Find tokens**. Wren sends the selected address and network to Alchemy and
+checks the results through your RPC. Select **Load more** to check the next page.
 
 Select **Add** beside a result to track it. If you have a token’s contract
 address, you can also use **Add token** in **Tokens**.
@@ -202,6 +201,9 @@ networks. Lookups run from the desktop and resume after rate limits. Previous
 quotes can remain during retries. Wren does not show a 24-hour change for these quotes.
 See [pricing and network details](THREAT_MODEL.md#remote-services-and-content)
 for supported networks, pool rules and cache limits.
+
+Wren protects saved Alchemy and Etherscan API keys with the OS credential store.
+On macOS, Wren uses Keychain.
 
 Trezor Suite Desktop handles device prompts and requests for device metadata.
 

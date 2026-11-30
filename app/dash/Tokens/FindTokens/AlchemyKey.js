@@ -31,8 +31,12 @@ export default function AlchemyKey({ manage = false, children }) {
       const result = remove
         ? await link.invoke('tokens:removeAlchemyKey')
         : await link.invoke('tokens:saveAlchemyKey', key)
-      if (!result?.success) throw new Error('key change failed')
       if (!mounted.current) return
+      if (result?.error === 'keychain-unavailable') {
+        setMessage('Restart Wren and allow Keychain access.')
+        return
+      }
+      if (!result?.success) throw new Error('key change failed')
       setStatus(result)
       setMessage(remove ? 'Alchemy key removed.' : 'Alchemy key saved.')
     } catch {

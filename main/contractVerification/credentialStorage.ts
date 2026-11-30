@@ -24,14 +24,18 @@ export type SafeStorageBackend =
   | 'windows_dpapi'
 
 export type CredentialBackend =
-  'kwallet' | 'kwallet5' | 'kwallet6' | 'secret_service' | 'unsupported' | 'windows_dpapi'
+  'kwallet' | 'kwallet5' | 'kwallet6' | 'macos_keychain' | 'secret_service' | 'unsupported' | 'windows_dpapi'
 
 export interface SafeStorageLike {
   decryptString(encrypted: Buffer): string
+  decryptStringAsync(encrypted: Buffer): Promise<{ result: string }>
   encryptString(plainText: string): Buffer
+  encryptStringAsync(plainText: string): Promise<Buffer>
   getSelectedStorageBackend(): SafeStorageBackend
   isEncryptionAvailable(): boolean
 }
+
+export class KeychainAccessError extends Error {}
 
 export type ExplorerCredentialStatus = Readonly<{
   available: boolean
@@ -40,7 +44,7 @@ export type ExplorerCredentialStatus = Readonly<{
 }>
 
 type FileSystem = typeof fs
-type SupportedPlatform = 'linux' | 'windows'
+type SupportedPlatform = 'linux' | 'macos' | 'windows'
 type SecureBackend = Exclude<CredentialBackend, 'unsupported'>
 
 const ApiKeySchema = z
@@ -52,7 +56,14 @@ const Base64Schema = z
   .string()
   .min(1)
   .max(MAX_CIPHERTEXT_BYTES * 2)
-const SecureBackendSchema = z.enum(['kwallet', 'kwallet5', 'kwallet6', 'secret_service', 'windows_dpapi'])
+const SecureBackendSchema = z.enum([
+  'kwallet',
+  'kwallet5',
+  'kwallet6',
+  'macos_keychain',
+  'secret_service',
+  'windows_dpapi'
+])
 const canonicalBase64 = (value: string) => {
   if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(value)) {
     throw new Error(STORED_CREDENTIAL_ERROR)
@@ -67,6 +78,7 @@ const canonicalBase64 = (value: string) => {
 
 const selectedPlatform = (platform: NodeJS.Platform): SupportedPlatform | undefined => {
   if (platform === 'linux') return 'linux'
+  if (platform === 'darwin') return 'macos'
   if (platform === 'win32') return 'windows'
   return undefined
 }
@@ -180,6 +192,7 @@ const atomicWrite = (
 }
 
 type ApiKeyStoreOptions = {
+  commandLine?: { hasSwitch(name: string): boolean }
   fileSystem?: FileSystem
   platform?: NodeJS.Platform
   safeStorage: SafeStorageLike
@@ -194,6 +207,8 @@ const createApiKeyStore = (
   const platform = options.platform || process.platform
   const safeStorage = options.safeStorage
   const root = path.resolve(profileRoot)
+  let revision = 0
+  let keychainAccessed = false
   const credentialPath = path.join(root, `.${name}.json`)
   const wrapperFormat = name === 'alchemy-api-key' ? 'wren-alchemy-credential' : WRAPPER_FORMAT
   const payloadFormat = name === 'alchemy-api-key' ? 'wren-alchemy-credential-payload' : PAYLOAD_FORMAT
@@ -202,7 +217,7 @@ const createApiKeyStore = (
       format: z.literal(wrapperFormat),
       version: z.literal(VERSION),
       name: z.literal(name),
-      platform: z.enum(['linux', 'windows']),
+      platform: z.enum(['linux', 'macos', 'windows']),
       backend: SecureBackendSchema,
       ciphertext: Base64Schema
     })
@@ -225,6 +240,14 @@ const createApiKeyStore = (
   }
 
   const backend = (): { available: boolean; backend: CredentialBackend } => {
+    if (platform === 'darwin') {
+      // A synchronous availability probe can open a Keychain prompt.
+      const available =
+        options.commandLine?.hasSwitch('use-mock-keychain') === false &&
+        typeof safeStorage.encryptStringAsync === 'function' &&
+        typeof safeStorage.decryptStringAsync === 'function'
+      return { available, backend: available ? 'macos_keychain' : 'unsupported' }
+    }
     if (platform === 'win32') {
       try {
         return {
@@ -293,19 +316,37 @@ const createApiKeyStore = (
     return Object.freeze({ ...selected, configured })
   }
 
-  const load = () => {
+  async function accessKeychain<T>(operation: () => Promise<T>) {
+    try {
+      const result = await operation()
+      keychainAccessed = true
+      return result
+    } catch {
+      keychainAccessed = false
+      throw new KeychainAccessError(SECURE_STORAGE_ERROR)
+    }
+  }
+
+  const load = async (allowKeychainPrompt = true) => {
     if (!hasCredential()) return undefined
+    if (platform === 'darwin' && !allowKeychainPrompt && !keychainAccessed) return undefined
     const selected = requireSecureBackend()
     const wrapper = readWrapper()
     if (wrapper.backend !== selected) throw new Error(STORED_CREDENTIAL_ERROR)
     const ciphertext = canonicalBase64(wrapper.ciphertext)
+    const loadingRevision = revision
     let plaintext = ''
     try {
-      plaintext = safeStorage.decryptString(ciphertext)
+      plaintext =
+        selected === 'macos_keychain'
+          ? (await accessKeychain(() => safeStorage.decryptStringAsync(ciphertext))).result
+          : safeStorage.decryptString(ciphertext)
+      if (loadingRevision !== revision) throw new Error(STORED_CREDENTIAL_ERROR)
       const parsed = payloadSchema.safeParse(JSON.parse(plaintext))
       if (!parsed.success) throw new Error(STORED_CREDENTIAL_ERROR)
       return parsed.data.apiKey
-    } catch {
+    } catch (error) {
+      if (error instanceof KeychainAccessError) throw error
       throw new Error(STORED_CREDENTIAL_ERROR)
     } finally {
       ciphertext.fill(0)
@@ -313,7 +354,7 @@ const createApiKeyStore = (
     }
   }
 
-  const save = (apiKey: string): ExplorerCredentialStatus => {
+  const save = async (apiKey: string): Promise<ExplorerCredentialStatus> => {
     const parsedKey = ApiKeySchema.safeParse(apiKey)
     if (!parsedKey.success) throw new Error('Explorer API key is invalid')
     const selected = requireSecureBackend()
@@ -329,13 +370,20 @@ const createApiKeyStore = (
       name,
       apiKey: parsedKey.data
     })
+    const savingRevision = revision
     let ciphertext: Buffer
     try {
-      ciphertext = safeStorage.encryptString(plaintext)
-    } catch {
+      ciphertext =
+        selected === 'macos_keychain'
+          ? await accessKeychain(() => safeStorage.encryptStringAsync(plaintext))
+          : safeStorage.encryptString(plaintext)
+    } catch (error) {
+      if (error instanceof KeychainAccessError) throw error
       throw new Error(SECURE_STORAGE_ERROR)
     }
     try {
+      if (savingRevision !== revision) throw new Error(SAVE_CREDENTIAL_ERROR)
+      revision += 1
       const wrapper = Buffer.from(
         `${JSON.stringify({
           format: wrapperFormat,
@@ -363,6 +411,7 @@ const createApiKeyStore = (
   }
 
   const remove = (): ExplorerCredentialStatus => {
+    revision += 1
     if (!hasCredential()) return status()
     try {
       readRegularFile(fileSystem, credentialPath, platform).fill(0)
@@ -374,7 +423,7 @@ const createApiKeyStore = (
     return status()
   }
 
-  return Object.freeze({ credentialPath, load, remove, save, status })
+  return Object.freeze({ credentialPath, getRevision: () => revision, load, remove, save, status })
 }
 
 export const createEtherscanApiKeyStore = (profileRoot: string, options: ApiKeyStoreOptions) =>

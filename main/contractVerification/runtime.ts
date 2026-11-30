@@ -18,7 +18,13 @@ const unavailableSafeStorage: SafeStorageLike = {
   decryptString: () => {
     throw new Error('OS keychain is unavailable')
   },
+  decryptStringAsync: async () => {
+    throw new Error('OS keychain is unavailable')
+  },
   encryptString: () => {
+    throw new Error('OS keychain is unavailable')
+  },
+  encryptStringAsync: async () => {
     throw new Error('OS keychain is unavailable')
   },
   getSelectedStorageBackend: () => 'unknown',
@@ -45,6 +51,7 @@ const networkContext = (chainId: number) => {
 
 export const contractVerificationArtifactIntake = createContractVerificationArtifactIntake()
 export const contractVerificationCredentialStore = createEtherscanApiKeyStore(userData, {
+  ...(safeStorage && app?.commandLine ? { commandLine: app.commandLine } : {}),
   safeStorage: (safeStorage as SafeStorageLike | undefined) || unavailableSafeStorage
 })
 

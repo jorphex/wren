@@ -115,3 +115,21 @@ it('removes the stored credential without exposing it', async () => {
   expect(screen.getByLabelText('Etherscan API key')).toBeTruthy()
   view.unmount()
 })
+
+it('explains how to retry after Keychain access fails during save', async () => {
+  link.invoke
+    .mockResolvedValueOnce({
+      success: true,
+      credential: { ...available, backend: 'macos_keychain' }
+    })
+    .mockResolvedValueOnce({ success: false, error: 'keychain-unavailable' })
+  const view = render(<ContractVerificationCredential />)
+  const input = await screen.findByLabelText('Etherscan API key')
+
+  await view.user.type(input, 'etherscan_key_1234')
+  await view.user.click(screen.getByRole('button', { name: 'Save' }))
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Restart Wren and allow Keychain access.')
+  expect(input.value).toBe('')
+  view.unmount()
+})

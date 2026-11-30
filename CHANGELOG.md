@@ -8,14 +8,15 @@ For release details and platform limits, see
 
 ## 0.1.14
 
-- Added automatic token discovery on Base and Robinhood Chain. Fixed **Find tokens** reads through your configured RPC.
-- Added an optional Alchemy lookup for more ERC-20 holdings on Base and Robinhood Chain.
-- Added searches for earlier Activity and approvals through your configured RPC.
-- Added checks and reviewed revocation for observed NFT permissions and Permit2 allowances.
+- Added automatic catalog discovery and optional Alchemy lookups on Base and Robinhood Chain.
+- Added macOS Keychain support for Alchemy and Etherscan API keys.
+- Fixed **Find tokens** balance checks through your configured RPC.
+- Added searches for earlier activity and approvals in block ranges.
+- Added checks and reviewed revocation for observed NFT permissions and standing Permit2 allowances on supported networks.
 - Highlighted matching characters in lookalike addresses and clarified partial transaction previews.
-- Sped up transaction previews on ZKsync Era.
-- Improved balance refresh recovery after a pause or timeout.
-- Refined spacing, selection controls, and allowance editors across the wallet.
+- Sped up fallback previews on ZKsync Era.
+- Improved recovery when balance updates stall.
+- Added **Save name** to account settings. Refined Send and approval controls.
 
 ## 0.1.13 - 2026-11-28
 

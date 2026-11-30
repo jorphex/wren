@@ -578,7 +578,15 @@ const PreparedContractVerificationSchema = z
 const ContractVerificationCredentialSchema = z
   .object({
     available: z.boolean(),
-    backend: z.enum(['kwallet', 'kwallet5', 'kwallet6', 'secret_service', 'unsupported', 'windows_dpapi']),
+    backend: z.enum([
+      'kwallet',
+      'kwallet5',
+      'kwallet6',
+      'macos_keychain',
+      'secret_service',
+      'unsupported',
+      'windows_dpapi'
+    ]),
     configured: z.boolean()
   })
   .strict()
@@ -698,7 +706,7 @@ const TokenDiscoveryScopeSchema = z.union([DiscoveryScopeSchema, AlchemyDiscover
 const DiscoveryPageSchema = z.number().int().nonnegative().max(50_000)
 const AlchemyKeyResultSchema = z.discriminatedUnion('success', [
   z.object({ success: z.literal(true), available: z.boolean(), configured: z.boolean() }).strict(),
-  z.object({ success: z.literal(false) }).strict()
+  z.object({ success: z.literal(false), error: z.literal('keychain-unavailable').optional() }).strict()
 ])
 
 const ShortcutSchema = StoredShortcutSchema.required().strict()

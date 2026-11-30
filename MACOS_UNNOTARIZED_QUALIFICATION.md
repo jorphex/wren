@@ -78,6 +78,13 @@ Developer ID, Team ID, or unexpected notarization state.
    Wren and browser restart.
 6. Confirm no macOS automatic-update metadata was published or consumed. Install
    a later candidate only by downloading and verifying it independently.
+7. Save disposable Alchemy and Etherscan API keys. Restart Wren and test both
+   keys. Replace Wren with a later ad-hoc signed build and repeat the checks.
+   Check that opening Settings leaves Keychain alone. When a key action
+   prompts for access, check that the wallet stays responsive. Deny access,
+   then verify the restart message. Fully quit Wren, reopen it, and allow
+   access when you retry the key action. Confirm that both saved keys work.
+   Remove both keys and confirm they stay removed after restart.
 
 Hardware signing remains limited to the separately recorded physical-device
 evidence. A successful software-signer run does not qualify Ledger, Trezor, or

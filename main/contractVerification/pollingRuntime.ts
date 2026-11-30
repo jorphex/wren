@@ -7,7 +7,7 @@ type JobListResult =
 
 export interface ContractVerificationPollingService {
   list(): JobListResult
-  refresh(jobId: string): Promise<unknown>
+  refresh(jobId: string, allowKeychainPrompt: boolean): Promise<unknown>
 }
 
 export const contractVerificationNeedsPolling = (job: ContractVerificationJobRecord) =>
@@ -74,7 +74,7 @@ export class ContractVerificationPollingRuntime {
       for (const job of listed.jobs.filter(contractVerificationNeedsPolling)) {
         if (!this.running) return
         try {
-          await this.service.refresh(job.id)
+          await this.service.refresh(job.id, false)
         } catch {
           // The bounded service result remains authoritative; polling never retries publication.
         }

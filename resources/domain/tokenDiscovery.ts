@@ -5,6 +5,7 @@ export const ALCHEMY_DISCOVERY_ERRORS = [
   'alchemy-key-required',
   'alchemy-key-rejected',
   'alchemy-storage-unavailable',
+  'keychain-unavailable',
   'alchemy-rate-limited',
   'alchemy-lookup-expired',
   'alchemy-unavailable'

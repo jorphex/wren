@@ -7,7 +7,8 @@ jest.mock('electron', () => ({ app: { getPath: jest.fn(() => process.cwd()), on:
 
 import {
   createContractVerificationService,
-  type ContractVerificationServiceDependencies
+  type ContractVerificationServiceDependencies,
+  type ContractVerificationSourcifyClient
 } from '../../../main/contractVerification/service'
 import { ContractVerificationJobLedger } from '../../../main/contractVerification/jobLedger'
 import type { ContractVerificationArtifactIntake } from '../../../main/contractVerification/artifactIntake'
@@ -123,6 +124,7 @@ const harness = (options: HarnessOptions = {}) => {
   }
   let persisted: readonly ContractVerificationJobRecord[] = options.persisted || []
   let apiKey: string | undefined = API_KEY
+  let credentialRevision = 0
   let id = options.uuidOffset ?? 0
   const jobs = new ContractVerificationJobLedger({
     load: () => persisted,
@@ -139,19 +141,26 @@ const harness = (options: HarnessOptions = {}) => {
   } as unknown as ContractVerificationArtifactIntake
   const credentialStore = {
     credentialPath: '/private/credential',
+    getRevision: () => credentialRevision,
     status: jest.fn(() => ({ available: true, configured: Boolean(apiKey), backend: 'secret_service' })),
     load: jest.fn(() => apiKey),
     save: jest.fn((value: string) => {
+      credentialRevision += 1
       apiKey = value
       return { available: true, configured: true, backend: 'secret_service' }
     }),
     remove: jest.fn(() => {
+      credentialRevision += 1
       apiKey = undefined
       return { available: true, configured: false, backend: 'secret_service' }
     })
   } as unknown as EtherscanApiKeyStore
+  const submitSource: ContractVerificationSourcifyClient['submit'] = async () => ({
+    status: 'accepted',
+    verificationId: REMOTE_ID
+  })
   const sourcify = {
-    submit: jest.fn(async () => ({ status: 'accepted' as const, verificationId: REMOTE_ID })),
+    submit: jest.fn(submitSource),
     status: jest.fn(async () => ({ status: 'pending' as const }))
   }
   const etherscan = {
@@ -1077,6 +1086,99 @@ test('uses an explicit, persisted, idempotent direct Etherscan fallback and resu
   })
   expect(subject.etherscan.submit).toHaveBeenCalledTimes(1)
 })
+
+test('skips an Etherscan status request if the key changes after its read resolves', async () => {
+  const subject = harness()
+  subject.sourcify.submit.mockResolvedValueOnce({ status: 'already_verified' })
+  const publication = await subject.prepareAndPublish()
+  if (!publication.success) throw new Error('expected job')
+  await expect(
+    subject.service.publishEtherscan({
+      jobId: publication.job.id,
+      confirmation: 'PUBLISH_TO_ETHERSCAN',
+      noConstructorArguments: true
+    })
+  ).resolves.toMatchObject({ success: true })
+
+  let unlock!: (key: string) => void
+  const unlocked = new Promise<string>((resolve) => {
+    unlock = resolve
+  })
+  jest.mocked(subject.credentialStore.load).mockReturnValueOnce(unlocked)
+  const pending = subject.service.refresh(publication.job.id)
+  unlock(API_KEY)
+  const replacement = 'replacement_etherscan_key'
+  await expect(subject.service.saveCredential(replacement)).resolves.toMatchObject({ success: true })
+
+  await expect(pending).resolves.toMatchObject({ success: false, error: 'credential-changed' })
+  expect(subject.etherscan.status).not.toHaveBeenCalled()
+  await expect(subject.service.refresh(publication.job.id)).resolves.toMatchObject({ success: true })
+  expect(subject.etherscan.status).toHaveBeenCalledWith(1, GUID, replacement)
+})
+
+test('requires source reselection if it expires while the API key is loading', async () => {
+  const subject = harness({ now: 1 })
+  subject.sourcify.submit.mockResolvedValueOnce({ status: 'already_verified' })
+  const publication = await subject.prepareAndPublish()
+  if (!publication.success) throw new Error('expected job')
+  let unlock!: (key: string) => void
+  const unlocked = new Promise<string>((resolve) => {
+    unlock = resolve
+  })
+  jest.mocked(subject.credentialStore.load).mockReturnValueOnce(unlocked)
+
+  const pending = subject.service.publishEtherscan({
+    jobId: publication.job.id,
+    confirmation: 'PUBLISH_TO_ETHERSCAN',
+    noConstructorArguments: true
+  })
+  expect(subject.credentialStore.load).toHaveBeenCalled()
+  subject.setTime(10 * 60 * 1000 + 1)
+  unlock(API_KEY)
+
+  await expect(pending).resolves.toMatchObject({ success: false, error: 'source-reselection-required' })
+  expect(subject.etherscan.submit).not.toHaveBeenCalled()
+})
+
+test.each(['removed', 'replaced'] as const)(
+  'keeps a direct submission from using a key %s during RPC validation',
+  async (change) => {
+    const subject = harness()
+    subject.sourcify.submit.mockResolvedValueOnce({ status: 'already_verified' })
+    const publication = await subject.prepareAndPublish()
+    if (!publication.success) throw new Error('expected job')
+    let notify!: () => void
+    let resume!: () => void
+    const entered = new Promise<void>((resolve) => {
+      notify = resolve
+    })
+    const held = new Promise<void>((resolve) => {
+      resume = resolve
+    })
+    const rpc = subject.rpc.getMockImplementation()!
+    subject.rpc.mockImplementationOnce(async (...request) => {
+      notify()
+      await held
+      return rpc(...request)
+    })
+
+    const pending = subject.service.publishEtherscan({
+      jobId: publication.job.id,
+      confirmation: 'PUBLISH_TO_ETHERSCAN',
+      noConstructorArguments: true
+    })
+    await entered
+    const result =
+      change === 'removed'
+        ? subject.service.removeCredential()
+        : await subject.service.saveCredential('replacement_etherscan_key')
+    resume()
+
+    expect(result.success).toBe(true)
+    await expect(pending).resolves.toMatchObject({ success: false, error: 'credential-changed' })
+    expect(subject.etherscan.submit).not.toHaveBeenCalled()
+  }
+)
 
 test('retries only unaccepted direct failures and resumes an accepted GUID after key replacement', async () => {
   const retry = harness()

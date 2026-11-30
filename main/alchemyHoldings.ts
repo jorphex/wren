@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { alchemyNetwork, ALCHEMY_DISCOVERY_ERRORS } from '../resources/domain/tokenDiscovery'
 import { readJsonWithLimit } from '../resources/utils/fetch'
+import { KeychainAccessError, type createAlchemyApiKeyStore } from './contractVerification/credentialStorage'
 
 const endpoint = 'https://api.g.alchemy.com/data/v1/assets/tokens/balances/by-address'
 const row = z.object({
@@ -20,18 +21,38 @@ export class AlchemyDiscoveryError extends Error {
   }
 }
 
-export function createAlchemyHoldings(loadKey: () => string | undefined, fetchImpl: typeof fetch = fetch) {
-  return async (account: string, chainId: number, cursor: string | undefined, signal: AbortSignal) => {
+export function createAlchemyHoldings(
+  credential: Pick<ReturnType<typeof createAlchemyApiKeyStore>, 'load' | 'getRevision'>,
+  fetchImpl: typeof fetch = fetch
+) {
+  return async (
+    account: string,
+    chainId: number,
+    cursor: string | undefined,
+    signal: AbortSignal,
+    isCurrent: () => boolean
+  ) => {
     const network = alchemyNetwork(chainId)
     if (!network) throw new AlchemyDiscoveryError('alchemy-unavailable')
+    const assertCurrent = () => {
+      if (signal.aborted || !isCurrent()) throw new AlchemyDiscoveryError('alchemy-lookup-expired')
+    }
+    assertCurrent()
+    const credentialRevision = credential.getRevision()
     let key
     try {
-      key = loadKey()
-    } catch {
-      throw new AlchemyDiscoveryError('alchemy-storage-unavailable')
+      key = await credential.load()
+    } catch (error) {
+      throw new AlchemyDiscoveryError(
+        error instanceof KeychainAccessError ? 'keychain-unavailable' : 'alchemy-storage-unavailable'
+      )
     }
     if (!key) throw new AlchemyDiscoveryError('alchemy-key-required')
     try {
+      assertCurrent()
+      if (credentialRevision !== credential.getRevision()) {
+        throw new AlchemyDiscoveryError('alchemy-lookup-expired')
+      }
       const response = await fetchImpl(endpoint, {
         method: 'POST',
         redirect: 'error',

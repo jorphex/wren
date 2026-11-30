@@ -59,7 +59,7 @@ describe('ContractVerificationPollingRuntime', () => {
     runtime.start()
     await Promise.resolve()
     await Promise.resolve()
-    expect(service.refresh).toHaveBeenCalledWith(checking.id)
+    expect(service.refresh).toHaveBeenCalledWith(checking.id, false)
 
     jest.advanceTimersByTime(CONTRACT_VERIFICATION_POLL_INTERVAL_MS)
     await Promise.resolve()
@@ -139,7 +139,7 @@ describe('ContractVerificationPollingRuntime', () => {
     expect(wakeContractVerificationPollingForActiveResult(runtime, accepted)).toBe(accepted)
     await settlePolling()
 
-    expect(service.refresh).toHaveBeenCalledWith(checking.id)
+    expect(service.refresh).toHaveBeenCalledWith(checking.id, false)
     expect(jest.getTimerCount()).toBe(0)
     runtime.stop()
   })
@@ -166,7 +166,7 @@ describe('ContractVerificationPollingRuntime', () => {
     wakeContractVerificationPollingForActiveResult(runtime, { success: true, job: checking })
     await settlePolling()
 
-    expect(service.refresh).toHaveBeenCalledWith(checking.id)
+    expect(service.refresh).toHaveBeenCalledWith(checking.id, false)
     expect(jest.getTimerCount()).toBe(0)
     runtime.stop()
   })

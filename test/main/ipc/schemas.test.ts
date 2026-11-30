@@ -1379,6 +1379,12 @@ describe('contract verification renderer IPC', () => {
     expect(
       parseRendererInvokeResult('contractVerification:credentialStatus', {
         success: true,
+        credential: { ...credential, backend: 'macos_keychain' }
+      }).success
+    ).toBe(true)
+    expect(
+      parseRendererInvokeResult('contractVerification:credentialStatus', {
+        success: true,
         credential: { available: false, backend: 'unsupported', configured: true }
       }).success
     ).toBe(true)
