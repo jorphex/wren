@@ -28,7 +28,7 @@ const ApprovalObservation = z
       .string()
       .regex(/^0x[0-9a-f]{64}$/u)
       .optional(),
-    kind: z.enum(['nft-token', 'nft-operator']).optional(),
+    kind: z.enum(['nft-token', 'nft-operator', 'permit2']).optional(),
     tokenId: Uint256.optional(),
     observedAt: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
   })
@@ -48,11 +48,27 @@ export const TokenApprovalViewSchema = z
     VisibleObservation.extend({
       status: z.literal('current'),
       amount: Uint256,
+      permit2: z
+        .object({
+          expiration: z
+            .number()
+            .int()
+            .nonnegative()
+            .max(2 ** 48 - 1),
+          expired: z.boolean(),
+          availableAmount: Uint256
+        })
+        .strict()
+        .optional(),
       checkedAt: z.number().int().nonnegative()
     }),
     VisibleObservation.extend({ status: z.enum(['unchecked', 'unavailable', 'network-off']) })
   ])
-  .refine(validKind)
+  .refine(
+    (entry) =>
+      validKind(entry) &&
+      (entry.status !== 'current' || (entry.kind === 'permit2') === (entry.permit2 !== undefined))
+  )
 export type TokenApprovalView = z.infer<typeof TokenApprovalViewSchema>
 
 export const pruneObservedTokenApprovals = (input: unknown, now = Date.now()): TokenApprovalObservation[] => {

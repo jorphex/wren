@@ -626,11 +626,13 @@ const TxOverview = ({
               <div className='_txDescriptionSummary'>
                 <ReviewContext origin={originName} network={chainName} />
                 <div className='_txDescriptionSummaryMain'>
-                  {req.nftRevocation ? (
+                  {req.approvalRevocation ? (
                     <div>
-                      {req.nftRevocation.kind === 'nft-token'
+                      {req.approvalRevocation.kind === 'nft-token'
                         ? 'Revoke NFT token approval'
-                        : 'Revoke NFT operator approval'}
+                        : req.approvalRevocation.kind === 'permit2'
+                          ? 'Revoke Permit2 allowance'
+                          : 'Revoke NFT operator approval'}
                     </div>
                   ) : approval ? (
                     <div>

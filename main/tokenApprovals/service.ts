@@ -9,7 +9,14 @@ import {
 import { parseErc20ApprovalIntent } from '../../resources/domain/transaction/allowance'
 import { parseRpcQuantity } from '../../resources/domain/transaction/quantity'
 import { parseSimulationEffects, type SimulationEffect } from '../transaction/effects'
-import { nftRevocationFor, readApprovalAuthority, revokeApprovalData } from './authority'
+import {
+  approvalRevocationFor,
+  approvalRevocationTarget,
+  readApprovalAuthority,
+  revokeApprovalData
+} from './authority'
+import { parsePermit2Approval, type Permit2ApprovalEffect } from './permit2'
+import { PERMIT2_ADDRESS } from '../signatures/permit2'
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/u
 const ZERO = '0x0000000000000000000000000000000000000000'
@@ -25,7 +32,7 @@ export type ObservedTokenApprovalCall = {
 }
 
 export type ObservedApprovalEvent = {
-  effect: Extract<SimulationEffect, { type: 'approval' | 'operator-approval' }>
+  effect: Extract<SimulationEffect, { type: 'approval' | 'operator-approval' }> | Permit2ApprovalEffect
   hash: string
 }
 
@@ -42,6 +49,7 @@ type Check = {
   status: 'current' | 'unavailable'
   amount?: string
   spender?: string
+  permit2?: { expiration: number; expired: boolean; availableAmount: string }
   checkedAt: number
 }
 
@@ -119,7 +127,7 @@ export class TokenApprovalsService {
           entry.kind &&
           entry.account === account &&
           entry.chainId === chainId &&
-          entry.token === token &&
+          approvalRevocationTarget(entry) === token &&
           revokeApprovalData(entry).toLowerCase() === transaction.data
       )
       if (revoking) {
@@ -180,7 +188,7 @@ export class TokenApprovalsService {
       return observations
     const operator = effect.type === 'operator-approval'
     const spender = operator ? effect.operator : effect.spender
-    const nftToken = !operator && effect.standard === 'erc721'
+    const nftToken = effect.type === 'approval' && effect.standard === 'erc721'
     if (spender === ZERO && !nftToken) return observations
     const entry = {
       account,
@@ -189,6 +197,7 @@ export class TokenApprovalsService {
       spender,
       transactionHash: hash,
       observedAt: Date.now(),
+      ...(effect.type === 'permit2-approval' && { kind: 'permit2' as const }),
       ...(operator && { kind: 'nft-operator' as const }),
       ...(nftToken && { kind: 'nft-token' as const, tokenId: effect.tokenId })
     }
@@ -265,9 +274,20 @@ export class TokenApprovalsService {
     // Persist observations and scanner progress together. Failed commits remain retryable.
     commit(next === previous ? undefined : next)
     if (next !== previous) this.observationsChanged(previous)
-    if (reorgAfter !== undefined) {
+    const backingChanges = new Set(
+      events.flatMap(({ effect }) =>
+        effect.type === 'approval' && effect.standard === 'erc20' && effect.spender === PERMIT2_ADDRESS
+          ? [`${effect.owner}:${effect.token}`]
+          : []
+      )
+    )
+    if (reorgAfter !== undefined || backingChanges.size) {
       for (const entry of this.observations()) {
-        if (entry.chainId === chainId) {
+        if (
+          entry.chainId === chainId &&
+          (reorgAfter !== undefined ||
+            (entry.kind === 'permit2' && backingChanges.has(`${entry.account}:${entry.token}`)))
+        ) {
           this.invalidate(entry.id)
           this.executions.delete(entry.id)
         }
@@ -296,6 +316,7 @@ export class TokenApprovalsService {
           ...(checked.spender && { spender: checked.spender }),
           status: 'current',
           amount: checked.amount,
+          ...(checked.permit2 && { permit2: checked.permit2 }),
           checkedAt: checked.checkedAt
         }
       : { ...visible, status: 'unavailable' }
@@ -387,15 +408,15 @@ export class TokenApprovalsService {
     this.invalidate(id)
     const [checked] = await this.refresh(account, [id])
     if (!checked || checked.status !== 'current') throw new Error('Allowance unavailable. Try again.')
-    if (checked.amount === '0') throw new Error('No allowance to revoke')
-    const nftRevocation = nftRevocationFor(checked)
+    if (checked.amount === '0' || checked.permit2?.expired) throw new Error('No allowance to revoke')
+    const approvalRevocation = approvalRevocationFor(checked)
     return Object.freeze({
       from: checked.account,
-      to: checked.token,
+      to: approvalRevocationTarget(checked),
       chainId: `0x${checked.chainId.toString(16)}`,
       value: '0x0',
       data: revokeApprovalData(checked),
-      ...(nftRevocation && { nftRevocation })
+      ...(approvalRevocation && { approvalRevocation })
     })
   }
 
@@ -414,10 +435,12 @@ export class TokenApprovalsService {
     evidence?: string,
     receipt?: Readonly<Record<string, unknown>>
   ) {
-    const effects =
+    const logs =
       receipt?.['transactionHash'] === hash && receipt['status'] === '0x1' && Array.isArray(receipt['logs'])
-        ? receipt['logs'].slice(0, 10000).flatMap((log) => parseSimulationEffects([log]).effects)
+        ? receipt['logs'].slice(0, 10000)
         : []
+    const effects = logs.flatMap((log) => parseSimulationEffects([log]).effects)
+    const permit2 = logs.flatMap((log) => parsePermit2Approval(chainId, log) ?? [])
     const previous = this.observations()
     let next = previous
     for (const effect of effects) {
@@ -425,6 +448,7 @@ export class TokenApprovalsService {
         next = this.mergeEvent(next, chainId, { effect, hash }, false)
       }
     }
+    for (const effect of permit2) next = this.mergeEvent(next, chainId, { effect, hash }, false)
     if (next !== previous) {
       this.dependencies.save(next)
       this.observationsChanged(previous)
@@ -434,6 +458,13 @@ export class TokenApprovalsService {
         entry.chainId === chainId &&
         (entry.transactionHash === hash ||
           entry.submittedTransactionHash === hash ||
+          (entry.kind === 'permit2' &&
+            permit2.some(
+              (effect) =>
+                effect.owner === entry.account &&
+                effect.token === entry.token &&
+                effect.spender === entry.spender
+            )) ||
           effects.some((effect) => {
             if (effect.token !== entry.token) return false
             if (effect.type === 'transfer') {
@@ -450,7 +481,10 @@ export class TokenApprovalsService {
             }
             return entry.kind === 'nft-token'
               ? effect.standard === 'erc721' && effect.tokenId === entry.tokenId
-              : !entry.kind && effect.standard === 'erc20' && effect.spender === entry.spender
+              : effect.standard === 'erc20' &&
+                  (entry.kind === 'permit2'
+                    ? effect.spender === PERMIT2_ADDRESS
+                    : !entry.kind && effect.spender === entry.spender)
           }))
     )
     const selected: TokenApprovalObservation[] = []

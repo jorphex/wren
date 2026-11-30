@@ -3071,6 +3071,27 @@ describe('#signTransaction', () => {
     expect(signer.signTransaction).not.toHaveBeenCalled()
   })
 
+  it('blocks a managed Permit2 revocation even when the reviewed and fresh unrecognized code match', async () => {
+    const target = '0x000000000022d473030f116ddee9f6b43ac78ba3'
+    const rawTx = validTransaction({ to: target })
+    const unrecognized = accountCodeEvidence(target)
+    const request = addReviewedTransaction(rawTx, unrecognized)
+    request.approvalRevocation = { kind: 'permit2', token: tokenContract, spender: delegate }
+    const callback = jest.fn()
+    const signer = { addresses: [accountState.address], signTransaction: jest.fn() }
+    account.signer = 'signer-id'
+    signers.get.mockReturnValue(signer)
+    inspectTransactionAccountCode.mockResolvedValueOnce(unrecognized)
+
+    account.signTransaction(rawTx, callback)
+    await flushPromises()
+
+    expect(callback).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Could not verify the Permit2 contract' })
+    )
+    expect(signer.signTransaction).not.toHaveBeenCalled()
+  })
+
   it('fails closed at the final transaction guardrail boundary before invoking the signer', async () => {
     const callback = jest.fn()
     const rawTx = validTransaction()

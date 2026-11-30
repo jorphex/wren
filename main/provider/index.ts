@@ -143,7 +143,7 @@ import type { Origin, Token } from '../store/state'
 import type { NativeMaxTrustedMetadata } from '../send/max'
 import recentRecipientsRuntime from '../recentRecipients/runtime'
 import { recordSubmittedTokenApproval } from '../tokenApprovals/runtime'
-import { revokeNftApprovalData } from '../tokenApprovals/authority'
+import { approvalRevocationTarget, revokeScopedApprovalData } from '../tokenApprovals/authority'
 import type { DeploymentTrustedMetadata } from '../deployment'
 import { snapshotDeploymentMetadata } from '../deployment/metadata'
 
@@ -2168,7 +2168,7 @@ export class Provider extends EventEmitter {
     onQueued?: (handlerId: string) => void,
     trustedMetadata?: Pick<
       TransactionRequest,
-      'replacement' | 'nativeMax' | 'recentRecipient' | 'deployment' | 'nftRevocation'
+      'replacement' | 'nativeMax' | 'recentRecipient' | 'deployment' | 'approvalRevocation'
     >
   ) {
     try {
@@ -2315,15 +2315,16 @@ export class Provider extends EventEmitter {
               return resError('Prepared deployment changed during transaction admission', payload, res)
             }
           }
-          const nftRevocation = trustedMetadata?.nftRevocation
+          const approvalRevocation = trustedMetadata?.approvalRevocation
           if (
-            nftRevocation &&
+            approvalRevocation &&
             (payload._origin !== originIdForName(WREN_INTERNAL_ORIGIN) ||
-              data.to?.toLowerCase() !== nftRevocation.token ||
-              data.data !== revokeNftApprovalData(nftRevocation) ||
+              data.to?.toLowerCase() !== approvalRevocationTarget(approvalRevocation) ||
+              data.data !== revokeScopedApprovalData(approvalRevocation) ||
               parseRpcQuantity(data.value) !== 0n)
           ) {
-            return resError('NFT revocation does not match the checked permission', payload, res)
+            const label = approvalRevocation.kind === 'permit2' ? 'Permit2' : 'NFT'
+            return resError(`${label} revocation does not match the checked permission`, payload, res)
           }
           const handlerId = this.addRequestHandler(res)
           if (!handlerId) return
@@ -2348,7 +2349,7 @@ export class Provider extends EventEmitter {
               : {}),
             ...(recentRecipientMetadata ? { recentRecipient: recentRecipientMetadata } : {}),
             ...(deploymentMetadata ? { deployment: deploymentMetadata } : {}),
-            ...(nftRevocation && { nftRevocation: Object.freeze({ ...nftRevocation }) })
+            ...(approvalRevocation && { approvalRevocation: Object.freeze({ ...approvalRevocation }) })
           } as Omit<TransactionRequest, 'classification'>
 
           const classification = classifyTransaction(unclassifiedReq)

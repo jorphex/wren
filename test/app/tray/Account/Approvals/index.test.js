@@ -63,7 +63,7 @@ it('shows bounded partial searches and refreshes current permissions for a watch
 
   expect((await screen.findByRole('button', { name: 'Revoke NFT token approval' })).disabled).toBe(true)
   fireEvent.click(screen.getByText('Find older approvals'))
-  fireEvent.change(screen.getByLabelText('Token or NFT contract'), { target: { value: token } })
+  fireEvent.change(screen.getByLabelText('Token or NFT contract (optional)'), { target: { value: token } })
   fireEvent.change(screen.getByLabelText('End at block (optional)'), { target: { value: '1500' } })
   fireEvent.click(screen.getByRole('button', { name: 'Scan blocks' }))
   expect(screen.getByText('Scanning up to 1,000 finalized blocks…')).toBeTruthy()
@@ -90,4 +90,14 @@ it('shows bounded partial searches and refreshes current permissions for a watch
     token,
     before: 501
   })
+})
+
+it('searches approvals across contracts when the contract field is empty', async () => {
+  link.invoke.mockResolvedValue({ status: 'complete', from: 1481, to: 1500, blocks: 20, matches: 2 })
+  render(<ApprovalsHarness account={account} />)
+
+  fireEvent.click(screen.getByText('Find older approvals'))
+  fireEvent.click(screen.getByRole('button', { name: 'Scan recent blocks' }))
+  expect(link.invoke).toHaveBeenCalledWith('approvals:history', { account, chainId: 1 })
+  expect(await screen.findByText('Blocks 1,481–1,500. 2 approval events.')).toBeTruthy()
 })

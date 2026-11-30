@@ -4103,7 +4103,7 @@ describe('#replaceTx', () => {
     'binds NFT review evidence to the exact %s replacement',
     async (replacement) => {
       const { current, original } = installOriginal()
-      original.nftRevocation = { kind: 'nft-token', token: original.data.to, tokenId: '42' }
+      original.approvalRevocation = { kind: 'nft-token', token: original.data.to, tokenId: '42' }
       original.data.value = '0x0'
       original.data.data = '0x095ea7b3' + '0'.repeat(126) + '2a'
       store.setGasFees('ethereum', 1, { maxBaseFeePerGas: '0x70', maxPriorityFeePerGas: '0x5' })
@@ -4112,10 +4112,10 @@ describe('#replaceTx', () => {
 
       const [payload, , , , trustedMetadata] = provider.sendTransaction.mock.calls[0]
       if (replacement === 'speed') {
-        expect(trustedMetadata.nftRevocation).toBe(original.nftRevocation)
+        expect(trustedMetadata.approvalRevocation).toBe(original.approvalRevocation)
         expect(payload.params[0].data).toBe(original.data.data)
       } else {
-        expect(trustedMetadata.nftRevocation).toBeUndefined()
+        expect(trustedMetadata.approvalRevocation).toBeUndefined()
         expect(payload.params[0].data).toBe('0x')
       }
     }

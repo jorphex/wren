@@ -31,8 +31,8 @@ export default function HistoryLookup({ account, networks, approvals = false, on
   const valid =
     enabled &&
     (start === undefined || (/^[0-9]+$/u.test(endBlock) && Number.isSafeInteger(start))) &&
-    (!approvals || address.test(tokenAddress))
-  const blockLimit = approvals ? APPROVAL_HISTORY_BLOCKS : ACTIVITY_HISTORY_BLOCKS
+    (!approvals || !tokenAddress || address.test(tokenAddress))
+  const blockLimit = approvals && tokenAddress ? APPROVAL_HISTORY_BLOCKS : ACTIVITY_HISTORY_BLOCKS
 
   async function scan(before) {
     if (!valid || pending) return
@@ -44,7 +44,7 @@ export default function HistoryLookup({ account, networks, approvals = false, on
     try {
       const request = { account, chainId, ...(before === undefined ? {} : { before }) }
       const response = approvals
-        ? await link.invoke('approvals:history', { ...request, token: tokenAddress })
+        ? await link.invoke('approvals:history', { ...request, ...(tokenAddress && { token: tokenAddress }) })
         : await link.invoke('activity:history', request)
       if (scope.current !== current) return
       setResult(response)
@@ -79,7 +79,7 @@ export default function HistoryLookup({ account, networks, approvals = false, on
       <summary>{approvals ? 'Find older approvals' : 'Find earlier activity'}</summary>
       <p>
         {approvals
-          ? 'Search approval events for one token or NFT contract. Wren checks current permissions separately.'
+          ? 'Search all contracts, or enter one contract to scan farther.'
           : 'Search direct transactions and standard token events. Internal calls require traces.'}
       </p>
       {available.length ? (
@@ -124,7 +124,7 @@ export default function HistoryLookup({ account, networks, approvals = false, on
           </label>
           {approvals ? (
             <label className='accountHistoryContract'>
-              <span>Token or NFT contract</span>
+              <span>Token or NFT contract (optional)</span>
               <input
                 className='wrenInput wrenInputQuiet'
                 value={token}
@@ -135,7 +135,6 @@ export default function HistoryLookup({ account, networks, approvals = false, on
                   setToken(event.target.value)
                   reset()
                 }}
-                required
               />
             </label>
           ) : null}

@@ -4404,6 +4404,22 @@ const scenarioMatrix = ({ includeReview = false } = {}) => {
         ]
       }))
     ),
+    ...[
+      ['full', FULL_SHELL_HEIGHT, 1],
+      ['short', SHORT_SHELL_HEIGHT, 1.5]
+    ].map(([geometry, logicalHeight, scale]) => ({
+      id: `tray-account-permit2-approvals-${geometry}-${scale}`,
+      renderer: 'tray',
+      state: 'account-approvals',
+      approvalsPermit2: true,
+      scale,
+      logicalWidth: 620,
+      logicalHeight,
+      ready: '.tokenApprovalRow',
+      requiredControls: ['Refresh', 'Copy spender address', 'Revoke Permit2 allowance'],
+      requiredText: ['TST · Permit2', 'Expires', 'Token limit', '1.25 TST', 'App allowance', 'Unlimited'],
+      layoutExpectations: [{ kind: 'text-unclipped', selector: '.tokenApprovalAddress' }]
+    })),
     {
       id: 'tray-account-approvals-private-short-1.5',
       renderer: 'tray',
@@ -4432,7 +4448,7 @@ const scenarioMatrix = ({ includeReview = false } = {}) => {
           { type: 'clickText', text: 'Find older approvals' },
           {
             type: 'inputLabel',
-            label: 'Token or NFT contract',
+            label: 'Token or NFT contract (optional)',
             value: '0x1111111111111111111111111111111111111111'
           },
           { type: 'clickText', text: 'Scan recent blocks' }

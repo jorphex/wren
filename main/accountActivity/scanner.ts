@@ -2,6 +2,8 @@ import { createHash } from 'crypto'
 import { decodeLocalCalldata } from '../inspector/localDecode'
 import { parseSimulationEffects, type SimulationEffect } from '../transaction/effects'
 import { parseErc20ApprovalIntent } from '../../resources/domain/transaction/allowance'
+import { PERMIT2_ADDRESS } from '../signatures/permit2'
+import { parsePermit2Approval, permit2GrantTopics, supportsPermit2Approvals } from '../tokenApprovals/permit2'
 import type {
   ObservedApprovalEvent,
   ObservedTokenApprovalCall,
@@ -19,7 +21,8 @@ import {
   readBlocks,
   readEventCandidates,
   readLogs,
-  readReceipt
+  readReceipt,
+  topicFor
 } from './evidence'
 import {
   INCOMING_TOKEN_REFERENCE_TTL,
@@ -41,7 +44,7 @@ type Transfer = Extract<SimulationEffect, { type: 'transfer' }>
 type ApprovalEffect = ObservedApprovalEvent['effect']
 type ScanPurpose =
   | { kind: 'live'; notified: string[]; incoming: (ref: IncomingTokenReference) => void; cutoff: number }
-  | { kind: 'history'; limit: number }
+  | { kind: 'history'; limit: number; approvalsOnly: boolean }
 
 const MAX_HISTORY_TRANSACTIONS = 100
 export interface ActivityScannerDependencies {
@@ -176,7 +179,7 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
       const end = Math.min(safeHead, cursor.number + ACTIVITY_BLOCK_BATCH)
       const blocks = await readBlocks(rpc, cursor.number + 1, end, cursor.hash)
       const eligible = accounts.filter((account) => end >= cursor!.watchFrom[account]!)
-      const candidates = await readEventCandidates(rpc, blocks, eligible)
+      const candidates = await readEventCandidates(rpc, blocks, eligible, chainId)
       for (const evidence of candidates) {
         const number = height(evidence.block.number)
         const watched = accounts.filter((account) => number >= cursor!.watchFrom[account]!)
@@ -240,10 +243,13 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
     const number = height(block.number)
     const transactions = new Map(block.transactions.map((tx) => [tx.hash, tx]))
     const watchedSet = new Set(watched)
+    const approvalsOnly = purpose.kind === 'history' && purpose.approvalsOnly
     const candidates = new Set(
-      block.transactions
-        .filter((tx) => watchedSet.has(tx.from) || (tx.to && watchedSet.has(tx.to)))
-        .map(({ hash }) => hash)
+      approvalsOnly
+        ? []
+        : block.transactions
+            .filter((tx) => watchedSet.has(tx.from) || (tx.to && watchedSet.has(tx.to)))
+            .map(({ hash }) => hash)
     )
     if (watched.length) hashes.forEach((hash) => candidates.add(hash))
     const historical = purpose.kind === 'history'
@@ -270,10 +276,19 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
       }
       const effects =
         receipt.status === '0x1' ? receipt.logs.flatMap((log) => parseSimulationEffects([log]).effects) : []
-      const approvalEffects = effects.filter((effect) => effect.type !== 'transfer')
-      for (const effect of approvalEffects) {
-        if (watchedSet.has(effect.owner)) events.push({ effect, hash })
+      const approvalEffects: ApprovalEffect[] = effects.filter((effect) => effect.type !== 'transfer')
+      if (receipt.status === '0x1') {
+        for (const log of receipt.logs) {
+          const permit2 = parsePermit2Approval(chainId, log)
+          if (permit2) approvalEffects.push(permit2)
+        }
       }
+      const watchedApprovals = approvalEffects.filter((effect) => watchedSet.has(effect.owner))
+      for (const effect of new Map(
+        watchedApprovals.map((effect) => [JSON.stringify(effect), effect])
+      ).values())
+        events.push({ effect, hash })
+      if (approvalsOnly) continue
       const local = deps.localActivity(chainId, hash)
       const decoded =
         tx.input.length <= 524290 ? decodeLocalCalldata(tx.input) : { status: 'unavailable' as const }
@@ -284,7 +299,9 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
         watchedSet.has(tx.from) &&
         local?.account !== tx.from &&
         parseErc20ApprovalIntent(tx.input) &&
-        !approvalEffects.some((effect) => effect.standard === 'erc721' && effect.token === tx.to)
+        !approvalEffects.some(
+          (effect) => effect.type === 'approval' && effect.standard === 'erc721' && effect.token === tx.to
+        )
       ) {
         approvals.push({ from: tx.from, to: tx.to, data: tx.input, hash })
       }
@@ -368,7 +385,7 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
   }
 
   async function lookupHistory(
-    { account, chainId, before }: HistoryRequest,
+    { account, chainId, before, token }: ApprovalHistoryRequest,
     kind: 'activity' | 'approvals',
     lookup: (
       rpc: ReturnType<typeof chainRpc>,
@@ -384,7 +401,7 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
       lastHash?: string | undefined
     }>
   ): Promise<HistoryResult> {
-    const blockLimit = kind === 'activity' ? ACTIVITY_HISTORY_BLOCKS : APPROVAL_HISTORY_BLOCKS
+    const blockLimit = kind === 'approvals' && token ? APPROVAL_HISTORY_BLOCKS : ACTIVITY_HISTORY_BLOCKS
     const owner = account.toLowerCase()
     const commitHistory = deps.commitHistory
     const knownAccount = () => deps.accounts().some((address) => address.toLowerCase() === owner)
@@ -443,17 +460,25 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
     }
   }
 
-  const history = (request: HistoryRequest) =>
-    lookupHistory(request, 'activity', async (rpc, owner, from, to) => {
+  const blockHistory = (request: HistoryRequest, kind: 'activity' | 'approvals') =>
+    lookupHistory(request, kind, async (rpc, owner, from, to) => {
+      const approvalsOnly = kind === 'approvals'
       const entries: ActivityEntry[] = []
       const events: ObservedApprovalEvent[] = []
       let partial = false
       let remaining = MAX_HISTORY_TRANSACTIONS
       const blocks = await readBlocks(rpc, from, to, undefined, true)
-      for (const evidence of await readEventCandidates(rpc, blocks, [owner])) {
+      for (const evidence of await readEventCandidates(
+        rpc,
+        blocks,
+        [owner],
+        request.chainId,
+        approvalsOnly
+      )) {
         const result = await materialize(rpc, request.chainId, evidence, [owner], {
           kind: 'history',
-          limit: remaining
+          limit: remaining,
+          approvalsOnly
         })
         remaining -= result.inspected
         entries.push(...result.entries)
@@ -464,24 +489,47 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
         entries,
         events,
         blocks: blocks.length,
-        matches: entries.length,
+        matches: approvalsOnly ? events.length : entries.length,
         partial,
         lastHash: blocks[blocks.length - 1]?.hash
       }
     })
 
-  const approvalHistory = (request: ApprovalHistoryRequest) =>
-    lookupHistory(request, 'approvals', async (rpc, owner, from, to) => {
-      const token = request.token.toLowerCase()
-      const logs = await readLogs(rpc, {
+  const history = (request: HistoryRequest) => blockHistory(request, 'activity')
+
+  const approvalHistory = (request: ApprovalHistoryRequest) => {
+    if (!request.token) return blockHistory(request, 'approvals')
+    const token = request.token.toLowerCase()
+    return lookupHistory(request, 'approvals', async (rpc, owner, from, to) => {
+      const filter = {
         fromBlock: hex(from),
-        toBlock: hex(to),
-        address: token,
-        topics: approvalFilter(owner)
-      })
-      const candidates = new Map(logs.map((log) => [log.transactionHash, log]))
+        toBlock: hex(to)
+      }
+      const lookups = [readLogs(rpc, { ...filter, address: token, topics: approvalFilter(owner) })]
+      if (supportsPermit2Approvals(request.chainId)) {
+        lookups.push(
+          readLogs(rpc, {
+            ...filter,
+            address: PERMIT2_ADDRESS,
+            topics: [permit2GrantTopics, topicFor(owner), topicFor(token)]
+          })
+        )
+      }
+      const results = await Promise.allSettled(lookups)
+      if (results.every((result) => result.status === 'rejected'))
+        throw new Error('Approval logs unavailable')
+      const logs = results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []))
+      const candidates = new Map(
+        logs
+          .sort((left, right) => {
+            const a = BigInt(left.blockNumber)
+            const b = BigInt(right.blockNumber)
+            return a < b ? -1 : a > b ? 1 : 0
+          })
+          .map((log) => [`${log.transactionHash}:${log.blockHash}:${log.blockNumber}`, log])
+      )
       const events: ObservedApprovalEvent[] = []
-      let partial = candidates.size > 100
+      let partial = candidates.size > 100 || results.some((result) => result.status === 'rejected')
       const headers = new Map<string, ReturnType<typeof Header.parse>>()
       for (const log of [...candidates.values()].slice(-100)) {
         try {
@@ -494,13 +542,17 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
             throw new Error('Approval log block changed')
           headers.set(log.blockNumber, header)
           const receipt = await readReceipt(rpc, header, log.transactionHash)
+          if (receipt.status !== '0x1') throw new Error('Approval transaction failed')
           const effects = receipt.logs.flatMap((entry) => parseSimulationEffects([entry]).effects)
-          const approvals = effects.filter(
-            (effect): effect is ApprovalEffect =>
+          const approvals: ApprovalEffect[] = effects.filter(
+            (effect): effect is Exclude<SimulationEffect, Transfer> =>
               effect.type !== 'transfer' && effect.owner === owner && effect.token === token
           )
-          if (receipt.status !== '0x1' || !approvals.length)
-            throw new Error('Approval log missing from receipt')
+          for (const entry of receipt.logs) {
+            const permit2 = parsePermit2Approval(request.chainId, entry)
+            if (permit2?.owner === owner && permit2.token === token) approvals.push(permit2)
+          }
+          if (!approvals.length) throw new Error('Approval log missing from receipt')
           const distinct = new Map(approvals.map((effect) => [JSON.stringify(effect), effect]))
           for (const effect of distinct.values()) events.push({ effect, hash: log.transactionHash })
         } catch {
@@ -509,5 +561,6 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
       }
       return { entries: [], events, blocks: to - from + 1, matches: events.length, partial }
     })
+  }
   return { scan, history, approvalHistory }
 }

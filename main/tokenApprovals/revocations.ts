@@ -10,8 +10,8 @@ export class TokenApprovalRevocations {
       service: TokenApprovalsService
       canReview(account: string): boolean
       queue(
-        transaction: Omit<Revocation, 'nftRevocation'>,
-        nftRevocation?: Revocation['nftRevocation']
+        transaction: Omit<Revocation, 'approvalRevocation'>,
+        approvalRevocation?: Revocation['approvalRevocation']
       ): Promise<string>
     }
   ) {}
@@ -23,9 +23,12 @@ export class TokenApprovalRevocations {
     if (!this.dependencies.canReview(owner)) throw new Error('Select an available signing account')
     this.opening.add(key)
     try {
-      const { nftRevocation, ...transaction } = await this.dependencies.service.prepareRevocation(owner, id)
+      const { approvalRevocation, ...transaction } = await this.dependencies.service.prepareRevocation(
+        owner,
+        id
+      )
       if (!this.dependencies.canReview(owner)) throw new Error('Select an available signing account')
-      const handlerId = await this.dependencies.queue(transaction, nftRevocation)
+      const handlerId = await this.dependencies.queue(transaction, approvalRevocation)
       return { account: owner, handlerId, type: 'transaction' as const }
     } finally {
       this.opening.delete(key)

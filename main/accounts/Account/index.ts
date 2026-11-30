@@ -23,6 +23,7 @@ import { recordRequestActivity, type ActivityOutcome } from '../../activity'
 import { transactionForSigner } from '../../transaction'
 import { TransactionData } from '../../../resources/domain/transaction'
 import { MAX_UINT256, parseRpcQuantity } from '../../../resources/domain/transaction/quantity'
+import { matchesPermit2Code } from '../../tokenApprovals/permit2'
 import {
   hasSimulationEffects,
   isBroadTokenAuthorityEffect
@@ -757,8 +758,8 @@ class FrameAccount {
   }
 
   private async recognizeActions(req: TransactionRequest) {
-    // The ERC-721 revoke selector also decodes as an editable ERC-20 approval.
-    if (req.nftRevocation) return
+    // Revocation must keep the exact token and spender from the observed approval.
+    if (req.approvalRevocation) return
     const binding = actionRecognitionBinding(req)
     const version = (this.actionRecognitionVersions[req.handlerId] || 0) + 1
     this.actionRecognitionVersions[req.handlerId] = version
@@ -1011,7 +1012,7 @@ class FrameAccount {
   }
 
   private syncTokenAllowanceChangeRisk(req: TransactionRequest, simulation: TransactionSimulation) {
-    const allowance = req.nftRevocation ? undefined : simulation.allowance
+    const allowance = req.approvalRevocation ? undefined : simulation.allowance
     const intent = parseErc20ApprovalIntent(req.data.data)
     const sameAddress = (left: unknown, right: unknown) =>
       typeof left === 'string' && typeof right === 'string' && left.toLowerCase() === right.toLowerCase()
@@ -2281,6 +2282,14 @@ class FrameAccount {
       })
         .then((actual) => {
           assertAccountCodeEvidenceStable(reviewed?.evidence, actual, reviewed?.callIndex ?? 0)
+          if (reviewed?.request?.approvalRevocation?.kind === 'permit2') {
+            const target = actual.targets.find((entry) => entry.account === rawTx.to?.toLowerCase())
+            if (
+              target?.status !== 'contract' ||
+              !matchesPermit2Code(Number(parseRpcQuantity(rawTx.chainId)), target.codeHash)
+            )
+              throw new Error('Could not verify the Permit2 contract')
+          }
           if (reviewed?.request?.status !== undefined && reviewed.request.status !== RequestStatus.Pending) {
             throw new SignerUserRejectedError('Transaction request was cancelled')
           }

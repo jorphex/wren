@@ -9,7 +9,10 @@ export const HistoryRequestSchema = z
   })
   .strict()
 export const ApprovalHistoryRequestSchema = HistoryRequestSchema.extend({
-  token: z.string().regex(/^0x[0-9a-fA-F]{40}$/u)
+  token: z
+    .string()
+    .regex(/^0x[0-9a-fA-F]{40}$/u)
+    .optional()
 })
 
 export const HistoryResultSchema = z.discriminatedUnion('status', [
