@@ -58,6 +58,12 @@ account and a connected network. **Recent activity** looks for incoming tokens
 Wren saw in the past seven days. **Token catalog** checks Wren’s bundled list.
 Both use your configured RPC to check balances.
 
+On Base and Robinhood Chain, **Alchemy** can look for other ERC-20 holdings.
+Add your own API key and choose **Look up tokens**. Wren sends the selected
+address and network to Alchemy, then checks the results through your RPC. Use
+**Load more** when more results are available. Manage the key in **Settings →
+Connections**.
+
 Select **Add** beside a result to track it. If you have a token’s contract
 address, you can also use **Add token** in **Tokens**.
 
@@ -188,6 +194,7 @@ Wren has no hosted wallet backend. Common network requests use these services:
 | Earn catalog            | Yearn Kong               | A fixed catalog request; no account data                           |
 | Token artwork           | Reviewed CoinGecko host  | Recognized artwork requests only                                   |
 | Contract names and ABIs | Sourcify; Etherscan      | IP address, network and contract address                           |
+| Optional token lookup   | Alchemy                  | IP address, selected wallet address, network, and API key          |
 | Trezor (0.1.13)         | Suite Desktop, local     | Selected device, address paths, messages and proposed transactions |
 
 GeckoTerminal supplies Robinhood Chain prices and fills missing quotes on supported

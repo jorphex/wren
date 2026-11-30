@@ -23,6 +23,24 @@ test('requires an explicit schema for every registered channel', () => {
   )
 })
 
+test('keeps Alchemy cursors and stored keys out of the renderer protocol', () => {
+  const scope = { account: address, chainId: 8453, source: 'alchemy', lookupId: handlerId }
+  expect(parse('invoke', 'tokens:find', [scope, 0])).toEqual([scope, 0])
+  expect(parseRendererIpcArgs('invoke', 'tokens:find', [{ ...scope, pageKey: 'remote' }, 0]).success).toBe(
+    false
+  )
+  expect(parseRendererIpcArgs('invoke', 'tokens:find', [scope, 'remote']).success).toBe(false)
+  expect(parseRendererIpcArgs('invoke', 'tokens:saveAlchemyKey', ['not an api key']).success).toBe(false)
+  expect(
+    parseRendererInvokeResult('tokens:alchemyKeyStatus', {
+      success: true,
+      configured: true,
+      available: true,
+      key: 'credential'
+    }).success
+  ).toBe(false)
+})
+
 test('enforces exact event tuple arity and Ethereum values', () => {
   expect(parseRendererIpcArgs('event', 'tray:copyTxHash', [`0x${'a'.repeat(64)}`]).success).toBe(true)
   expect(parseRendererIpcArgs('event', 'tray:copyTxHash', ['0x1']).success).toBe(false)

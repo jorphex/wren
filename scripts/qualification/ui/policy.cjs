@@ -2414,6 +2414,20 @@ const reviewScenarios = () => [
     captureScrollSelector: '#wren-settings-local-connections'
   },
   {
+    id: 'dash-settings-alchemy-key-short-1',
+    renderer: 'dash',
+    state: 'settings',
+    settingsCategory: 'connections',
+    alchemyKey: 'saved',
+    scale: 1,
+    logicalWidth: 620,
+    logicalHeight: SHORT_SHELL_HEIGHT,
+    ready: '.alchemyCredentialActions',
+    action: { type: 'clickText', text: 'Remove key' },
+    requiredText: ['Alchemy key removed.'],
+    layoutExpectations: [{ kind: 'hidden', selector: '.alchemyCredentialActions button[type="button"]' }]
+  },
+  {
     id: 'dash-settings-wallet-notifications-full-1',
     renderer: 'dash',
     state: 'settings-local-connections',
@@ -4651,6 +4665,28 @@ const scenarioMatrix = ({ includeReview = false } = {}) => {
           requiredControls: ['Add RCT at 0x2222222222222222222222222222222222222222']
         },
         {
+          id: `dash-find-tokens-alchemy-${size}-1`,
+          renderer: 'dash',
+          state: 'find-tokens',
+          alchemyDiscovery: true,
+          scale: 1,
+          logicalWidth: 620,
+          logicalHeight,
+          action: {
+            type: 'sequence',
+            steps: [
+              { type: 'selectLabel', label: 'Network', value: '8453' },
+              { type: 'selectLabel', label: 'Look in', value: 'alchemy' },
+              { type: 'inputLabel', label: 'Alchemy API key', value: 'qualification-alchemy-key' },
+              { type: 'clickText', text: 'Save key' },
+              { type: 'clickText', text: 'Look up tokens' }
+            ]
+          },
+          ready: '.tokenDiscoveryMatch',
+          requiredText: ['on Base with Alchemy.', 'Verified Base token', 'More tokens may be available.'],
+          requiredControls: ['Load more', 'Add BASE at 0x2222222222222222222222222222222222222222']
+        },
+        {
           id: `dash-state-retry-${size}-1`,
           renderer: 'dash',
           state: 'control-center',
@@ -4685,6 +4721,20 @@ const scenarioMatrix = ({ includeReview = false } = {}) => {
       )
     }
     const tokenSearch = selected.find(({ id }) => id === 'dash-find-tokens-short-1')
+    const alchemySearch = selected.find(({ id }) => id === 'dash-find-tokens-alchemy-short-1')
+    selected.push({
+      ...alchemySearch,
+      id: 'dash-find-tokens-alchemy-expired-short-1',
+      alchemyDiscovery: 'expired',
+      action: {
+        type: 'sequence',
+        steps: [...alchemySearch.action.steps, { type: 'clickText', text: 'Load more' }]
+      },
+      ready: '.tokenDiscoveryActions',
+      requiredText: ['This lookup expired. Start a new lookup.'],
+      requiredControls: ['Look up tokens'],
+      layoutExpectations: [{ kind: 'hidden', selector: '.tokenDiscoveryMatch' }]
+    })
     selected.push({
       ...tokenSearch,
       id: 'dash-find-tokens-private-short-1',

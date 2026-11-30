@@ -3,10 +3,24 @@ import Restore from 'react-restore'
 import BigNumber from 'bignumber.js'
 
 import link from '../../../../resources/link'
+import { alchemyNetwork } from '../../../../resources/domain/tokenDiscovery'
+import AlchemyKey from './AlchemyKey'
 
 const secondary = 'wrenControl wrenControlSecondary wrenControlCompact'
+const lookupError = {
+  'alchemy-key-required': 'Add an Alchemy API key in Settings → Connections.',
+  'alchemy-key-rejected': 'Alchemy rejected this key. Check it in Settings → Connections.',
+  'alchemy-storage-unavailable': 'Secure storage unavailable.',
+  'alchemy-rate-limited': 'Alchemy is limiting requests. Try again shortly.',
+  'alchemy-lookup-expired': 'This lookup expired. Start a new lookup.',
+  'alchemy-unavailable': 'Alchemy is unavailable. Try again.'
+}
 
-function TokenResults({ scope, hideBalances }) {
+function TokenResults({ scope, hideBalances, networkName }) {
+  const alchemy = scope.source === 'alchemy'
+  const [requestScope] = useState(() =>
+    alchemy ? { ...scope, lookupId: window.crypto.randomUUID() } : scope
+  )
   const activeRequest = useRef(null)
   const [pending, setPending] = useState('')
   const [page, setPage] = useState(null)
@@ -15,9 +29,16 @@ function TokenResults({ scope, hideBalances }) {
   useEffect(
     () => () => {
       activeRequest.current = null
+      if (requestScope.source === 'alchemy')
+        void link.invoke('tokens:cancelAlchemy', requestScope).catch(() => {})
     },
-    []
+    [requestScope]
   )
+
+  function showFailure(error, fallback) {
+    if (error === 'alchemy-lookup-expired') setPage(null)
+    setMessage(lookupError[error] || fallback)
+  }
 
   async function find(offset) {
     if (activeRequest.current) return
@@ -25,11 +46,21 @@ function TokenResults({ scope, hideBalances }) {
     activeRequest.current = request
     setPending('lookup')
     setMessage('')
+    if (alchemy && offset === 0) setPage(null)
     try {
-      const result = await link.invoke('tokens:find', scope, offset)
+      const result = await link.invoke('tokens:find', requestScope, offset)
       if (activeRequest.current !== request || request.canceled) return
-      if (!result?.success) throw new Error('lookup failed')
-      setPage(result)
+      if (!result?.success) {
+        showFailure(result?.error, 'Couldn’t check this page. Try again.')
+        return
+      }
+      setPage((previous) => {
+        if (!alchemy || !offset || !previous) return result
+        return {
+          ...result,
+          matches: [...previous.matches, ...result.matches]
+        }
+      })
     } catch {
       if (activeRequest.current === request && !request.canceled)
         setMessage('Couldn’t check this page. Try again.')
@@ -48,9 +79,12 @@ function TokenResults({ scope, hideBalances }) {
     setPending(token.address)
     setMessage('')
     try {
-      const result = await link.invoke('tokens:trackDiscovered', scope, token.address)
+      const result = await link.invoke('tokens:trackDiscovered', requestScope, token.address)
       if (activeRequest.current !== request || request.canceled) return
-      if (!result?.success) throw new Error('token could not be added')
+      if (!result?.success) {
+        showFailure(result?.error, 'Couldn’t add this token. Check again.')
+        return
+      }
       setAdded((addresses) => [...addresses, token.address])
       setMessage(`${token.symbol} added to balances.`)
     } catch {
@@ -67,11 +101,20 @@ function TokenResults({ scope, hideBalances }) {
   const cancel = () => {
     if (!activeRequest.current) return
     activeRequest.current.canceled = true
+    if (alchemy) {
+      void link.invoke('tokens:cancelAlchemy', requestScope).catch(() => {})
+      setPage(null)
+    }
     setPending('canceled')
     setMessage('Lookup canceled.')
   }
   return (
     <>
+      {alchemy ? (
+        <p>
+          Shares <span className='tokenDiscoveryAddress'>{scope.account}</span> on {networkName} with Alchemy.
+        </p>
+      ) : null}
       {page?.matches.map((token) => (
         <article className='tokenDiscoveryMatch' key={token.address}>
           <div>
@@ -100,8 +143,11 @@ function TokenResults({ scope, hideBalances }) {
         </article>
       ))}
       {pending === 'lookup' && <p role='status'>Checking balances…</p>}
-      {!pending && page && !page.matches.length && <p>No new tokens on this page.</p>}
+      {!pending && page && !page.matches.length && (
+        <p>{alchemy ? 'No new verified tokens yet.' : 'No new tokens on this page.'}</p>
+      )}
       {page?.partial && <p>Some tokens could not be checked.</p>}
+      {alchemy && page?.next != null && <p>More tokens may be available.</p>}
       {message && <p role='status'>{message}</p>}
       <div className='tokenDiscoveryActions'>
         {pending === 'lookup' ? (
@@ -111,7 +157,13 @@ function TokenResults({ scope, hideBalances }) {
         ) : (
           <>
             <button type='button' className={secondary} onClick={() => find(0)} disabled={Boolean(pending)}>
-              {page ? 'Check again' : 'Find tokens'}
+              {alchemy
+                ? page
+                  ? 'Start new lookup'
+                  : 'Look up tokens'
+                : page
+                  ? 'Check again'
+                  : 'Find tokens'}
             </button>
             {page?.next != null && (
               <button
@@ -120,7 +172,7 @@ function TokenResults({ scope, hideBalances }) {
                 onClick={() => find(page.next)}
                 disabled={Boolean(pending)}
               >
-                Check next page
+                {alchemy ? 'Load more' : 'Check next page'}
               </button>
             )}
           </>
@@ -142,16 +194,24 @@ class FindTokens extends Component {
     const selected = this.store('selected.current')
     const account = this.state.account || (accounts.includes(selected) ? selected : accounts[0]) || ''
     const chainId = this.state.chainId || networks[0]?.id || ''
-    const source = this.state.source
-    const networkAvailable = networks.some(({ id }) => id === Number(chainId))
-    const scope =
-      accounts.includes(account) && networkAvailable ? { account, chainId: Number(chainId), source } : null
+    const supportsAlchemy = Boolean(alchemyNetwork(Number(chainId)))
+    const source = !supportsAlchemy && this.state.source === 'alchemy' ? 'activity' : this.state.source
+    const network = networks.find(({ id }) => id === Number(chainId))
+    const scope = accounts.includes(account) && network ? { account, chainId: Number(chainId), source } : null
+    const results = scope && (
+      <TokenResults
+        key={`${account}:${chainId}:${source}`}
+        scope={scope}
+        hideBalances={this.store('selected.hideBalances')}
+        networkName={network.name}
+      />
+    )
     return (
       <div className='customTokensPage tokenDiscovery'>
         <h1>Find tokens</h1>
         <div className='tokenDiscoveryFields'>
           <label>
-            Account
+            <span>Account</span>
             <select
               className='wrenInput'
               value={accounts.includes(account) ? account : ''}
@@ -168,10 +228,10 @@ class FindTokens extends Component {
             </select>
           </label>
           <label>
-            Network
+            <span>Network</span>
             <select
               className='wrenInput'
-              value={networkAvailable ? chainId : ''}
+              value={network ? chainId : ''}
               onChange={({ target }) => this.setState({ chainId: target.value })}
             >
               <option value='' disabled>
@@ -185,7 +245,7 @@ class FindTokens extends Component {
             </select>
           </label>
           <label>
-            Look in
+            <span>Look in</span>
             <select
               className='wrenInput'
               value={source}
@@ -193,21 +253,18 @@ class FindTokens extends Component {
             >
               <option value='activity'>Recent activity</option>
               <option value='catalog'>Token catalog</option>
+              {supportsAlchemy ? <option value='alchemy'>Alchemy</option> : null}
             </select>
           </label>
         </div>
-        <p>
-          {source === 'activity'
-            ? 'Incoming transfers seen by Wren in the past 7 days.'
-            : 'Checks tokens in Wren’s catalog through your RPC.'}
-        </p>
-        {scope && (
-          <TokenResults
-            key={`${account}:${chainId}:${source}`}
-            scope={scope}
-            hideBalances={this.store('selected.hideBalances')}
-          />
-        )}
+        {source !== 'alchemy' ? (
+          <p>
+            {source === 'activity'
+              ? 'Incoming transfers seen by Wren in the past 7 days.'
+              : 'Checks tokens in Wren’s catalog through your RPC.'}
+          </p>
+        ) : null}
+        {scope && (source === 'alchemy' ? <AlchemyKey>{results}</AlchemyKey> : results)}
         {!scope && <p>Choose a saved account and a connected network.</p>}
       </div>
     )

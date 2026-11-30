@@ -3,6 +3,7 @@ import { Interface } from 'ethers'
 
 import { toTokenId } from '../resources/domain/balance'
 import { toRpcQuantity } from '../resources/domain/transaction/quantity'
+import { AlchemyDiscoveryError, type createAlchemyHoldings } from './alchemyHoldings'
 import TokenLoader from './externalData/inventory/tokens'
 import { createChainEvidenceRequest } from './provider/walletCallEvidenceRPC'
 import type { Token } from './store/state'
@@ -12,11 +13,14 @@ import {
 } from './store/state/types/accountActivity'
 
 export const TOKEN_DISCOVERY_PAGE_SIZE = 16
-export type DiscoveryScope = {
-  account: string
-  chainId: number
-  source: 'activity' | 'catalog'
-}
+const ALCHEMY_SESSION_MS = 10 * 60_000
+const ALCHEMY_PAGES_PER_ACTION = 3
+const ALCHEMY_PAGES_PER_SEARCH = 30
+const ALCHEMY_CHECKS_PER_ACTION = 8
+type Scope = { account: string; chainId: number }
+type AlchemyScope = Scope & { source: 'alchemy'; lookupId: string }
+export type DiscoveryScope = (Scope & { source: 'activity' | 'catalog' }) | AlchemyScope
+type LookupOwner = { document: object; current: () => boolean }
 type DiscoveryNetwork = {
   routes: string
   provider?: object | null
@@ -30,6 +34,23 @@ type Rpc = (
 ) => Promise<unknown>
 type DiscoveredToken = Omit<Token, 'logoURI'> & { balance: string }
 type Target = { address: string; receipt?: IncomingTokenReference; skip: boolean }
+type AlchemySearch = {
+  owner: LookupOwner
+  scope: AlchemyScope
+  network: DiscoveryNetwork
+  expires: number
+  controller: AbortController
+  cursor: string | undefined
+  cursors: Set<string>
+  seen: Set<string>
+  verified: Set<string>
+  retries: Set<string>
+  queued: string[]
+  pages: number
+  next: number
+  exhausted: boolean
+  partial: boolean
+}
 
 const erc20 = new Interface([
   'function balanceOf(address) view returns (uint256)',
@@ -54,17 +75,61 @@ export function createTokenDiscovery({
   rpc,
   getNetwork,
   track,
+  alchemyHoldings,
   catalog = new TokenLoader(),
   now = Date.now
 }: {
   rpc: Rpc
   getNetwork: (scope: DiscoveryScope) => DiscoveryNetwork | undefined
   track: (account: string, token: Token, balance: { balance: string; displayBalance: string }) => void
+  alchemyHoldings?: ReturnType<typeof createAlchemyHoldings>
   catalog?: TokenLoader
   now?: () => number
 }) {
   const pages = new Map<number, Map<string, Token>>()
   const pending = new Set<string>()
+  let alchemySearch: AlchemySearch | undefined
+  let alchemyExpiry: ReturnType<typeof setTimeout> | undefined
+
+  function clearAlchemy() {
+    const current = alchemySearch
+    alchemySearch = undefined
+    clearTimeout(alchemyExpiry)
+    alchemyExpiry = undefined
+    current?.controller.abort()
+  }
+
+  function ownsAlchemy(search: AlchemySearch, scope: AlchemyScope, owner?: LookupOwner) {
+    return (
+      owner?.document === search.owner.document &&
+      search.scope.lookupId === scope.lookupId &&
+      search.scope.account === scope.account &&
+      search.scope.chainId === scope.chainId
+    )
+  }
+
+  function searchCurrent(search: AlchemySearch) {
+    return (
+      alchemySearch === search &&
+      search.owner.current() &&
+      now() < search.expires &&
+      isCurrent(search.scope, search.network)
+    )
+  }
+
+  function currentAlchemy(scope: AlchemyScope, owner?: LookupOwner) {
+    if (!alchemySearch || !ownsAlchemy(alchemySearch, scope, owner) || !searchCurrent(alchemySearch))
+      throw new AlchemyDiscoveryError('alchemy-lookup-expired')
+    return alchemySearch
+  }
+
+  function allowedTokens(chainId: number, network: DiscoveryNetwork) {
+    const blocked = new Set(catalog.getDiscoveryExclusions([chainId]).map(toTokenId))
+    return (address: string) =>
+      ADDRESS.test(address) &&
+      !network.known.has(toTokenId({ chainId, address })) &&
+      !blocked.has(toTokenId({ chainId, address }))
+  }
 
   function loadCatalog(chainId: number) {
     let tokens = pages.get(chainId)
@@ -75,13 +140,9 @@ export function createTokenDiscovery({
     return tokens
   }
 
-  function targets(scope: DiscoveryScope, network: DiscoveryNetwork): Target[] {
+  function targets(scope: Exclude<DiscoveryScope, AlchemyScope>, network: DiscoveryNetwork): Target[] {
     const { account, chainId, source } = scope
-    const blocked = new Set(catalog.getDiscoveryExclusions([chainId]).map(toTokenId))
-    const allowed = (address: string) =>
-      ADDRESS.test(address) &&
-      !network.known.has(toTokenId({ chainId, address })) &&
-      !blocked.has(toTokenId({ chainId, address }))
+    const allowed = allowedTokens(chainId, network)
     if (source === 'activity') {
       const cutoff = now() - INCOMING_TOKEN_REFERENCE_TTL
       return network.incoming
@@ -109,7 +170,11 @@ export function createTokenDiscovery({
     )
   }
 
-  async function read(scope: DiscoveryScope, target: Target): Promise<DiscoveredToken | undefined> {
+  async function read(
+    scope: DiscoveryScope,
+    target: Target,
+    signal?: AbortSignal
+  ): Promise<DiscoveredToken | undefined> {
     const { address, receipt } = target
     const { chainId, account } = scope
     if (receipt) {
@@ -120,8 +185,13 @@ export function createTokenDiscovery({
       if (!block || typeof block !== 'object' || !('hash' in block) || block.hash !== receipt.blockHash)
         return
     }
-    const call = (method: string, args: unknown[] = []) =>
-      rpc(chainId, 'eth_call', [{ to: address, data: erc20.encodeFunctionData(method, args) }, 'latest'])
+    const call = (method: string, args: unknown[] = []) => {
+      signal?.throwIfAborted()
+      return rpc(chainId, 'eth_call', [
+        { to: address, data: erc20.encodeFunctionData(method, args) },
+        'latest'
+      ])
+    }
     const raw = await call('balanceOf', [account])
     if (typeof raw !== 'string' || !word.test(raw) || BigInt(raw) === 0n) return
 
@@ -135,6 +205,7 @@ export function createTokenDiscovery({
       return { address, chainId, name, symbol, decimals, balance }
     }
 
+    signal?.throwIfAborted()
     const code = await rpc(chainId, 'eth_getCode', [address, 'latest'])
     if (typeof code !== 'string' || !/^0x(?:[0-9a-fA-F]{2})+$/u.test(code)) return
     const [nameResult, symbolResult, decimalsResult, supply] = await Promise.all([
@@ -181,9 +252,117 @@ export function createTokenDiscovery({
     }
   }
 
+  async function previewAlchemy(
+    scope: AlchemyScope,
+    offset: number,
+    network: DiscoveryNetwork,
+    owner?: LookupOwner
+  ) {
+    if (!owner?.current() || !alchemyHoldings) throw new AlchemyDiscoveryError('alchemy-unavailable')
+    if (offset === 0) {
+      clearAlchemy()
+      alchemySearch = {
+        owner,
+        scope,
+        network,
+        expires: now() + ALCHEMY_SESSION_MS,
+        controller: new AbortController(),
+        cursor: undefined,
+        cursors: new Set(),
+        seen: new Set(),
+        verified: new Set(),
+        retries: new Set(),
+        queued: [],
+        pages: 0,
+        next: 0,
+        exhausted: false,
+        partial: false
+      }
+      alchemyExpiry = setTimeout(clearAlchemy, ALCHEMY_SESSION_MS)
+      alchemyExpiry.unref?.()
+    }
+    const search = currentAlchemy(scope, owner)
+    if (offset !== search.next) throw new AlchemyDiscoveryError('alchemy-lookup-expired')
+    const allowed = allowedTokens(scope.chainId, network)
+    search.queued = search.queued.filter((address) => {
+      if (allowed(address)) return true
+      search.retries.delete(address)
+      return false
+    })
+    let failure: unknown
+    for (
+      let request = 0;
+      request < ALCHEMY_PAGES_PER_ACTION &&
+      !search.exhausted &&
+      search.queued.length < ALCHEMY_CHECKS_PER_ACTION;
+      request++
+    ) {
+      try {
+        const page = await alchemyHoldings(
+          scope.account,
+          scope.chainId,
+          search.cursor,
+          search.controller.signal
+        )
+        if (!searchCurrent(search)) throw new AlchemyDiscoveryError('alchemy-lookup-expired')
+        for (const address of page.addresses) {
+          if (search.seen.has(address)) continue
+          search.seen.add(address)
+          if (allowed(address)) search.queued.push(address)
+        }
+        search.pages++
+        const end =
+          !page.cursor || search.cursors.has(page.cursor) || search.pages >= ALCHEMY_PAGES_PER_SEARCH
+        search.exhausted = end
+        search.partial ||= page.partial || Boolean(page.cursor && end)
+        search.cursor = page.cursor
+        if (page.cursor) search.cursors.add(page.cursor)
+      } catch (error) {
+        failure = error
+        break
+      }
+    }
+    if (!searchCurrent(search)) throw new AlchemyDiscoveryError('alchemy-lookup-expired')
+    if (failure && !search.queued.length) throw failure
+
+    const candidates = search.queued.splice(0, ALCHEMY_CHECKS_PER_ACTION)
+    const settled = await Promise.allSettled(
+      candidates.map((address) => read(scope, { address, skip: false }, search.controller.signal))
+    )
+    if (!searchCurrent(search)) throw new AlchemyDiscoveryError('alchemy-lookup-expired')
+    const stillAllowed = allowedTokens(scope.chainId, getNetwork(scope)!)
+    const matches = settled.flatMap((result, index) => {
+      const address = candidates[index]!
+      const retried = search.retries.delete(address)
+      if (!stillAllowed(address)) return []
+      if (result.status === 'rejected') {
+        if (retried) search.partial = true
+        else {
+          search.retries.add(address)
+          search.queued.push(address)
+        }
+        return []
+      }
+      if (!result.value) return []
+      search.verified.add(address)
+      return [result.value]
+    })
+    return {
+      success: true as const,
+      matches,
+      partial: Boolean(failure) || search.partial || search.retries.size > 0,
+      next: !search.exhausted || search.queued.length ? ++search.next : null
+    }
+  }
+
   return {
-    preview: (scope: DiscoveryScope, offset: number) =>
+    clearAlchemy,
+    cancelAlchemy: (scope: AlchemyScope, owner: LookupOwner) => {
+      if (alchemySearch && ownsAlchemy(alchemySearch, scope, owner)) clearAlchemy()
+    },
+    preview: (scope: DiscoveryScope, offset: number, owner?: LookupOwner) =>
       withScope(scope, async (network) => {
+        if (scope.source === 'alchemy') return previewAlchemy(scope, offset, network, owner)
         const candidates = targets(scope, network)
         const page = candidates.slice(offset, offset + TOKEN_DISCOVERY_PAGE_SIZE)
         const settled = await Promise.allSettled(
@@ -203,12 +382,20 @@ export function createTokenDiscovery({
           next: next < candidates.length ? next : null
         }
       }),
-    add: (scope: DiscoveryScope, address: string) =>
+    add: (scope: DiscoveryScope, address: string, owner?: LookupOwner) =>
       withScope(scope, async (network) => {
+        const search = scope.source === 'alchemy' ? currentAlchemy(scope, owner) : undefined
         if (network.known.has(toTokenId({ chainId: scope.chainId, address }))) return
-        const target = targets(scope, network).find((item) => item.address === address && !item.skip)
+        const target =
+          scope.source === 'alchemy'
+            ? search?.verified.has(address) && allowedTokens(scope.chainId, network)(address)
+              ? { address, skip: false }
+              : undefined
+            : targets(scope, network).find((item) => item.address === address && !item.skip)
         if (!target) throw new Error('Token is no longer discoverable')
-        const result = await read(scope, target)
+        const result = await read(scope, target, search?.controller.signal).finally(() => {
+          if (search && !searchCurrent(search)) throw new AlchemyDiscoveryError('alchemy-lookup-expired')
+        })
         if (!result || !isCurrent(scope, network, target)) throw new Error('Token is no longer available')
         const { balance, ...token } = result
         const current = getNetwork(scope)!

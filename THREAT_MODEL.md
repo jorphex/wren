@@ -538,6 +538,15 @@ stale.
 External links are allowlisted except configured explorers, whose final OS
 launch still permits only credential-free HTTP(S).
 
+**Find tokens** offers manual Alchemy lookups for one saved account and one
+connected Base or Robinhood Chain network at a time. Alchemy sees the selected
+public address, network, API key, IP address, and request timing. Wren stores
+the key in a separate OS-protected file outside profile backups. The dashboard
+can submit a key but receives only credential status. Wren sends the key in
+the authorization header of the fixed HTTPS holdings endpoint and checks
+candidate balances and metadata through the configured RPC. Lookup cursors
+and temporary results stay in memory.
+
 Lattice signing uses the configured device relay. Calldata decoders use only
 bundled standard ABIs. Decoder preparation sends no contract addresses or
 selectors to explorers, 4byte.directory or chain metadata services. Unknown

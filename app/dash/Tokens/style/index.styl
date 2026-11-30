@@ -25,9 +25,18 @@
   gap var(--wren-space-2)
 
   select.wrenInput
+    appearance none
     min-height 44px
-    padding 0 var(--wren-space-3)
+    padding 0 36px 0 var(--wren-space-3)
     font inherit
+    background-image linear-gradient(45deg, transparent 50%, var(--wren-text-tertiary) 50%), linear-gradient(135deg, var(--wren-text-tertiary) 50%, transparent 50%), linear-gradient(180deg, rgba(255, 255, 255, .012), transparent 48%)
+    background-position calc(100% - 16px) center, calc(100% - 11px) center, 0 0
+    background-repeat no-repeat
+    background-size 5px 5px, 5px 5px, auto
+
+    @media (forced-colors: active)
+      appearance auto
+      background-image none
 
 .tokenDiscoveryMatch > div
   overflow-wrap anywhere
@@ -50,3 +59,23 @@
   display flex
   flex-wrap wrap
   gap var(--wren-space-3)
+
+.alchemyCredential
+  display grid
+  gap var(--wren-space-3)
+  color var(--wren-text-secondary)
+  font-size var(--wren-type-body)
+
+  p
+    margin 0
+
+.alchemyCredentialActions
+  display flex
+  flex-wrap wrap
+  gap var(--wren-space-3)
+
+  .wrenInput
+    flex 1 1 180px
+    min-width 0
+    min-height 44px
+    padding 0 var(--wren-space-3)

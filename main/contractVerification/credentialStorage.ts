@@ -3,8 +3,6 @@ import fs from 'fs'
 import path from 'path'
 import { z } from 'zod'
 
-const CREDENTIAL_FILE = '.etherscan-v2-api-key.json'
-const CREDENTIAL_NAME = 'etherscan-v2-api-key'
 const WRAPPER_FORMAT = 'wren-contract-verification-credential'
 const PAYLOAD_FORMAT = 'wren-contract-verification-credential-payload'
 const VERSION = 1
@@ -55,27 +53,6 @@ const Base64Schema = z
   .min(1)
   .max(MAX_CIPHERTEXT_BYTES * 2)
 const SecureBackendSchema = z.enum(['kwallet', 'kwallet5', 'kwallet6', 'secret_service', 'windows_dpapi'])
-const WrapperSchema = z
-  .object({
-    format: z.literal(WRAPPER_FORMAT),
-    version: z.literal(VERSION),
-    name: z.literal(CREDENTIAL_NAME),
-    platform: z.enum(['linux', 'windows']),
-    backend: SecureBackendSchema,
-    ciphertext: Base64Schema
-  })
-  .strict()
-const PayloadSchema = z
-  .object({
-    format: z.literal(PAYLOAD_FORMAT),
-    version: z.literal(VERSION),
-    name: z.literal(CREDENTIAL_NAME),
-    apiKey: ApiKeySchema
-  })
-  .strict()
-
-type StoredWrapper = z.infer<typeof WrapperSchema>
-
 const canonicalBase64 = (value: string) => {
   if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(value)) {
     throw new Error(STORED_CREDENTIAL_ERROR)
@@ -166,19 +143,6 @@ const readRegularFile = (fileSystem: FileSystem, source: string, platform: NodeJ
   }
 }
 
-const parseWrapper = (bytes: Buffer): StoredWrapper => {
-  try {
-    const parsed = WrapperSchema.safeParse(JSON.parse(bytes.toString('utf8')))
-    if (!parsed.success) throw new Error(STORED_CREDENTIAL_ERROR)
-    canonicalBase64(parsed.data.ciphertext).fill(0)
-    return parsed.data
-  } catch {
-    throw new Error(STORED_CREDENTIAL_ERROR)
-  } finally {
-    bytes.fill(0)
-  }
-}
-
 const atomicWrite = (
   fileSystem: FileSystem,
   destination: string,
@@ -215,19 +179,42 @@ const atomicWrite = (
   }
 }
 
-export const createEtherscanApiKeyStore = (
+type ApiKeyStoreOptions = {
+  fileSystem?: FileSystem
+  platform?: NodeJS.Platform
+  safeStorage: SafeStorageLike
+}
+
+const createApiKeyStore = (
   profileRoot: string,
-  options: {
-    fileSystem?: FileSystem
-    platform?: NodeJS.Platform
-    safeStorage: SafeStorageLike
-  }
+  options: ApiKeyStoreOptions,
+  name: 'etherscan-v2-api-key' | 'alchemy-api-key'
 ) => {
   const fileSystem = options.fileSystem || fs
   const platform = options.platform || process.platform
   const safeStorage = options.safeStorage
   const root = path.resolve(profileRoot)
-  const credentialPath = path.join(root, CREDENTIAL_FILE)
+  const credentialPath = path.join(root, `.${name}.json`)
+  const wrapperFormat = name === 'alchemy-api-key' ? 'wren-alchemy-credential' : WRAPPER_FORMAT
+  const payloadFormat = name === 'alchemy-api-key' ? 'wren-alchemy-credential-payload' : PAYLOAD_FORMAT
+  const wrapperSchema = z
+    .object({
+      format: z.literal(wrapperFormat),
+      version: z.literal(VERSION),
+      name: z.literal(name),
+      platform: z.enum(['linux', 'windows']),
+      backend: SecureBackendSchema,
+      ciphertext: Base64Schema
+    })
+    .strict()
+  const payloadSchema = z
+    .object({
+      format: z.literal(payloadFormat),
+      version: z.literal(VERSION),
+      name: z.literal(name),
+      apiKey: ApiKeySchema
+    })
+    .strict()
 
   const hasCredential = () => {
     try {
@@ -267,8 +254,11 @@ export const createEtherscanApiKeyStore = (
   }
 
   const readWrapper = () => {
+    let bytes: Buffer | undefined
     try {
-      const wrapper = parseWrapper(readRegularFile(fileSystem, credentialPath, platform))
+      bytes = readRegularFile(fileSystem, credentialPath, platform)
+      const wrapper = wrapperSchema.parse(JSON.parse(bytes.toString('utf8')))
+      canonicalBase64(wrapper.ciphertext).fill(0)
       const expectedPlatform = selectedPlatform(platform)
       if (!expectedPlatform || wrapper.platform !== expectedPlatform) {
         throw new Error(STORED_CREDENTIAL_ERROR)
@@ -276,6 +266,8 @@ export const createEtherscanApiKeyStore = (
       return wrapper
     } catch {
       throw new Error(STORED_CREDENTIAL_ERROR)
+    } finally {
+      bytes?.fill(0)
     }
   }
 
@@ -294,6 +286,8 @@ export const createEtherscanApiKeyStore = (
         })
       }
     } catch {
+      if (name === 'alchemy-api-key' && configured)
+        return Object.freeze({ available: false, backend: 'unsupported' as const, configured })
       throw new Error(STORED_CREDENTIAL_ERROR)
     }
     return Object.freeze({ ...selected, configured })
@@ -308,7 +302,7 @@ export const createEtherscanApiKeyStore = (
     let plaintext = ''
     try {
       plaintext = safeStorage.decryptString(ciphertext)
-      const parsed = PayloadSchema.safeParse(JSON.parse(plaintext))
+      const parsed = payloadSchema.safeParse(JSON.parse(plaintext))
       if (!parsed.success) throw new Error(STORED_CREDENTIAL_ERROR)
       return parsed.data.apiKey
     } catch {
@@ -330,9 +324,9 @@ export const createEtherscanApiKeyStore = (
       if (current.backend !== selected) throw new Error(STORED_CREDENTIAL_ERROR)
     }
     const plaintext = JSON.stringify({
-      format: PAYLOAD_FORMAT,
+      format: payloadFormat,
       version: VERSION,
-      name: CREDENTIAL_NAME,
+      name,
       apiKey: parsedKey.data
     })
     let ciphertext: Buffer
@@ -344,9 +338,9 @@ export const createEtherscanApiKeyStore = (
     try {
       const wrapper = Buffer.from(
         `${JSON.stringify({
-          format: WRAPPER_FORMAT,
+          format: wrapperFormat,
           version: VERSION,
-          name: CREDENTIAL_NAME,
+          name,
           platform: selectedOs,
           backend: selected,
           ciphertext: ciphertext.toString('base64')
@@ -382,5 +376,11 @@ export const createEtherscanApiKeyStore = (
 
   return Object.freeze({ credentialPath, load, remove, save, status })
 }
+
+export const createEtherscanApiKeyStore = (profileRoot: string, options: ApiKeyStoreOptions) =>
+  createApiKeyStore(profileRoot, options, 'etherscan-v2-api-key')
+
+export const createAlchemyApiKeyStore = (profileRoot: string, options: ApiKeyStoreOptions) =>
+  createApiKeyStore(profileRoot, options, 'alchemy-api-key')
 
 export type EtherscanApiKeyStore = ReturnType<typeof createEtherscanApiKeyStore>

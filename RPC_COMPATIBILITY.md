@@ -288,17 +288,11 @@ including when a gateway may have returned the refusal.
   retention, rate limits, and address disclosure. Standard RPC has no general
   owner-to-permissions enumeration. Broad search on a self-hosted tracing
   node is another provider choice.
-- **Shared token-discovery research.** Chat 1 qualified configured RPC for
-  validating known holdings and shortlisted Blockscout PRO for optional
-  unknown-contract portfolio discovery. Its Base and Robinhood portfolio
-  routes returned HTTP 402 anonymously. Legacy explorer requests returned
-  HTTP 403 in the probe environment. A keyed two-chain trial is still required
-  to qualify coverage and terms. Alchemy's Robinhood portfolio coverage
-  remains unverified. A portfolio response can identify candidate contracts.
-  Address history, traces and spender discovery require their own capability
-  and privacy review. An optional service would learn the queried wallet
-  address and chain and may associate them with an API key. See
-  [Blockscout Base], [Blockscout Robinhood], and [Alchemy Portfolio].
+- **Token discovery.** The opt-in Alchemy lookup found ERC-20 holdings beyond
+  Wren’s catalog on Base and Robinhood Chain in live tests with a user-provided
+  key. Wren checks candidates through the configured RPC. Each lookup shares
+  the selected address, network, IP address, and API key with Alchemy.
+  [Alchemy Portfolio]
 
 [Geth tracing guide]: https://geth.ethereum.org/docs/developers/evm-tracing
 [call tracer]: https://geth.ethereum.org/docs/developers/evm-tracing/built-in-tracers
@@ -308,8 +302,6 @@ including when a gateway may have returned the refusal.
 [ERC-2612]: https://eips.ethereum.org/EIPS/eip-2612
 [ERC-4494]: https://eips.ethereum.org/EIPS/eip-4494
 [Uniswap Permit2 allowance reference]: https://developers.uniswap.org/docs/protocols/permit2/concepts/allowance-transfer
-[Blockscout Base]: https://docs.blockscout.com/base-api
-[Blockscout Robinhood]: https://docs.blockscout.com/robinhood-api
 [Alchemy Portfolio]: https://www.alchemy.com/docs/how-to-get-crosschain-token-balances
 
 ## Forwarded methods

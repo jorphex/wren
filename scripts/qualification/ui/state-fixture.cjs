@@ -23,6 +23,10 @@ const QUALIFICATION_INVOKE_CHANNELS = Object.freeze([
   'activity:history',
   'approvals:history',
   'tokens:find',
+  'tokens:cancelAlchemy',
+  'tokens:alchemyKeyStatus',
+  'tokens:saveAlchemyKey',
+  'tokens:removeAlchemyKey',
   'signers:protectionStatus',
   'tray:revokeAccess',
   'send:resolveRecipient',
@@ -1247,6 +1251,14 @@ const fixtureFor = (scenario) => {
       name: 'Ethereum',
       on: true,
       connection: { endpoints: [{ on: true, connected: true }] }
+    }
+    if (scenario.alchemyDiscovery) {
+      state.main.networks.ethereum[8453] = {
+        id: 8453,
+        name: 'Base',
+        on: true,
+        connection: { endpoints: [{ on: true, connected: true }] }
+      }
     }
     state.windows.dash = {
       ...state.windows.dash,
@@ -3121,6 +3133,11 @@ const qualificationVerificationJob = (scenario) => ({
 })
 
 const invokeReplyFor = (scenario, method, args = []) => {
+  if (method === 'tokens:alchemyKeyStatus')
+    return { success: true, available: true, configured: scenario.alchemyKey === 'saved' }
+  if (method === 'tokens:saveAlchemyKey') return { success: true, available: true, configured: true }
+  if (method === 'tokens:removeAlchemyKey') return { success: true, available: true, configured: false }
+  if (method === 'tokens:cancelAlchemy') return { success: true }
   if (scenario.historyLookup && method === `${scenario.historyLookup}:history`) {
     const [scope] = args
     if (scope?.account !== QUALIFICATION_ACCOUNT || scope?.chainId !== 1)
@@ -3130,6 +3147,34 @@ const invokeReplyFor = (scenario, method, args = []) => {
       : { status: 'complete', from: 501, to: 1500, blocks: 1000, matches: 2 }
   }
   if (scenario.state === 'find-tokens' && method === 'tokens:find') {
+    if (scenario.alchemyDiscovery) {
+      const [scope, offset] = args
+      if (
+        scope?.source !== 'alchemy' ||
+        scope?.account !== QUALIFICATION_ACCOUNT ||
+        scope?.chainId !== 8453 ||
+        !scope.lookupId
+      )
+        throw new Error('Qualification Alchemy scope changed')
+      if (scenario.alchemyDiscovery === 'expired' && offset === 1)
+        return { success: false, error: 'alchemy-lookup-expired' }
+      if (offset !== 0) throw new Error('Qualification Alchemy page changed')
+      return {
+        success: true,
+        partial: false,
+        next: 1,
+        matches: [
+          {
+            name: 'Verified Base token',
+            symbol: 'BASE',
+            address: QUALIFICATION_RECIPIENT,
+            chainId: 8453,
+            decimals: 6,
+            balance: '0x1312d0'
+          }
+        ]
+      }
+    }
     return {
       success: true,
       matches: [

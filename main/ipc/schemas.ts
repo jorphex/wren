@@ -690,7 +690,16 @@ const TokenSchema = z
 const DiscoveryScopeSchema = z
   .object({ account: AddressSchema, chainId: ChainNumberSchema, source: z.enum(['activity', 'catalog']) })
   .strict()
+const AlchemyDiscoveryScopeSchema = DiscoveryScopeSchema.extend({
+  source: z.literal('alchemy'),
+  lookupId: z.uuid()
+})
+const TokenDiscoveryScopeSchema = z.union([DiscoveryScopeSchema, AlchemyDiscoveryScopeSchema])
 const DiscoveryPageSchema = z.number().int().nonnegative().max(50_000)
+const AlchemyKeyResultSchema = z.discriminatedUnion('success', [
+  z.object({ success: z.literal(true), available: z.boolean(), configured: z.boolean() }).strict(),
+  z.object({ success: z.literal(false) }).strict()
+])
 
 const ShortcutSchema = StoredShortcutSchema.required().strict()
 
@@ -926,8 +935,12 @@ const invokeSchemas = {
   'send:quoteSweep': z.tuple([SweepQuoteRequestSchema]),
   'send:queueSweep': z.tuple([SweepQueueRequestSchema]),
   'send:resolveRecipient': z.tuple([z.string().trim().min(1).max(255)]),
-  'tokens:find': z.tuple([DiscoveryScopeSchema, DiscoveryPageSchema]),
-  'tokens:trackDiscovered': z.tuple([DiscoveryScopeSchema, AddressSchema]),
+  'tokens:find': z.tuple([TokenDiscoveryScopeSchema, DiscoveryPageSchema]),
+  'tokens:trackDiscovered': z.tuple([TokenDiscoveryScopeSchema, AddressSchema]),
+  'tokens:cancelAlchemy': z.tuple([AlchemyDiscoveryScopeSchema]),
+  'tokens:alchemyKeyStatus': z.tuple([]),
+  'tokens:saveAlchemyKey': z.tuple([ContractVerificationApiKeySchema]),
+  'tokens:removeAlchemyKey': z.tuple([]),
   'tokens:save': z.tuple([TokenSchema, AssetSuggestionReferenceSchema.optional()]),
   'yearn:getCatalog': z.tuple([z.object({ force: z.boolean(), cacheOnly: z.boolean().optional() }).strict()]),
   'yearn:getPositions': z.tuple([]),
@@ -1165,6 +1178,10 @@ const invokeResultSchemas = {
     z.object({ success: z.literal(true) }).strict(),
     z.object({ success: z.literal(false), error: z.string().min(1).max(240) }).strict()
   ]),
+  'tokens:cancelAlchemy': z.object({ success: z.literal(true) }).strict(),
+  'tokens:alchemyKeyStatus': AlchemyKeyResultSchema,
+  'tokens:saveAlchemyKey': AlchemyKeyResultSchema,
+  'tokens:removeAlchemyKey': AlchemyKeyResultSchema,
   'tokens:save': z.union([
     z.object({ success: z.literal(true) }).strict(),
     z.object({ success: z.literal(false), error: z.string().min(1).max(240) }).strict()

@@ -4,6 +4,7 @@ import os from 'os'
 import path from 'path'
 
 import {
+  createAlchemyApiKeyStore,
   createEtherscanApiKeyStore,
   type SafeStorageBackend,
   type SafeStorageLike
@@ -94,6 +95,21 @@ const writeWrapper = (credentialPath: string, wrapper: unknown) => {
   fs.writeFileSync(credentialPath, JSON.stringify(wrapper), { mode: 0o600 })
   fs.chmodSync(credentialPath, 0o600)
 }
+
+test('stores Alchemy separately and rejects cross-provider credential files', () => {
+  const { root, safeStorage, store } = fixture()
+  const alchemy = createAlchemyApiKeyStore(root, { safeStorage, platform: 'linux' })
+  const key = 'fixture_alchemy_api_key'
+  store.save(API_KEY)
+  expect(alchemy.save(key)).toMatchObject({ available: true, configured: true })
+  expect(fs.readFileSync(alchemy.credentialPath, 'utf8')).not.toContain(key)
+  expect(alchemy.load()).toBe(key)
+  fs.copyFileSync(store.credentialPath, alchemy.credentialPath)
+  expect(() => alchemy.load()).toThrow(STORED_ERROR)
+  expect(alchemy.status()).toMatchObject({ configured: true, available: false })
+  expect(alchemy.remove().configured).toBe(false)
+  expect(store.load()).toBe(API_KEY)
+})
 
 test('stores one Etherscan V2 key as a strict encrypted 0600 wrapper and never reports it in status', () => {
   const { store } = fixture()

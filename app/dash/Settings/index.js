@@ -11,6 +11,7 @@ import DialogSurface from '../../../resources/Components/DialogSurface'
 import Recovery from './Recovery'
 import SignerProtection from './SignerProtection'
 import ContractVerificationCredential from './ContractVerificationCredential'
+import AlchemyKey from '../Tokens/FindTokens/AlchemyKey'
 
 import styled from 'styled-components'
 
@@ -1116,6 +1117,14 @@ export class Settings extends Component {
                   </div>
                 )
               })}
+            </section>
+          ) : null}
+          {this.state.category === 'connections' ? (
+            <section className='wrenSettingsSection' aria-labelledby='wren-settings-token-discovery'>
+              <h2 id='wren-settings-token-discovery' className='wrenSettingsSectionTitle'>
+                Token discovery
+              </h2>
+              <AlchemyKey manage />
             </section>
           ) : null}
           <section

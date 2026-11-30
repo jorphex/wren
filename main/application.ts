@@ -1,4 +1,4 @@
-import { app, protocol, clipboard, powerMonitor } from 'electron'
+import { app, protocol, clipboard, powerMonitor, safeStorage } from 'electron'
 import crypto from 'crypto'
 import path from 'path'
 import url from 'url'
@@ -73,6 +73,8 @@ import { wakeContractVerificationPollingForActiveResult } from './contractVerifi
 import { createSecretClipboard } from './security/secretClipboard'
 import activityDetails from './activity/detailsRuntime'
 import { createTokenDiscovery, createTokenDiscoveryRPC, type DiscoveryScope } from './tokenDiscovery'
+import { AlchemyDiscoveryError, createAlchemyHoldings } from './alchemyHoldings'
+import { createAlchemyApiKeyStore, type SafeStorageLike } from './contractVerification/credentialStorage'
 import { configureBalanceDiagnostics } from './externalData/balances/diagnostics'
 import { toTokenId } from '../resources/domain/balance'
 import type { Chain as StoredChain, Token } from './store/state'
@@ -739,7 +741,11 @@ handleRenderer('send:queueSweep', async (e, request) => {
   }
 })
 
+const alchemyKey = createAlchemyApiKeyStore(app.getPath('userData'), {
+  safeStorage: safeStorage as SafeStorageLike
+})
 const tokenDiscovery = createTokenDiscovery({
+  alchemyHoldings: createAlchemyHoldings(alchemyKey.load),
   rpc: createTokenDiscoveryRPC(chains),
   getNetwork: ({ account, chainId }: DiscoveryScope) => {
     const network = store('main.networks.ethereum', chainId) as StoredChain | undefined
@@ -768,20 +774,75 @@ const tokenDiscovery = createTokenDiscovery({
 
 const discoveryScope = (scope: DiscoveryScope) => ({ ...scope, account: scope.account.toLowerCase() })
 
-handleRenderer('tokens:find', async (_event, scope, offset) => {
+const discoveryOwner = (event: Parameters<typeof dashboardDocument>[0]) => {
+  const document = dashboardDocument(event)
+  return document && { document, current: () => dashboardDocument(event) === document }
+}
+
+handleRenderer('tokens:find', async (event, scope, offset) => {
   try {
-    return await tokenDiscovery.preview(discoveryScope(scope), offset)
-  } catch {
-    return { success: false as const, error: 'Token lookup unavailable. Try again.' }
+    return await tokenDiscovery.preview(
+      discoveryScope(scope),
+      offset,
+      scope.source === 'alchemy' ? discoveryOwner(event) : undefined
+    )
+  } catch (error) {
+    return {
+      success: false as const,
+      error: error instanceof AlchemyDiscoveryError ? error.code : 'Token lookup unavailable. Try again.'
+    }
   }
 })
 
-handleRenderer('tokens:trackDiscovered', async (_event, scope, address) => {
+handleRenderer('tokens:cancelAlchemy', async (event, scope) => {
+  const owner = discoveryOwner(event)
+  if (owner) tokenDiscovery.cancelAlchemy({ ...scope, account: scope.account.toLowerCase() }, owner)
+  return { success: true as const }
+})
+
+const alchemyCredential = (
+  event: Parameters<typeof dashboardDocument>[0],
+  operation: () => ReturnType<typeof alchemyKey.status>
+) => {
+  if (!dashboardDocument(event)) return { success: false as const }
   try {
-    await tokenDiscovery.add(discoveryScope(scope), address.toLowerCase())
-    return { success: true as const }
+    const { available, configured } = operation()
+    return { success: true as const, available, configured }
   } catch {
-    return { success: false as const, error: 'This token could not be added. Check again.' }
+    return { success: false as const }
+  }
+}
+
+handleRenderer('tokens:alchemyKeyStatus', async (event) => alchemyCredential(event, alchemyKey.status))
+handleRenderer('tokens:saveAlchemyKey', async (event, key) =>
+  alchemyCredential(event, () => {
+    const status = alchemyKey.save(key)
+    tokenDiscovery.clearAlchemy()
+    return status
+  })
+)
+handleRenderer('tokens:removeAlchemyKey', async (event) =>
+  alchemyCredential(event, () => {
+    const status = alchemyKey.remove()
+    tokenDiscovery.clearAlchemy()
+    return status
+  })
+)
+
+handleRenderer('tokens:trackDiscovered', async (event, scope, address) => {
+  try {
+    await tokenDiscovery.add(
+      discoveryScope(scope),
+      address.toLowerCase(),
+      scope.source === 'alchemy' ? discoveryOwner(event) : undefined
+    )
+    return { success: true as const }
+  } catch (error) {
+    return {
+      success: false as const,
+      error:
+        error instanceof AlchemyDiscoveryError ? error.code : 'This token could not be added. Check again.'
+    }
   }
 })
 

@@ -25,6 +25,22 @@ test('limits every contract verification invoke to the dashboard role', () => {
   }
 })
 
+test('keeps Alchemy credentials and lookups scoped to the dashboard', () => {
+  for (const channel of [
+    'tokens:find',
+    'tokens:trackDiscovered',
+    'tokens:cancelAlchemy',
+    'tokens:alchemyKeyStatus',
+    'tokens:saveAlchemyKey',
+    'tokens:removeAlchemyKey'
+  ]) {
+    expect(hasRendererCapability('dash', 'invoke', [channel])).toBe(true)
+    expect(hasRendererCapability('tray', 'invoke', [channel])).toBe(false)
+    expect(hasRendererCapability('dapp', 'invoke', [channel])).toBe(false)
+    expect(hasRendererCapability('onboard', 'invoke', [channel])).toBe(false)
+  }
+})
+
 test('allows only trusted application windows to continue from a deployment review', () => {
   const channel = 'tray:continueContractVerification'
   expect(hasRendererCapability('dash', 'invoke', [channel])).toBe(true)
