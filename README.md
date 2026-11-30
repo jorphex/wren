@@ -58,11 +58,11 @@ account and a connected network. **Recent activity** looks for incoming tokens
 Wren saw in the past seven days. **Token catalog** checks Wren’s bundled list.
 Both use your configured RPC to check balances.
 
-On Base and Robinhood Chain, **Alchemy** can look for other ERC-20 holdings.
-Add your own API key and choose **Look up tokens**. Wren sends the selected
-address and network to Alchemy, then checks the results through your RPC. Use
-**Load more** when more results are available. Manage the key in **Settings →
-Advanced**.
+On Linux and Windows, **Alchemy** can look for other ERC-20 holdings on Base
+and Robinhood Chain. Add your own API key in **Settings → Advanced**, then
+choose **Look up tokens** in **Find tokens**. Wren sends the selected address
+and network to Alchemy and checks the results through your RPC. Select
+**Load more** to check the next page.
 
 Select **Add** beside a result to track it. If you have a token’s contract
 address, you can also use **Add token** in **Tokens**.
@@ -97,7 +97,7 @@ Linux x64 is the main release target. Windows and macOS are unqualified previews
 Linux arm64 has automated package checks only. Read
 [Signer and platform support](HARDWARE_SUPPORT.md) for tested platforms, signers, and limits.
 
-To use Trezor with Wren 0.1.13, open Trezor Suite Desktop on the same computer.
+For Trezor, open Trezor Suite Desktop on the same computer.
 See the [Trezor connection guide](TREZOR_SUITE.md).
 
 ## Install
@@ -186,7 +186,7 @@ For packaging and qualification, follow the
 
 Wren has no hosted wallet backend. Common network requests use these services:
 
-| Purpose                 | Default                  | Shared data                                                        |
+| Purpose                 | Service                  | Shared data                                                        |
 | ----------------------- | ------------------------ | ------------------------------------------------------------------ |
 | EVM RPC                 | PublicNode               | IP address, queries, calldata, and submitted transactions          |
 | USD prices              | DefiLlama; GeckoTerminal | IP address, network and token IDs; no wallet address               |
@@ -195,7 +195,7 @@ Wren has no hosted wallet backend. Common network requests use these services:
 | Token artwork           | Reviewed CoinGecko host  | Recognized artwork requests only                                   |
 | Contract names and ABIs | Sourcify; Etherscan      | IP address, network and contract address                           |
 | Optional token lookup   | Alchemy                  | IP address, selected wallet address, network, and API key          |
-| Trezor (0.1.13)         | Suite Desktop, local     | Selected device, address paths, messages and proposed transactions |
+| Trezor                  | Suite Desktop, local     | Selected device, address paths, messages and proposed transactions |
 
 GeckoTerminal supplies Robinhood Chain prices and fills missing quotes on supported
 networks. Lookups run from the desktop and resume after rate limits. Previous

@@ -6,6 +6,17 @@ For release details and platform limits, see
 
 ## Unreleased
 
+## 0.1.14
+
+- Added automatic token discovery on Base and Robinhood Chain. Fixed **Find tokens** reads through your configured RPC.
+- Added an optional Alchemy lookup for more ERC-20 holdings on Base and Robinhood Chain.
+- Added searches for earlier Activity and approvals through your configured RPC.
+- Added checks and reviewed revocation for observed NFT permissions and Permit2 allowances.
+- Highlighted matching characters in lookalike addresses and clarified partial transaction previews.
+- Sped up transaction previews on ZKsync Era.
+- Improved balance refresh recovery after a pause or timeout.
+- Refined spacing, selection controls, and allowance editors across the wallet.
+
 ## 0.1.13 - 2026-11-28
 
 - Moved Trezor connection and signing to Trezor Suite Desktop.

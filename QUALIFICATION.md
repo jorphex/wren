@@ -26,6 +26,11 @@ The follow-up build, device models, firmware, and Suite version are pending.
 Run `npm run test:trezor-suite` for simulated checks and a JSON report. See
 [Trezor Suite verification](TREZOR_SUITE.md#verification) for device tests.
 
+## 0.1.14 candidate
+
+The maintainer passed the Linux x64 test deb built from `6b8794d8`.
+The release candidate uses the same application source with a new version.
+
 ## 0.1.13 release record
 
 Published 28 November 2026 from `537b03dd3841471b7a2c421638dbef8bec7f14dc`.
