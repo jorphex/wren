@@ -28,8 +28,10 @@ Run `npm run test:trezor-suite` for simulated checks and a JSON report. See
 
 ## 0.1.14 candidate
 
-The maintainer passed the Linux x64 test deb built from `6b8794d8`.
-The release candidate uses the same application source with a new version.
+The maintainer confirmed the Linux x64 deb from `2067a6da`.
+That build passed startup and a profile upgrade from 0.1.13.
+The draft also includes the reviewed dependency updates.
+Physical Keychain testing across two macOS builds remains pending.
 
 ## 0.1.13 release record
 

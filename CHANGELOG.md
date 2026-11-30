@@ -12,11 +12,12 @@ For release details and platform limits, see
 - Added macOS Keychain support for Alchemy and Etherscan API keys.
 - Fixed **Find tokens** balance checks through your configured RPC.
 - Added searches for earlier activity and approvals in block ranges.
-- Added checks and reviewed revocation for observed NFT permissions and standing Permit2 allowances on supported networks.
+- Added checks and revocation for observed NFT permissions and standing Permit2 allowances on supported networks.
 - Highlighted matching characters in lookalike addresses and clarified partial transaction previews.
 - Sped up fallback previews on ZKsync Era.
 - Improved recovery when balance updates stall.
 - Added **Save name** to account settings. Refined Send and approval controls.
+- Updated Ledger, icon, styling, archive, and development libraries.
 
 ## 0.1.13 - 2026-11-28
 
