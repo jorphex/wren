@@ -8,8 +8,8 @@ import AlchemyKey from './AlchemyKey'
 
 const secondary = 'wrenControl wrenControlSecondary wrenControlCompact'
 const lookupError = {
-  'alchemy-key-required': 'Add an Alchemy API key in Settings → Connections.',
-  'alchemy-key-rejected': 'Alchemy rejected this key. Check it in Settings → Connections.',
+  'alchemy-key-required': 'Add an Alchemy API key in Settings → Advanced.',
+  'alchemy-key-rejected': 'Alchemy rejected this key. Check it in Settings → Advanced.',
   'alchemy-storage-unavailable': 'Secure storage unavailable.',
   'alchemy-rate-limited': 'Alchemy is limiting requests. Try again shortly.',
   'alchemy-lookup-expired': 'This lookup expired. Start a new lookup.',

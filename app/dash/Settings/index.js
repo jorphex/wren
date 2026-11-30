@@ -1119,14 +1119,6 @@ export class Settings extends Component {
               })}
             </section>
           ) : null}
-          {this.state.category === 'connections' ? (
-            <section className='wrenSettingsSection' aria-labelledby='wren-settings-token-discovery'>
-              <h2 id='wren-settings-token-discovery' className='wrenSettingsSectionTitle'>
-                Token discovery
-              </h2>
-              <AlchemyKey manage />
-            </section>
-          ) : null}
           <section
             hidden={this.state.category !== 'advanced'}
             className='wrenSettingsSection'
@@ -1137,6 +1129,14 @@ export class Settings extends Component {
             </h2>
             <ContractVerificationCredential />
           </section>
+          {this.state.category === 'advanced' ? (
+            <section className='wrenSettingsSection' aria-labelledby='wren-settings-token-discovery'>
+              <h2 id='wren-settings-token-discovery' className='wrenSettingsSectionTitle'>
+                Token discovery
+              </h2>
+              <AlchemyKey manage />
+            </section>
+          ) : null}
           <section
             hidden={this.state.category !== 'security'}
             className='wrenSettingsSection'

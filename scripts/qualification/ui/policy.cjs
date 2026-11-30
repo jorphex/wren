@@ -2410,6 +2410,7 @@ const reviewScenarios = () => [
     ready: '#wren-settings-local-connections',
     requiredControls: ['Copy full connection ID', 'Revoke'],
     requiredText: ['LOCAL CONNECTIONS', 'Authenticated software on this computer.'],
+    layoutExpectations: [{ kind: 'hidden', selector: '#wren-settings-token-discovery' }],
     captureScroll: 'target',
     captureScrollSelector: '#wren-settings-local-connections'
   },
@@ -2417,14 +2418,14 @@ const reviewScenarios = () => [
     id: 'dash-settings-alchemy-key-short-1',
     renderer: 'dash',
     state: 'settings',
-    settingsCategory: 'connections',
+    settingsCategory: 'advanced',
     alchemyKey: 'saved',
     scale: 1,
     logicalWidth: 620,
     logicalHeight: SHORT_SHELL_HEIGHT,
     ready: '.alchemyCredentialActions',
     action: { type: 'clickText', text: 'Remove key' },
-    requiredText: ['Alchemy key removed.'],
+    requiredText: ['CONTRACT VERIFICATION', 'TOKEN DISCOVERY', 'Alchemy key removed.'],
     layoutExpectations: [{ kind: 'hidden', selector: '.alchemyCredentialActions button[type="button"]' }]
   },
   {

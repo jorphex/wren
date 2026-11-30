@@ -62,7 +62,7 @@ On Base and Robinhood Chain, **Alchemy** can look for other ERC-20 holdings.
 Add your own API key and choose **Look up tokens**. Wren sends the selected
 address and network to Alchemy, then checks the results through your RPC. Use
 **Load more** when more results are available. Manage the key in **Settings →
-Connections**.
+Advanced**.
 
 Select **Add** beside a result to track it. If you have a token’s contract
 address, you can also use **Add token** in **Tokens**.
