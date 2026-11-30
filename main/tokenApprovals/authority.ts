@@ -5,6 +5,8 @@ import {
 } from '../../resources/domain/transaction/allowance'
 import { erc20Interface } from '../../resources/contracts'
 import type { TokenApprovalObservation } from '../../resources/domain/tokenApprovals'
+import { PERMIT2_ADDRESS } from '../signatures/permit2'
+import { permit2LockdownData, readPermit2Allowance } from './permit2'
 
 const ZERO = '0x0000000000000000000000000000000000000000'
 const HASH = /^0x[0-9a-f]{64}$/iu
@@ -21,6 +23,12 @@ const addressResult = (value: unknown) =>
 type Rpc = (chainId: number, method: string, params: unknown[]) => Promise<unknown>
 
 export async function readApprovalAuthority(entry: TokenApprovalObservation, rpc: Rpc) {
+  if (entry.kind === 'permit2') {
+    const state = await readPermit2Allowance(entry, rpc)
+    if (!state) return
+    const { amount, ...permit2 } = state
+    return { amount, permit2 }
+  }
   const call = (data: string | undefined, block: unknown = 'latest') =>
     rpc(entry.chainId, 'eth_call', [{ to: entry.token, data }, block])
   if (entry.kind === 'nft-operator') {
@@ -48,20 +56,26 @@ export async function readApprovalAuthority(entry: TokenApprovalObservation, rpc
   return amount === undefined ? undefined : { amount }
 }
 
-export type NftApprovalRevocation =
+export type ApprovalRevocation =
   | Readonly<{ kind: 'nft-token'; token: string; tokenId: string }>
   | Readonly<{ kind: 'nft-operator'; token: string; spender: string }>
+  | Readonly<{ kind: 'permit2'; token: string; spender: string }>
 
-export function revokeNftApprovalData(revocation: NftApprovalRevocation) {
+export const approvalRevocationTarget = (entry: Pick<TokenApprovalObservation, 'kind' | 'token'>) =>
+  entry.kind === 'permit2' ? PERMIT2_ADDRESS : entry.token
+
+export function revokeScopedApprovalData(revocation: ApprovalRevocation) {
+  if (revocation.kind === 'permit2') return permit2LockdownData(revocation.token, revocation.spender)
   return revocation.kind === 'nft-token'
     ? erc20Interface.encodeFunctionData('approve', [ZERO, revocation.tokenId])
     : nft.encodeFunctionData('setApprovalForAll', [revocation.spender, false])
 }
 
-export function nftRevocationFor(
+export function approvalRevocationFor(
   entry: Pick<TokenApprovalObservation, 'kind' | 'token' | 'spender' | 'tokenId'>
-): NftApprovalRevocation | undefined {
-  if (entry.kind === 'nft-operator') return { kind: entry.kind, token: entry.token, spender: entry.spender }
+): ApprovalRevocation | undefined {
+  if (entry.kind === 'nft-operator' || entry.kind === 'permit2')
+    return { kind: entry.kind, token: entry.token, spender: entry.spender }
   if (entry.kind === 'nft-token' && entry.tokenId !== undefined)
     return { kind: entry.kind, token: entry.token, tokenId: entry.tokenId }
   return undefined
@@ -70,8 +84,8 @@ export function nftRevocationFor(
 export function revokeApprovalData(
   entry: Pick<TokenApprovalObservation, 'kind' | 'token' | 'spender' | 'tokenId'>
 ) {
-  const revocation = nftRevocationFor(entry)
+  const revocation = approvalRevocationFor(entry)
   return revocation
-    ? revokeNftApprovalData(revocation)
+    ? revokeScopedApprovalData(revocation)
     : erc20Interface.encodeFunctionData('approve', [entry.spender, '0'])
 }

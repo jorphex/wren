@@ -65,8 +65,9 @@ address, you can also use **Add token** in **Tokens**.
 
 On the account screen, open **Approvals** below the balance card. The list
 includes Wren submissions and observed standard approval events. **Find older
-approvals** searches up to 1,000 finalized blocks per window for a token or
-NFT contract you specify. You can start at an earlier block.
+approvals** searches up to 20 finalized blocks across contracts on one network.
+Enter a token or NFT contract to search up to 1,000 blocks at a time. You can
+start at an earlier block.
 
 **Refresh** checks current ERC-20 allowances, ERC-721 token approvals and
 ERC-721/1155 operator permissions through the configured RPC. **Revoke** puts
@@ -74,6 +75,10 @@ the applicable transaction into normal review and Wren checks the resulting
 permission after execution. An approval event can identify a permission,
 including one created by a mined permit. Unused permit signatures follow
 their own nonce and expiry rules. Wren's local signing history is in Activity.
+
+On supported networks, Approvals also shows standing Permit2 allowances.
+Wren checks the app's limit, expiry, and the token's approval to Permit2.
+**Revoke** clears the chosen app's allowance for that token after transaction review.
 
 Records stay on this device for up to a year, with a limit of 500. They are
 excluded from profile backups. **Forget observed approvals** clears the local list

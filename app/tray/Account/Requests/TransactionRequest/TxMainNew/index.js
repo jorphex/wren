@@ -80,13 +80,26 @@ export const DeploymentReviewEvidence = ({ deployment }) => {
   )
 }
 
-const NftRevocationEvidence = ({ revocation }) => {
+const ApprovalRevocationEvidence = ({ revocation }) => {
   if (!revocation) return null
+  const permit2 = revocation.kind === 'permit2'
   const token = revocation.kind === 'nft-token'
   return (
-    <div className='transactionReviewDeployment' role='group' aria-label='NFT revocation'>
+    <div
+      className='transactionReviewDeployment'
+      role='group'
+      aria-label={permit2 ? 'Permit2 revocation' : 'NFT revocation'}
+    >
+      {permit2 ? (
+        <div className='transactionReviewDeploymentRow'>
+          <span className='transactionReviewMetaLabel'>Token contract</span>
+          <span className='transactionReviewDeploymentValue'>{revocation.token}</span>
+        </div>
+      ) : null}
       <div className='transactionReviewDeploymentRow'>
-        <span className='transactionReviewMetaLabel'>{token ? 'Token ID' : 'Operator'}</span>
+        <span className='transactionReviewMetaLabel'>
+          {token ? 'Token ID' : permit2 ? 'Spender' : 'Operator'}
+        </span>
         <span className='transactionReviewDeploymentValue'>
           {token ? revocation.tokenId : revocation.spender}
         </span>
@@ -164,7 +177,7 @@ export class TxMain extends React.Component {
             />
           </RequestItem>
           <DeploymentReviewEvidence deployment={req.deployment} />
-          <NftRevocationEvidence revocation={req.nftRevocation} />
+          <ApprovalRevocationEvidence revocation={req.approvalRevocation} />
         </div>
       </div>
     )

@@ -43,14 +43,14 @@ export default function () {
   }, 500)
 
   const handleAddressUpdate = debounce(() => {
-    log.verbose('updating external data due to address update(s)', { activeAccount })
+    log.verbose('updating external data for an address change')
 
     balances.setAddress(activeAccount)
     rates.updateSubscription(connectedChains, activeAccount)
   }, 800)
 
   const handleTokensUpdate = debounce((tokens: Token[]) => {
-    log.verbose('updating external data due to token update(s)', { activeAccount })
+    log.verbose('updating external data for a token change')
 
     if (activeAccount) {
       balances.addTokens(activeAccount, tokens)

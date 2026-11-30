@@ -2971,6 +2971,22 @@ const fixtureFor = (scenario) => {
 const rpcReplyFor = (scenario, method) => {
   if (['getTokenApprovals', 'refreshTokenApprovals'].includes(method)) {
     if (scenario.approvalsEmpty) return []
+    if (scenario.approvalsPermit2)
+      return [
+        {
+          id: 'c'.repeat(64),
+          account: QUALIFICATION_ACCOUNT.toLowerCase(),
+          chainId: 1,
+          token: '0x1111111111111111111111111111111111111111',
+          spender: '0x3333333333333333333333333333333333333333',
+          observedAt: 1,
+          kind: 'permit2',
+          status: 'current',
+          amount: ((1n << 160n) - 1n).toString(),
+          permit2: { expiration: 1988150400, expired: false, availableAmount: '1250000000000000000' },
+          checkedAt: Date.now()
+        }
+      ]
     if (scenario.historyLookup === 'approvals')
       return ['nft-token', 'nft-operator'].map((kind, index) => ({
         id: String(index).repeat(64),

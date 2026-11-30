@@ -82,6 +82,69 @@ format documented in the [Era Debug API](https://docs.zksync.io/zksync-protocol/
 Ethereum PublicNode completed `eth_simulateV1`. These results describe the
 particular RPCs and requests tested.
 
+### Avalanche and Era asset-effect fixtures
+
+On 30 November 2026, read-only calls used deployed Avalanche USDC and Era WETH
+with a synthetic sender. At each endpoint's sampled canonical block, an approval
+for seven base units and a zero-amount transfer returned ABI `true`. An
+over-balance transfer reverted. The calls went through the configured HTTP RPC
+and used no state overrides, signing, or broadcast.
+
+- Avalanche C at block `0x61101ec`. The public RPC returned method-not-found
+  for `eth_simulateV1`, `debug_traceCall`, `eth_callDetailed`, `trace_call`, and
+  `trace_callMany`. The block-bound execution result carries no asset effects.
+- ZKsync Era at block `0x45c454b`. The hash-string call and flat tracers
+  returned call frames without logs, even with `withLog: true`. The prestate
+  tracer was rejected and there was no opcode or state-diff output. The
+  hash-string call trace remains available for matched application calls.
+
+The public previews remain partial. RPCs that supply canonical, validated trace
+logs can still contribute reported token effects through the existing fallback.
+
+### Review latency
+
+For single-transaction Era reviews, Wren now starts the bounded header lookup
+alongside `eth_simulateV1`. Only an explicit unsupported-method response uses
+the header. A configured Era RPC that supports simulation may receive one extra
+header read, and its primary result can publish while that read is pending.
+Fallback execution and optional evidence retain the same canonical hash checks
+and review deadline.
+
+The comparison uses compiled baseline `8402e378` and the compiled change through
+the HTTP provider, with seven alternating runs per build on each endpoint. Core
+time ends at `onCoreResult`, after execution, allowance, and account-code
+evidence. Settled time includes optional traces. The loopback replay uses the
+public approval responses and holds each response for 120 ms.
+
+| Endpoint and setup | Median core, baseline → change | Median settled, baseline → change |
+| ------------------ | ------------------------------ | --------------------------------- |
+| Avalanche replay   | 366 → 365 ms                   | 487 → 487 ms                      |
+| Avalanche live     | 276 → 284 ms                   | 294 → 301 ms                      |
+| Era replay         | 364 → 244 ms                   | 728 → 607 ms                      |
+| Era live           | 635 → 422 ms                   | 1273 → 1059 ms                    |
+
+Each approval review used the same number of RPC calls across builds. An
+initial trial also overlapped the Avalanche header lookup and had mixed live
+results. The final change applies the overlap only to Era.
+
+To reproduce the read-only probe and timing comparison, compile both revisions
+and run these commands from the candidate worktree. Pass `--live` to use the
+public RPCs in the comparison.
+
+```sh
+node scripts/probe-simulation-rpcs.mjs > compiled/public-rpc.json
+NODE_ENV=test node scripts/compare-simulation-fallback.mjs \
+  compiled/public-rpc.json /path/to/baseline/compiled compiled
+```
+
+The focused run passed 66 HTTP E2E cases across fallback, provider review,
+signed broadcast, approval broadcast, and Wallet Calls. It verified that the
+Era header and simulation requests overlap, eligible traces remain bound to
+the reviewed request, and a pending header cannot delay the primary result.
+The four related main-process suites passed 568 cases. The build and lint also
+passed. Local RPC transcripts, timing samples, and test logs are retained in
+`.git/simulation-fallback/20261130-rpc-asset-effects/`.
+
 ## Verification
 
 Run `npm run test:e2e` for isolated HTTP RPC integration cases. They cover method

@@ -266,17 +266,25 @@ including when a gateway may have returned the refusal.
   evidence Wren could verify. An unavailable live block is retried from the
   last committed checkpoint.
 - **Approvals.** Live receipts identify standard ERC-20 and NFT permission
-  candidates. Contract-scoped scans can find older candidates in windows of
-  up to 1,000 finalized blocks and verify up to 100 receipt candidates per
-  request. Current ERC-20 allowance, ERC-721 ownership and token approval, and
+  candidates. Older approval searches cover up to 20 finalized blocks
+  across contracts on one network, or 1,000 blocks for a specified contract.
+  Both verify up to 100 receipt candidates per request.
+  Current ERC-20 allowance, ERC-721 ownership and token approval, and
   ERC-721/1155 operator status come from RPC reads. A mined ERC-2612 or
   ERC-4494 permit can be found through its standard approval event. Offchain
   signatures signed in Wren belong to local Activity history. Contract-specific
-  permits, Permit2 sub-permissions and undisclosed signatures fall outside
-  the standard lookup. [ERC-20], [ERC-721], [ERC-1155], [ERC-2612], [ERC-4494].
-- **Wider coverage.** Wallet-wide older activity, internal native transfers and
-  approval discovery across arbitrary contracts require an explicit provider
-  decision for supported trace and address-history methods and acceptable
+  permits and undisclosed signatures fall outside the standard lookup.
+  [ERC-20], [ERC-721], [ERC-1155], [ERC-2612], [ERC-4494].
+- **Permit2.** Wren observes standing allowance events and includes them in
+  approval history scans. On Ethereum, Optimism, BNB Smart Chain,
+  Polygon, Robinhood Chain, Base, Arbitrum One, and Avalanche C-Chain, Wren
+  checks the deployment code, app allowance, expiry, and token approval at
+  the same canonical block. The revocation review clears the selected token
+  and spender pair through Permit2 lockdown. An unused signed permit follows
+  its own nonce and expiry rules. [Uniswap Permit2 allowance reference].
+- **Wider coverage.** Deep wallet-wide activity and approval history, and
+  internal native transfers, require an explicit provider decision for
+  supported trace and address-history methods and acceptable
   retention, rate limits, and address disclosure. Standard RPC has no general
   owner-to-permissions enumeration. Broad search on a self-hosted tracing
   node is another provider choice.
@@ -299,6 +307,7 @@ including when a gateway may have returned the refusal.
 [ERC-1155]: https://eips.ethereum.org/EIPS/eip-1155
 [ERC-2612]: https://eips.ethereum.org/EIPS/eip-2612
 [ERC-4494]: https://eips.ethereum.org/EIPS/eip-4494
+[Uniswap Permit2 allowance reference]: https://developers.uniswap.org/docs/protocols/permit2/concepts/allowance-transfer
 [Blockscout Base]: https://docs.blockscout.com/base-api
 [Blockscout Robinhood]: https://docs.blockscout.com/robinhood-api
 [Alchemy Portfolio]: https://www.alchemy.com/docs/how-to-get-crosschain-token-balances

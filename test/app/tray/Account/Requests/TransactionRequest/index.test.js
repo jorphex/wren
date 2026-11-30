@@ -438,8 +438,17 @@ describe('confirm', () => {
       { kind: 'nft-operator', spender: '0x5555555555555555555555555555555555555555' },
       'Revoke NFT operator approval',
       '0x5555555555555555555555555555555555555555'
+    ],
+    [
+      {
+        kind: 'permit2',
+        token: '0x4444444444444444444444444444444444444444',
+        spender: '0x5555555555555555555555555555555555555555'
+      },
+      'Revoke Permit2 allowance',
+      '0x5555555555555555555555555555555555555555'
     ]
-  ])('keeps NFT revocation scope visible in standard review', (nftRevocation, title, scope) => {
+  ])('keeps revocation scope visible in standard review', (approvalRevocation, title, scope) => {
     const req = {
       account,
       handlerId: 'nft-review',
@@ -448,12 +457,13 @@ describe('confirm', () => {
       classification: TxClassification.CONTRACT_CALL,
       simulation: { status: 'pending' },
       recognizedActions: [],
-      nftRevocation
+      approvalRevocation
     }
     addRequest(req)
     render(<TxRequest req={req} step='confirm' />)
     expect(screen.getByText(title)).toBeTruthy()
     expect(screen.getByText(scope)).toBeTruthy()
+    if (approvalRevocation.kind === 'permit2') expect(screen.getByText(approvalRevocation.token)).toBeTruthy()
     expect(screen.queryByRole('button', { name: /edit .* approval/i })).toBeNull()
   })
 

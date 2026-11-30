@@ -118,7 +118,7 @@ export default function (store: Store) {
         resetScan(address, scanInterval.inactive)
 
         onResume = () => {
-          log.verbose(`Resuming balances scan for address ${address}`)
+          log.verbose('resuming balances scan')
 
           startScan(address)
         }
@@ -146,7 +146,7 @@ export default function (store: Store) {
 
     if (onResume) onResume = null
 
-    log.verbose(`Starting balances scan for ${address}`)
+    log.verbose('starting balances scan')
 
     const initiateScan = () => {
       // do an initial scan before starting the timer
@@ -324,12 +324,12 @@ export default function (store: Store) {
 
   function setAddress(address: Address) {
     if (!workerController) {
-      log.warn(`tried to set address to ${address} but balances controller is not running`)
+      log.warn('tried to set address but balances controller is not running')
       return
     }
 
     if (address) {
-      log.verbose('setting address for balances updates', address)
+      log.verbose('setting address for balances updates')
       startScan(address)
     } else {
       log.verbose('clearing address for balances updates')
@@ -343,7 +343,7 @@ export default function (store: Store) {
       return
     }
 
-    log.verbose('adding balances updates', { address, chains })
+    log.verbose('adding network balances updates')
     runWhenReady(() => updateBalances(address, chains))
   }
 
@@ -353,7 +353,7 @@ export default function (store: Store) {
       return
     }
 
-    log.verbose('adding balances updates', { address, tokens: tokens.map((t) => t.address) })
+    log.verbose('adding token balances updates')
     runWhenReady(() => workerController?.updateKnownTokenBalances(address, tokens))
   }
 

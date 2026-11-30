@@ -257,7 +257,7 @@ test('shares transfer and approval log queries across a full block batch', async
   f.head(100)
   await f.scanner.scan(1)
   const logCalls = f.rpc.mock.calls.filter((call) => call[1] === 'eth_getLogs')
-  expect(logCalls).toHaveLength(5)
+  expect(logCalls).toHaveLength(6)
   expect(logCalls).toContainEqual([
     1,
     'eth_getLogs',
@@ -267,6 +267,21 @@ test('shares transfer and approval log queries across a full block batch', async
         toBlock: hex(ACTIVITY_BLOCK_BATCH),
         topics: [
           [APPROVAL_TOPIC, APPROVAL_FOR_ALL_TOPIC],
+          [a, b].map((owner) => `0x${owner.slice(2).padStart(64, '0')}`)
+        ]
+      }
+    ]
+  ])
+  expect(logCalls).toContainEqual([
+    1,
+    'eth_getLogs',
+    [
+      {
+        fromBlock: '0x1',
+        toBlock: hex(ACTIVITY_BLOCK_BATCH),
+        address: '0x000000000022d473030f116ddee9f6b43ac78ba3',
+        topics: [
+          expect.arrayContaining([expect.any(String)]),
           [a, b].map((owner) => `0x${owner.slice(2).padStart(64, '0')}`)
         ]
       }

@@ -47,24 +47,27 @@ const metadataFor = (tokens, entry) => {
   return token
 }
 
+const nftApproval = (entry) => entry.kind === 'nft-token' || entry.kind === 'nft-operator'
+const tokenAmount = (amount, token) =>
+  token ? `${formatTokenBaseUnitAmount(amount, token.decimals)} ${token.symbol}` : `${amount} base units`
+
 const amountLabel = (entry, token) => {
   if (entry.status !== 'current')
     return { unchecked: 'Not checked', unavailable: 'Unavailable', 'network-off': 'Network off' }[
       entry.status
     ]
   if (entry.amount === '0') return 'None'
-  if (entry.kind) return 'Approved'
-  if (entry.amount === ((1n << 256n) - 1n).toString()) return 'Unlimited'
-  return token
-    ? `${formatTokenBaseUnitAmount(entry.amount, token.decimals)} ${token.symbol}`
-    : `${entry.amount} base units`
+  if (entry.permit2?.expired) return 'Expired'
+  if (nftApproval(entry)) return 'Approved'
+  if (entry.amount === ((1n << (entry.kind === 'permit2' ? 160n : 256n)) - 1n).toString()) return 'Unlimited'
+  return tokenAmount(entry.amount, token)
 }
 
 const Allowance = ({ entry, token, hidden }) => {
   const exact = amountLabel(entry, token)
   const [copied, copy] = useCopiedMessage(exact)
   const formatted =
-    token && entry.status === 'current' && !['None', 'Unlimited'].includes(exact)
+    token && entry.status === 'current' && !['None', 'Unlimited', 'Expired'].includes(exact)
       ? displayValueData(entry.amount, { decimals: token.decimals }).ether()
       : undefined
   const shortened =
@@ -76,9 +79,15 @@ const Allowance = ({ entry, token, hidden }) => {
     : exact
   return (
     <div className='tokenApprovalLimit'>
-      <span>{entry.kind ? 'Current permission' : 'Current allowance'}</span>
+      <span>
+        {nftApproval(entry)
+          ? 'Current permission'
+          : entry.kind === 'permit2'
+            ? 'App allowance'
+            : 'Current allowance'}
+      </span>
       <strong className={hidden ? '' : 'tokenApprovalAmount'}>
-        {hidden ? (entry.kind ? 'Permission hidden' : 'Amount hidden') : summary}
+        {hidden ? (nftApproval(entry) ? 'Permission hidden' : 'Amount hidden') : summary}
       </strong>
       {!hidden && shortened ? (
         <details className='tokenApprovalExact'>
@@ -99,6 +108,34 @@ const Allowance = ({ entry, token, hidden }) => {
         </details>
       ) : null}
     </div>
+  )
+}
+
+const Permit2Details = ({ entry, token, hidden }) => {
+  const { permit2 } = entry
+  if (!permit2 || entry.amount === '0') return null
+  const date = new Date(permit2.expiration * 1000)
+  return (
+    <>
+      <div className='tokenApprovalField tokenApprovalPermit2Detail'>
+        <span>Expires</span>
+        <span>
+          {Number.isFinite(date.getTime())
+            ? date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+            : `${permit2.expiration} Unix seconds`}
+        </span>
+      </div>
+      {!hidden && !permit2.expired && permit2.availableAmount !== entry.amount ? (
+        <div className='tokenApprovalField tokenApprovalPermit2Detail'>
+          <span>Token limit</span>
+          <span>
+            {permit2.availableAmount === '0'
+              ? 'Token approval required'
+              : tokenAmount(permit2.availableAmount, token)}
+          </span>
+        </div>
+      ) : null}
+    </>
   )
 }
 
@@ -271,25 +308,32 @@ export class Approvals extends React.Component {
               {entries
                 .slice(page * MAX_TOKEN_APPROVAL_REFRESH, (page + 1) * MAX_TOKEN_APPROVAL_REFRESH)
                 .map((entry) => {
-                  const token = entry.kind ? undefined : metadataFor(tokens, entry)
+                  const nft = nftApproval(entry)
+                  const token = nft ? undefined : metadataFor(tokens, entry)
                   const kindLabel =
                     entry.kind === 'nft-token'
                       ? 'NFT token approval'
                       : entry.kind === 'nft-operator'
                         ? 'NFT operator approval'
-                        : 'ERC-20 approval'
+                        : entry.kind === 'permit2'
+                          ? 'Permit2 allowance'
+                          : 'ERC-20 approval'
                   const delegate = entry.kind === 'nft-operator' ? 'Operator' : 'Spender'
                   const networkName =
                     this.store('main.networks.ethereum', entry.chainId, 'name') || `Chain ${entry.chainId}`
                   return (
                     <li key={entry.id} className='tokenApprovalRow'>
                       <header>
-                        <strong>{token?.symbol || kindLabel}</strong>
+                        <strong>
+                          {token
+                            ? `${token.symbol}${entry.kind === 'permit2' ? ' · Permit2' : ''}`
+                            : kindLabel}
+                        </strong>
                         <span>{networkName}</span>
                       </header>
                       <div className='tokenApprovalField'>
-                        <span>{entry.kind ? 'Collection' : 'Token'}</span>
-                        <CopyAddress address={entry.token} label={entry.kind ? 'Collection' : 'Token'} />
+                        <span>{nft ? 'Collection' : 'Token'}</span>
+                        <CopyAddress address={entry.token} label={nft ? 'Collection' : 'Token'} />
                       </div>
                       {entry.tokenId !== undefined ? (
                         <div className='tokenApprovalField'>
@@ -307,18 +351,24 @@ export class Approvals extends React.Component {
                           <CopyAddress address={entry.spender} label={delegate} />
                         </div>
                       ) : null}
+                      <Permit2Details entry={entry} token={token} hidden={hidden} />
                       <div className='tokenApprovalActions'>
                         <Allowance entry={entry} token={token} hidden={hidden} />
                         <button
                           type='button'
                           className='wrenControl wrenControlDanger wrenControlLarge'
-                          aria-label={`Revoke ${token?.symbol || (entry.kind ? kindLabel.replace(' approval', '') : 'token')} approval`}
+                          aria-label={
+                            entry.kind === 'permit2'
+                              ? 'Revoke Permit2 allowance'
+                              : `Revoke ${token?.symbol || (entry.kind ? kindLabel.replace(' approval', '') : 'token')} approval`
+                          }
                           disabled={
                             busy ||
                             Boolean(opening) ||
                             !canRevoke ||
                             entry.status !== 'current' ||
-                            entry.amount === '0'
+                            entry.amount === '0' ||
+                            entry.permit2?.expired
                           }
                           onClick={() => void this.revoke(entry)}
                         >

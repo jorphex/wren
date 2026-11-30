@@ -1796,8 +1796,8 @@ export class Accounts extends EventEmitter {
             ...(type === ReplacementType.Speed && !isManagedDeployment && original.recentRecipient
               ? { recentRecipient: original.recentRecipient }
               : {}),
-            ...(type === ReplacementType.Speed && original.nftRevocation
-              ? { nftRevocation: original.nftRevocation }
+            ...(type === ReplacementType.Speed && original.approvalRevocation
+              ? { approvalRevocation: original.approvalRevocation }
               : {})
           }
         )

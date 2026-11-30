@@ -79,7 +79,7 @@ const approvalRevocations = new TokenApprovalRevocations({
       store('main.signers', current.signer, 'type') !== 'watch'
     )
   },
-  queue: (transaction, nftRevocation) =>
+  queue: (transaction, approvalRevocation) =>
     new Promise((resolve, reject) => {
       const chainId = Number(BigInt(transaction.chainId))
       const network = store('main.networks.ethereum', chainId)
@@ -119,7 +119,7 @@ const approvalRevocations = new TokenApprovalRevocations({
           queued = true
           resolve(handlerId)
         },
-        nftRevocation ? { nftRevocation } : undefined
+        approvalRevocation ? { approvalRevocation } : undefined
       )
     })
 })

@@ -11,7 +11,20 @@ import { createAccountActivityScanner } from '../../main/accountActivity/scanner
 import { createTokenDiscovery } from '../../main/tokenDiscovery'
 import TokenLoader from '../../main/externalData/inventory/tokens'
 import { TokenApprovalsService } from '../../main/tokenApprovals/service'
+import { PERMIT2_ADDRESS } from '../../main/signatures/permit2'
 import { ACCOUNT, TARGET, createDappClient, profileStorage, startJsonRpcFixture } from './support/harness'
+
+jest.mock('ethers', () => {
+  const ethers = jest.requireActual('ethers')
+  return {
+    ...ethers,
+    // Use local fixture bytecode for the verified deployment. Other code still hashes normally.
+    keccak256: (value) =>
+      value === '0x600160005500'
+        ? '0xc67d1657868aa5146eaf24fb879fb1fdec3d2d493b3683a61c9c2f4fb2851131'
+        : ethers.keccak256(value)
+  }
+})
 
 const spender = '0x3333333333333333333333333333333333333333'
 const outside = '0x4444444444444444444444444444444444444444'
@@ -38,6 +51,15 @@ const nft = new Interface([
 const erc20Approval = new Interface([
   'event Approval(address indexed owner, address indexed spender, uint256 value)'
 ])
+const permit2 = new Interface([
+  'event Permit(address indexed owner, address indexed token, address indexed spender, uint160 amount, uint48 expiration, uint48 nonce)',
+  'event Lockdown(address indexed owner, address token, address spender)',
+  'function allowance(address,address,address) view returns (uint160,uint48,uint48)',
+  'function lockdown(tuple(address token, address spender)[] approvals)'
+])
+const permit2Runtime = '0x600160005500'
+const maxPermit2 = (1n << 160n) - 1n
+const permit2Log = (name, ...args) => ({ address: PERMIT2_ADDRESS, ...permit2.encodeEventLog(name, args) })
 const zero = '0x' + '0'.repeat(40)
 const blockBloom = (...values) => {
   let result = 0n
@@ -67,6 +89,8 @@ async function fixture() {
   let active = true
   let accounts = [ACCOUNT]
   let amount = 125n
+  let permit2State
+  let refusePermit2LogQuery = false
   let tokenBalance = 500n
   let failCommit = false
   let receiptTransform = (receipt) => receipt
@@ -97,6 +121,8 @@ async function fixture() {
     if (method === 'eth_getLogs') {
       const [filter] = params
       if (!filter.address) return { error: { code: -32701, message: 'Please specify an address' } }
+      if (filter.address === PERMIT2_ADDRESS && refusePermit2LogQuery)
+        return { error: { code: -32601, message: 'Method unavailable' } }
       const entries = []
       for (const receipt of receipts.values()) {
         const height = BigInt(receipt.blockNumber)
@@ -105,7 +131,10 @@ async function fixture() {
           if (
             filter.address === log.address &&
             filter.topics[0].includes(log.topics[0]) &&
-            filter.topics[1] === log.topics[1]
+            (Array.isArray(filter.topics[1])
+              ? filter.topics[1].includes(log.topics[1])
+              : filter.topics[1] === log.topics[1]) &&
+            (!filter.topics[2] || filter.topics[2] === log.topics[2])
           ) {
             entries.push({
               transactionHash: receipt.transactionHash,
@@ -123,9 +152,24 @@ async function fixture() {
       return { result: corruptBulk ? result.slice(1) : result }
     }
     if (method === 'eth_getTransactionReceipt') return { result: receiptTransform(receipts.get(params[0])) }
-    if (method === 'eth_getCode') return { result: '0x6000' }
+    if (method === 'eth_getCode') {
+      if (params[0] === PERMIT2_ADDRESS && permit2State) {
+        expect(params[1]).toEqual({ blockHash: blockHash(head), requireCanonical: true })
+        return { result: permit2State.code ?? permit2Runtime }
+      }
+      return { result: '0x6000' }
+    }
     if (method === 'eth_call') {
       const selector = params[0].data.slice(0, 10)
+      if (params[0].to === PERMIT2_ADDRESS && permit2State) {
+        expect(params[1]).toEqual({ blockHash: blockHash(head), requireCanonical: true })
+        expect(
+          [...permit2.decodeFunctionData('allowance', params[0].data)].map((value) => value.toLowerCase())
+        ).toEqual([ACCOUNT, TARGET, spender])
+        return {
+          result: permit2.encodeFunctionResult('allowance', [permit2State.amount, permit2State.expiration, 1])
+        }
+      }
       const nftCall = nft.getFunction(selector)
       if (nftCall) {
         if (nftCall.name !== 'isApprovedForAll') {
@@ -144,10 +188,14 @@ async function fixture() {
       if (call?.name in values) return { result: abi.encodeFunctionResult(call.name, [values[call.name]]) }
       const snapshot = amount
       await beforeAllowance()
-      expect(params[1]).toBe('latest')
       expect(params[0].to).toBe(TARGET)
       const decoded = abi.decodeFunctionData('allowance', params[0].data)
       expect(decoded.owner.toLowerCase()).toBe(ACCOUNT)
+      if (decoded.spender.toLowerCase() === PERMIT2_ADDRESS && permit2State) {
+        expect(params[1]).toEqual({ blockHash: blockHash(head), requireCanonical: true })
+        return { result: abi.encodeFunctionResult('allowance', [permit2State.backing]) }
+      }
+      expect(params[1]).toBe('latest')
       expect(decoded.spender.toLowerCase()).toBe(spender)
       return { result: abi.encodeFunctionResult('allowance', [snapshot]) }
     }
@@ -257,7 +305,8 @@ async function fixture() {
       allowBulk = value
       corruptBulk = corrupt
     },
-    bloom: (height, ...logs) => blooms.set(height, blockBloom(...logs.flatMap(({ topics }) => topics))),
+    bloom: (height, ...logs) =>
+      blooms.set(height, blockBloom(...logs.flatMap(({ address, topics }) => [address, ...topics]))),
     nftAuthority: ({ owner = ACCOUNT, approved = spender, operator = true }) => {
       nftOwner = owner
       nftSpender = approved
@@ -266,6 +315,8 @@ async function fixture() {
     connection,
     discoveryRpc: createChainEvidenceRequest(connection),
     amount: (value) => (amount = value),
+    permit2: (value) => (permit2State = value),
+    refusePermit2LogQuery: () => (refusePermit2LogQuery = true),
     tokenBalance: (value) => (tokenBalance = value),
     accounts: (value) => (accounts = value),
     active: (value) => (active = value),
@@ -314,6 +365,133 @@ it('skips failed, incoming, malformed, and unrelated calls without scanning old 
   await f.scanner.scan(1)
   expect(f.service.list(ACCOUNT)).toEqual([])
   expect(f.storage.load().main.accountActivityCursors[1].number).toBe(3)
+})
+
+it('finds a relayed Permit2 grant, checks both limits at one block and refreshes a reviewed lockdown', async () => {
+  const expiration = Math.floor(Date.now() / 1000) + 1000
+  const grant = permit2Log('Permit', ACCOUNT, TARGET, spender, maxPermit2, expiration, 0n)
+  const relayed = f.tx(3, { from: outside, to: outside, input: '0x' })
+  f.receipts.get(relayed.hash).logs = [grant]
+  f.bloom(3, grant)
+  f.head(5)
+  f.permit2({ amount: maxPermit2, expiration, backing: 75n })
+  await f.scanner.scan(1)
+  const [entry] = f.service.list(ACCOUNT)
+  expect(entry).toMatchObject({ token: TARGET, spender, kind: 'permit2', status: 'unchecked' })
+  expect(f.storage.load().main.activity).toMatchObject([
+    { outcome: 'confirmed', observed: { hash: relayed.hash, action: 'approve' } }
+  ])
+  expect(await f.service.refresh(ACCOUNT, [entry.id])).toMatchObject([
+    {
+      status: 'current',
+      amount: maxPermit2.toString(),
+      permit2: { availableAmount: '75', expiration, expired: false }
+    }
+  ])
+  const queue = jest.fn().mockResolvedValue('permit2-review')
+  const requests = new TokenApprovalRevocations({ service: f.service, canReview: () => true, queue })
+  await expect(requests.request(ACCOUNT, entry.id)).resolves.toMatchObject({ handlerId: 'permit2-review' })
+  const [[transaction, scope]] = queue.mock.calls
+  expect(transaction).toMatchObject({ from: ACCOUNT, to: PERMIT2_ADDRESS, value: '0x0', chainId: '0x1' })
+  const [pairs] = permit2.decodeFunctionData('lockdown', transaction.data)
+  expect(pairs.map(({ token, spender }) => [token.toLowerCase(), spender.toLowerCase()])).toEqual([
+    [TARGET, spender]
+  ])
+  expect(scope).toEqual({ kind: 'permit2', token: TARGET, spender })
+  expect(f.upstream.requests.some(({ payload }) => payload.method === 'eth_sendRawTransaction')).toBe(false)
+
+  const submitted = hash(807)
+  f.service.observeSubmitted(transaction, submitted)
+  f.permit2({ amount: 0n, expiration, backing: 75n })
+  await f.service.afterExecution(1, submitted, 'confirmed', {
+    transactionHash: submitted,
+    status: '0x1',
+    logs: [permit2Log('Lockdown', ACCOUNT, TARGET, spender)]
+  })
+  expect(f.service.list(ACCOUNT)).toMatchObject([{ status: 'current', amount: '0' }])
+})
+
+it('finds older Permit2 grants within one token search and withholds expiry-stale or unverified authority', async () => {
+  const grant = permit2Log('Permit', ACCOUNT, TARGET, spender, 100n, 1, 0n)
+  const relayed = f.tx(3, { from: outside, to: outside, input: '0x' })
+  f.receipts.get(relayed.hash).logs = [grant]
+  f.finalized(8)
+  f.head(10)
+  await expect(
+    f.scanner.approvalHistory({ account: ACCOUNT, chainId: 1, token: TARGET })
+  ).resolves.toMatchObject({ status: 'complete', matches: 1 })
+  expect(f.notifications).toEqual([])
+  const [entry] = f.service.list(ACCOUNT)
+  f.permit2({ amount: 100n, expiration: 1, backing: 200n })
+  await expect(f.service.refresh(ACCOUNT, [entry.id])).resolves.toMatchObject([
+    { amount: '100', permit2: { availableAmount: '0', expired: true } }
+  ])
+  await expect(f.service.prepareRevocation(ACCOUNT, entry.id)).rejects.toThrow('No allowance to revoke')
+  f.permit2({ amount: 100n, expiration: 2 ** 48 - 1, backing: 200n, code: '0x6000' })
+  await expect(f.service.refresh(ACCOUNT, [entry.id])).resolves.toMatchObject([{ status: 'unavailable' }])
+  await expect(f.service.prepareRevocation(ACCOUNT, entry.id)).rejects.toThrow('Allowance unavailable')
+})
+
+it('preserves standard approval results if the Permit2 history source is unavailable', async () => {
+  const approved = f.tx(3)
+  f.receipts.get(approved.hash).logs = [event(erc20Approval, 'Approval', [ACCOUNT, spender, 125n])]
+  f.refusePermit2LogQuery()
+  f.finalized(8)
+  await expect(
+    f.scanner.approvalHistory({ account: ACCOUNT, chainId: 1, token: TARGET })
+  ).resolves.toMatchObject({ status: 'partial', matches: 1 })
+  expect(f.service.list(ACCOUNT)).toMatchObject([{ token: TARGET, spender }])
+})
+
+it('finds older approvals across contracts without adding Activity or depending on an address index', async () => {
+  const standardCall = f.tx(12, { from: outside, to: TARGET, input: '0x' })
+  const permitCall = f.tx(13, { from: outside, to: outside, input: '0x' })
+  const standard = event(erc20Approval, 'Approval', [ACCOUNT, spender, 125n])
+  const operator = { ...event(nft, 'ApprovalForAll', [ACCOUNT, spender, true]), address: outside }
+  const foreign = event(erc20Approval, 'Approval', [outside, spender, 125n])
+  const relayed = permit2Log('Permit', ACCOUNT, TARGET, spender, 100n, 2000000000, 0n)
+  const standardLogs = [standard, standard, operator, foreign]
+  f.receipts.get(standardCall.hash).logs = standardLogs
+  f.receipts.get(permitCall.hash).logs = [relayed]
+  f.bloom(12, ...standardLogs)
+  f.bloom(13, relayed)
+  f.finalized(30)
+
+  const lookup = { account: ACCOUNT, chainId: 1 }
+  await expect(f.scanner.approvalHistory(lookup)).resolves.toEqual({
+    status: 'partial',
+    from: 11,
+    to: 30,
+    blocks: 20,
+    matches: 1
+  })
+  f.bulk(true)
+  await expect(f.scanner.approvalHistory(lookup)).resolves.toEqual({
+    status: 'complete',
+    from: 11,
+    to: 30,
+    blocks: 20,
+    matches: 3
+  })
+  expect(f.service.list(ACCOUNT)).toHaveLength(3)
+  expect(f.service.list(ACCOUNT)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ token: TARGET, spender, kind: 'permit2' }),
+      expect.objectContaining({ token: outside, spender, kind: 'nft-operator' })
+    ])
+  )
+  expect(f.service.list(ACCOUNT).find(({ kind }) => !kind)).toMatchObject({ token: TARGET, spender })
+  expect(f.storage.load().main.activity).toEqual([])
+  expect(f.notifications).toEqual([])
+  const filters = f.upstream.requests
+    .filter(({ payload }) => payload.method === 'eth_getLogs')
+    .map(({ payload }) => payload.params[0])
+  expect(filters).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ address: PERMIT2_ADDRESS, fromBlock: '0xb', toBlock: '0x1e' })
+    ])
+  )
+  expect(filters.flatMap(({ topics }) => topics[0])).not.toContain(id('Transfer(address,address,uint256)'))
 })
 
 it('does not save an approval when a receipt or final block check is inconsistent, and retries it', async () => {

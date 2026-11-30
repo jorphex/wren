@@ -5,6 +5,7 @@ import { EventEmitter } from 'stream'
 
 import { toTokenId } from '../../../resources/domain/balance'
 import { nodeWorkerEnvironment } from '../../worker/environment'
+import { recordBalanceDiagnostic, type BalanceWorkerStopReason } from './diagnostics'
 import {
   BALANCE_RPC_MAX_IN_FLIGHT,
   BALANCE_RPC_TIMEOUT_MS,
@@ -33,6 +34,9 @@ export default class BalancesWorkerController extends EventEmitter {
   private bootstrapTimeout: NodeJS.Timeout | undefined
   private heartbeat: NodeJS.Timeout | undefined
   private missedHeartbeats = 0
+  private readonly startedAt = performance.now()
+  private lastHeartbeatCheckAt = this.startedAt
+  private stopReason: BalanceWorkerStopReason | undefined
   private readonly rpcRequests = new Map<number, NodeJS.Timeout>()
 
   constructor() {
@@ -50,13 +54,14 @@ export default class BalancesWorkerController extends EventEmitter {
     })
 
     log.info('created balances worker, pid:', this.worker.pid)
+    recordBalanceDiagnostic(this.worker.pid, { type: 'worker-started', elapsedMs: 0 })
 
     // restart the worker if no ready event is received within a reasonable time frame
     this.bootstrapTimeout = setTimeout(() => {
       log.warn(
         `Balances worker with pid ${this.worker.pid} did not report as ready after ${BOOTSTRAP_TIMEOUT_SECONDS} seconds, killing worker`
       )
-      this.stopWorker()
+      this.stopWorker('bootstrap-timeout')
     }, BOOTSTRAP_TIMEOUT_SECONDS * 1000)
 
     this.worker.on('message', (value: unknown) => {
@@ -66,24 +71,31 @@ export default class BalancesWorkerController extends EventEmitter {
         return
       }
 
-      if (message.type === 'rpcRequest') {
-        log.debug(
-          `balances controller received RPC request ${message.id}: ${message.method} on chain ${message.chainId}`
-        )
-      } else {
-        log.debug(`balances controller received message: ${JSON.stringify(message)}`)
-      }
-
       switch (message.type) {
         case 'ready':
           if (!this.bootstrapTimeout) break
           this.clearBootstrapTimeout()
           log.info(`balances worker ready, pid: ${this.worker.pid}`)
+          this.lastHeartbeatCheckAt = performance.now()
+          recordBalanceDiagnostic(this.worker.pid, {
+            type: 'worker-ready',
+            elapsedMs: Math.round(this.lastHeartbeatCheckAt - this.startedAt)
+          })
           this.heartbeat = setInterval(() => this.checkHeartbeat(), HEARTBEAT_INTERVAL_MS)
           this.emit('ready')
           break
         case 'heartbeat':
+          recordBalanceDiagnostic(this.worker.pid, {
+            type: 'heartbeat-reply',
+            sinceCheckMs: Math.round(performance.now() - this.lastHeartbeatCheckAt),
+            unanswered: this.missedHeartbeats
+          })
           this.missedHeartbeats = 0
+          break
+        case 'scan-progress':
+        case 'rpc-worker-timeout':
+        case 'rpc-queue-timeouts':
+          recordBalanceDiagnostic(this.worker.pid, message)
           break
         case 'rpcRequest':
           this.handleRpcRequest(message)
@@ -103,6 +115,12 @@ export default class BalancesWorkerController extends EventEmitter {
     this.worker.on('close', (code, signal) => {
       // emitted after exit or error and when all stdio streams are closed
       log.warn(`balances worker exited with code ${code}, signal: ${signal}, pid: ${this.worker.pid}`)
+      recordBalanceDiagnostic(this.worker.pid, {
+        type: 'worker-closed',
+        reason: this.stopReason ?? 'exit',
+        code,
+        signal
+      })
       this.clearHeartbeat()
       this.clearBootstrapTimeout()
       this.clearRpcRequests()
@@ -114,19 +132,19 @@ export default class BalancesWorkerController extends EventEmitter {
 
     this.worker.on('disconnect', () => {
       log.warn(`balances worker disconnected`)
-      this.stopWorker()
+      this.stopWorker('disconnect')
     })
 
-    this.worker.on('error', (err) => {
-      log.warn(`balances worker sent error, pid: ${this.worker.pid}`, err)
-      this.stopWorker()
+    this.worker.on('error', () => {
+      log.warn(`balances worker sent error, pid: ${this.worker.pid}`)
+      this.stopWorker('error')
     })
   }
 
   close() {
     log.info(`closing worker controller`)
 
-    this.stopWorker()
+    this.stopWorker('shutdown')
   }
 
   isRunning() {
@@ -146,7 +164,11 @@ export default class BalancesWorkerController extends EventEmitter {
   }
 
   // private
-  private stopWorker(signal: NodeJS.Signals = 'SIGTERM') {
+  private stopWorker(reason: BalanceWorkerStopReason, signal: NodeJS.Signals = 'SIGTERM') {
+    if (!this.stopReason) {
+      this.stopReason = reason
+      recordBalanceDiagnostic(this.worker.pid, { type: 'worker-stopping', reason })
+    }
     this.clearHeartbeat()
 
     this.clearBootstrapTimeout()
@@ -161,8 +183,6 @@ export default class BalancesWorkerController extends EventEmitter {
 
   // sending messages
   private sendCommandToWorker(message: BalancesWorkerCommand) {
-    log.debug(`sending command ${message.command} to worker`)
-
     try {
       if (!this.isWorkerReachable()) {
         log.error(`attempted to send command "${message.command}" to worker but worker cannot be reached!`)
@@ -170,16 +190,27 @@ export default class BalancesWorkerController extends EventEmitter {
       }
 
       this.worker.send(message)
-    } catch (e) {
-      log.error(`unknown error sending command "${message.command}" to worker`, e)
+      if (message.command !== 'heartbeat' && message.command !== 'rpcResponse') {
+        recordBalanceDiagnostic(this.worker.pid, { type: 'scan-dispatched', command: message.command })
+      }
+    } catch {
+      log.error(`unknown error sending command "${message.command}" to worker`)
     }
   }
 
   private checkHeartbeat() {
+    const now = performance.now()
+    recordBalanceDiagnostic(this.worker.pid, {
+      type: 'heartbeat-check',
+      elapsedMs: Math.round(now - this.lastHeartbeatCheckAt),
+      unanswered: this.missedHeartbeats
+    })
+    this.lastHeartbeatCheckAt = now
+
     // Count missed replies over checks the parent actually ran.
     if (this.missedHeartbeats >= MAX_MISSED_HEARTBEATS) {
       log.warn(`balances worker missed ${this.missedHeartbeats} heartbeats, pid: ${this.worker.pid}`)
-      this.stopWorker('SIGKILL')
+      this.stopWorker('missed-heartbeats', 'SIGKILL')
       return
     }
     this.missedHeartbeats++
@@ -206,8 +237,15 @@ export default class BalancesWorkerController extends EventEmitter {
       return
     }
 
+    const startedAt = performance.now()
     const timer = setTimeout(() => {
       if (!this.rpcRequests.delete(request.id)) return
+      recordBalanceDiagnostic(this.worker.pid, {
+        type: 'rpc-parent-timeout',
+        id: request.id,
+        method: request.method,
+        elapsedMs: Math.round(performance.now() - startedAt)
+      })
       this.sendRpcResponse({
         id: request.id,
         error: { code: -32002, message: 'Balance RPC request timed out' }
@@ -227,8 +265,8 @@ export default class BalancesWorkerController extends EventEmitter {
         (response) => this.handleRpcResult(request.id, response),
         { type: 'ethereum', id: request.chainId }
       )
-    } catch (error) {
-      log.warn('balance RPC dispatch failed', error)
+    } catch {
+      log.warn('balance RPC dispatch failed')
       this.finishRpcRequest(request.id, {
         id: request.id,
         error: { code: -32603, message: 'Balance RPC request failed' }

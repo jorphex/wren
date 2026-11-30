@@ -34,8 +34,8 @@ async function preview(options = {}) {
       const response = await options.handle(payload, reviewedTransaction)
       if (response) return response
     }
-    if (method === 'net_version') return { result: '324' }
-    if (method === 'eth_chainId') return { result: '0x144' }
+    if (method === 'net_version') return { result: String(Number(reviewedTransaction.chainId)) }
+    if (method === 'eth_chainId') return { result: reviewedTransaction.chainId }
     if (method === 'eth_syncing') return { result: false }
     if (method === 'eth_getCode') return { result: '0x' }
     if (method === 'eth_simulateV1') return { error: options.simulateError || unsupported }
@@ -203,6 +203,93 @@ describe('ZKsync Era hash-only call tracing', () => {
     expect(result.status).toBe('succeeded')
     expect(result).not.toHaveProperty('callTrace')
     expect(requests.filter(({ method }) => method === 'eth_call')).toHaveLength(1)
+  })
+})
+
+describe.each([
+  ['Avalanche C', '0xa86a', false],
+  ['ZKsync Era', '0x144', true]
+])('%s fallback snapshot', (_network, chainId, prefetchesHeader) => {
+  it('uses the expected header ordering and binds execution to the returned block', async () => {
+    const headerRequested = Promise.withResolvers()
+    let snapshotStarted
+    const { result, requests } = await preview({
+      transaction: { chainId },
+      useHttpProvider: true,
+      async handle({ method }) {
+        if (method === 'eth_getBlockByNumber') {
+          headerRequested.resolve(true)
+          return { result: BLOCK }
+        }
+        if (method === 'eth_simulateV1') {
+          let timer
+          const serial = new Promise((resolve) => (timer = setTimeout(resolve, 300, false)))
+          snapshotStarted = await Promise.race([headerRequested.promise, serial])
+          clearTimeout(timer)
+          return { error: unsupported }
+        }
+        if (method === 'debug_traceCall') return { error: unsupported }
+      }
+    })
+    expect(snapshotStarted).toBe(prefetchesHeader)
+    expect(result).toMatchObject({
+      status: 'succeeded',
+      source: 'eth_call',
+      executionBlock: BLOCK,
+      advancedChecks: { status: 'partly-unavailable' }
+    })
+    expect(result).not.toHaveProperty('effects')
+    expect(requests.filter(({ method }) => method === 'eth_getBlockByNumber')).toHaveLength(1)
+    expect(requests.filter(({ method }) => method === 'eth_call')).toEqual([
+      expect.objectContaining({ params: [expect.objectContaining({ from: ACCOUNT, to: TARGET }), SELECTOR] })
+    ])
+  })
+
+  it('retains canonical trace events from a configured RPC that supplies them', async () => {
+    const { result } = await preview({ transaction: { chainId } })
+    expect(result.effects?.map(({ amount }) => amount)).toEqual(['7', '9', '11'])
+    expect(result.effectsEvidence).toEqual({
+      source: 'debug_traceCall',
+      blockHash: HASH,
+      blockNumber: BLOCK.number
+    })
+  })
+
+  it.each([
+    [
+      'succeeded',
+      { result: [{ calls: [{ status: '0x1', gasUsed: '0x5208', returnData: '0x', logs: [] }] }] }
+    ],
+    ['failed', { error: { code: -32005, message: 'Rate limit exceeded' } }]
+  ])('keeps a primary %s result independent of the header', async (status, simulationReply) => {
+    const corePublished = Promise.withResolvers()
+    let headerFinished = false
+    let headerFinishedAtCore
+    const { result, requests } = await preview({
+      transaction: { chainId },
+      onCoreResult() {
+        headerFinishedAtCore = headerFinished
+        corePublished.resolve()
+      },
+      async handle({ method }) {
+        if (method === 'eth_simulateV1') return simulationReply
+        if (method === 'eth_getBlockByNumber') {
+          let timer
+          const delayed = new Promise((resolve) => (timer = setTimeout(resolve, 500)))
+          await Promise.race([corePublished.promise, delayed])
+          clearTimeout(timer)
+          headerFinished = true
+          return { result: BLOCK }
+        }
+      }
+    })
+    expect(headerFinishedAtCore).toBe(false)
+    expect(result).toMatchObject({ source: 'eth_simulateV1', status })
+    expect(result).not.toHaveProperty('executionBlock')
+    expect(requests.some(({ method }) => method === 'eth_call')).toBe(false)
+    expect(
+      requests.filter(({ method }) => method === 'debug_traceCall').map(({ params }) => params[1])
+    ).toEqual(status === 'succeeded' ? ['latest', 'latest'] : [])
   })
 })
 

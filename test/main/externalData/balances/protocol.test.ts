@@ -56,6 +56,24 @@ describe('balances worker protocol', () => {
     ).toBeUndefined()
   })
 
+  it('accepts scan progress but rejects extra worker diagnostic payloads', () => {
+    const progress = {
+      type: 'scan-progress',
+      command: 'fetchTokenBalances',
+      stage: 'chain-settled',
+      scanId: 1,
+      elapsedMs: 5
+    }
+    expect(parseBalancesWorkerEvent(progress)).toEqual(progress)
+    expect(parseBalancesWorkerEvent({ ...progress, address: token.address })).toBeUndefined()
+    expect(parseBalancesWorkerEvent({ ...progress, stage: 'https://rpc.invalid/secret' })).toBeUndefined()
+    expect(parseBalancesWorkerEvent({ type: 'rpc-worker-timeout', id: 1, elapsedMs: 17_000 })).toEqual({
+      type: 'rpc-worker-timeout',
+      id: 1,
+      elapsedMs: 17_000
+    })
+  })
+
   it('accepts only bounded read-only RPC requests with an explicit canonical chain', () => {
     expect(
       parseBalancesWorkerEvent({
