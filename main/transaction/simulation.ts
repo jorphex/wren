@@ -16,6 +16,7 @@ import type { SimulationEffect } from './effects'
 import log from 'electron-log'
 
 const DEFAULT_TIMEOUT_MS = 15_000
+const ZKSYNC_ERA_CHAIN_ID = 324
 const MAX_ERROR_MESSAGE_LENGTH = 240
 const MAX_RETURN_DATA_BYTES = 128 * 1024
 const MAX_WALLET_CALLS = 16
@@ -1108,7 +1109,8 @@ async function readPrestateTrace(
     }
 
     const unsupported =
-      isUnsupportedMethod(error) || (targetChain.id === 324 && rejectsEraTraceBlockObject(error))
+      isUnsupportedMethod(error) ||
+      (targetChain.id === ZKSYNC_ERA_CHAIN_ID && rejectsEraTraceBlockObject(error))
     return {
       nativeBalanceChanges: {
         status: unsupported ? 'unavailable' : 'failed',
@@ -1269,7 +1271,7 @@ async function readCallTrace(
   let result = response.result
   if (era) {
     if (
-      targetChain.id !== 324 ||
+      targetChain.id !== ZKSYNC_ERA_CHAIN_ID ||
       !block ||
       returnData === undefined ||
       parseBalance(call['value'] ?? '0x0') !== 0n ||
@@ -1650,7 +1652,13 @@ async function simulateExecution(
     ]
   }
 
-  const simulateOutcome = await requestRpc(send, simulatePayload, targetChain, timeoutMs)
+  const remaining = () => Math.max(0, timeoutMs - (Date.now() - startedAt))
+  const simulateRequest = requestRpc(send, simulatePayload, targetChain, timeoutMs)
+  // On Era, overlap the bounded header read with the simulation request.
+  // Only an explicit unsupported reply uses the prefetched header.
+  const fallbackBlock =
+    targetChain.id === ZKSYNC_ERA_CHAIN_ID ? readExecutionBlock(send, targetChain, remaining()) : undefined
+  const simulateOutcome = await simulateRequest
   if ('timedOut' in simulateOutcome) {
     return { status: 'failed', source: 'eth_simulateV1', reason: 'RPC execution check timed out' }
   }
@@ -1679,8 +1687,7 @@ async function simulateExecution(
     return errorResult('eth_simulateV1', simulateError)
   }
 
-  const remaining = () => Math.max(0, timeoutMs - (Date.now() - startedAt))
-  let executionBlock = await readExecutionBlock(send, targetChain, remaining())
+  let executionBlock = await (fallbackBlock ?? readExecutionBlock(send, targetChain, remaining()))
   const callPayload: JSONRPCRequestPayload = {
     id: 1,
     jsonrpc: '2.0',
