@@ -73,12 +73,14 @@ import { wakeContractVerificationPollingForActiveResult } from './contractVerifi
 import { createSecretClipboard } from './security/secretClipboard'
 import activityDetails from './activity/detailsRuntime'
 import { createTokenDiscovery, createTokenDiscoveryRPC, type DiscoveryScope } from './tokenDiscovery'
+import { configureBalanceDiagnostics } from './externalData/balances/diagnostics'
 import { toTokenId } from '../resources/domain/balance'
 import type { Chain as StoredChain, Token } from './store/state'
 import type { AccountActivityCursor } from './store/state/types/accountActivity'
 
 const isDev = process.env.NODE_ENV === 'development'
 assertSandboxEnabled(app.commandLine)
+configureBalanceDiagnostics(app.getPath('userData'))
 provider.registerNativeMaxRevalidator(revalidateNativeMaxBeforeSign)
 
 if (process.platform === 'linux') {

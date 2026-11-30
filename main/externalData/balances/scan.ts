@@ -72,8 +72,8 @@ export default function (eth: EthereumProvider) {
       })
 
       return { ...createBalance(rawBalance, decimals), chainId }
-    } catch (e) {
-      log.error(`error loading native currency balance for chain id: ${chainId}`, e)
+    } catch {
+      log.error('error loading native currency balance')
       return { balance: '0x0', displayBalance: '0.0', chainId }
     }
   }
@@ -103,8 +103,8 @@ export default function (eth: EthereumProvider) {
           ...token,
           ...createBalance(rawBalance, token.decimals)
         }
-      } catch (e) {
-        log.warn(`could not load balance for token with address ${token.address}`, e)
+      } catch {
+        log.warn('could not load token balance')
         return undefined
       }
     })

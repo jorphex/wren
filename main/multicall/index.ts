@@ -56,17 +56,17 @@ function buildCallData<R, T>(calls: Call<R, T>[]) {
   })
 }
 
-function getResultData(results: BytesLike, call: string[], target: string) {
+function getResultData(results: BytesLike, call: string[]) {
   const [fnSignature] = call
   if (!fnSignature) throw new Error('multicall function signature is required')
   const callInterface = getInterface(fnSignature)
   const fnName = getFunctionNameFromSignature(fnSignature)
   try {
     return callInterface.decodeFunctionResult(fnName, results)
-  } catch (e) {
+  } catch {
     // Some token contracts return successful calls with malformed returndata.
     // Keep that contract isolated from the rest of the multicall batch.
-    log.verbose(`Failed to decode ${fnName}`, { target, results })
+    log.verbose('failed to decode multicall result')
     return undefined
   }
 }
@@ -100,10 +100,10 @@ async function aggregate<R, T>(calls: Call<R, T>[], config: MulticallConfig): Pr
     throw new Error(`multicall aggregate returned ${returndata.length} results for ${calls.length} calls`)
   }
 
-  return calls.map(({ call, returns, target }, i) => {
+  return calls.map(({ call, returns }, i) => {
     const result = returndata[i]
     if (result === undefined) throw new Error(`multicall aggregate omitted result ${i}`)
-    const resultData = getResultData(result, call, target)
+    const resultData = getResultData(result, call)
     if (!resultData) return { success: false, returnValues: [] }
 
     return { success: true, returnValues: returns.map((handler, j) => handler(resultData[j])) }
@@ -119,7 +119,7 @@ async function tryAggregate<R, T>(calls: Call<R, T>[], config: MulticallConfig) 
     throw new Error(`multicall tryAggregate returned ${results.length} results for ${calls.length} calls`)
   }
 
-  return calls.map(({ call, returns, target }, i) => {
+  return calls.map(({ call, returns }, i) => {
     const result = results[i]
     if (!Array.isArray(result)) throw new Error(`multicall tryAggregate omitted result ${i}`)
     const [success, returndata] = result
@@ -129,7 +129,7 @@ async function tryAggregate<R, T>(calls: Call<R, T>[], config: MulticallConfig) 
     }
 
     if (returndata === undefined) throw new Error(`multicall tryAggregate result ${i} omitted returndata`)
-    const resultData = getResultData(returndata, call, target)
+    const resultData = getResultData(returndata, call)
     if (!resultData) return { success: false, returnValues: [] }
 
     return { success: true, returnValues: returns.map((handler, j) => handler(resultData[j])) }
@@ -168,13 +168,8 @@ export default function (chainId: number, eth: EthereumProvider) {
 
           try {
             fetchResults[batchIndex] = await call(batchCalls)
-          } catch (e) {
-            log.error(
-              `multicall error (batch ${batchStart}-${batchEnd}), chainId: ${chainId}, first call: ${JSON.stringify(
-                calls[batchStart]
-              )}`,
-              e
-            )
+          } catch {
+            log.error(`multicall error (batch ${batchIndex + 1}/${numBatches})`)
             fetchResults[batchIndex] = batchCalls.map(() => ({ success: false, returnValues: [] }))
           }
         }

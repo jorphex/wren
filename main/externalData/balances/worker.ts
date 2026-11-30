@@ -18,6 +18,7 @@ import {
   BALANCE_RPC_RESPONSE_GRACE_MS,
   BalanceRpcRequest,
   BalanceRpcResponse,
+  BalanceScanCommand,
   BalancesWorkerEvent,
   parseBalancesWorkerCommand,
   parseBalancesWorkerEvent
@@ -54,6 +55,7 @@ class BalanceRpcError extends Error {
 
 class ParentRpcProvider {
   private nextRequestId = 0
+  private queueTimeouts = 0
   private readonly pending = new Map<number, PendingRpcRequest>()
   private readonly queued: QueuedRpcRequest[] = []
 
@@ -88,12 +90,22 @@ class ParentRpcProvider {
           const index = this.queued.indexOf(queued)
           if (index < 0) return
           this.queued.splice(index, 1)
+          this.recordQueueTimeout()
           reject(new BalanceRpcError(-32002, 'Balance RPC queue timed out'))
         }, BALANCE_RPC_QUEUE_TIMEOUT_MS)
       } as QueuedRpcRequest
       this.queued.push(queued)
       this.drainQueue()
     }) as Promise<T>
+  }
+
+  private recordQueueTimeout() {
+    if (this.queueTimeouts++ > 0) return
+    // A burst of expiring queued reads produces one diagnostic.
+    setImmediate(() => {
+      sendToMainProcess({ type: 'rpc-queue-timeouts', count: this.queueTimeouts })
+      this.queueTimeouts = 0
+    })
   }
 
   handleResponse(response: BalanceRpcResponse) {
@@ -146,10 +158,16 @@ class ParentRpcProvider {
 
       // The parent owns the RPC deadline. This watchdog also allows time for
       // its timeout response to cross a busy IPC channel.
+      const startedAt = performance.now()
       const timer = setTimeout(() => {
         const pending = this.pending.get(id)
         if (!pending) return
         this.pending.delete(id)
+        sendToMainProcess({
+          type: 'rpc-worker-timeout',
+          id,
+          elapsedMs: Math.round(performance.now() - startedAt)
+        })
         pending.reject(new BalanceRpcError(-32002, 'Balance RPC request timed out'))
         this.drainQueue()
       }, BALANCE_RPC_TIMEOUT_MS + BALANCE_RPC_RESPONSE_GRACE_MS)
@@ -192,8 +210,8 @@ function sendToMainProcess(data: BalancesWorkerEvent) {
   if (process.send && process.connected) {
     try {
       return process.send(data)
-    } catch (error) {
-      log.error('could not send to main process', error)
+    } catch {
+      log.error('could not send to main process')
       return undefined
     }
   }
@@ -207,8 +225,8 @@ async function updateBlacklist(address: Address, chains: number[]) {
   try {
     const blacklistTokens = tokenLoader.getBlacklist(chains)
     sendToMainProcess({ type: 'tokenBlacklist', address, tokens: blacklistTokens })
-  } catch (e) {
-    log.error('error updating token blacklist', e)
+  } catch {
+    log.error('error updating token blacklist')
   }
 }
 
@@ -228,7 +246,12 @@ function sameTokenMetadata(left: Token, right: Token) {
   )
 }
 
-async function loadTokenBalances(address: Address, tokens: Token[], kind: 'discovery' | 'tracked') {
+async function loadTokenBalances(
+  address: Address,
+  tokens: Token[],
+  kind: 'discovery' | 'tracked',
+  onChainSettled: () => void
+) {
   const byChain = new Map<number, Token[]>()
   for (const token of tokens) {
     const chainTokens = byChain.get(token.chainId) || []
@@ -270,45 +293,61 @@ async function loadTokenBalances(address: Address, tokens: Token[], kind: 'disco
         }
       } finally {
         tokenReadsInFlight.delete(key)
+        onChainSettled()
       }
     })
   )
 }
 
-async function tokenBalanceScan(address: Address, tokensToOmit: Token[] = [], chains: number[]) {
-  try {
-    // for chains that support multicall, we can attempt to load every token that we know about,
-    // for all other chains we need to call each contract individually so don't scan every contract
-    const omitSet = new Set(tokensToOmit.map(toTokenId))
-    const eligibleChains = chains.filter((chainId) => chainSupportsScan(chainId, 'discovery'))
-    const tokenList = tokenLoader.getTokens(eligibleChains)
-    const tokens = tokenList.filter((token) => !omitSet.has(toTokenId(token)))
+function tokenBalanceScan(
+  address: Address,
+  tokensToOmit: Token[],
+  chains: number[],
+  onChainSettled: () => void
+) {
+  // Only chains with multicall can scan the full catalog without individual contract requests.
+  const omitSet = new Set(tokensToOmit.map(toTokenId))
+  const eligibleChains = chains.filter((chainId) => chainSupportsScan(chainId, 'discovery'))
+  const tokenList = tokenLoader.getTokens(eligibleChains)
+  const tokens = tokenList.filter((token) => !omitSet.has(toTokenId(token)))
 
-    await loadTokenBalances(address, tokens, 'discovery')
-  } catch (e) {
-    log.error('error scanning for token balances', e)
-  }
+  return loadTokenBalances(address, tokens, 'discovery', onChainSettled)
 }
 
-async function fetchTokenBalances(address: Address, tokens: Token[]) {
-  try {
-    const blacklistSet = new Set(tokenLoader.getBlacklist().map(toTokenId))
-    const filteredTokens = tokens.filter(
-      (token) => isYearnSystemToken(token) || !blacklistSet.has(toTokenId(token))
-    )
-    await loadTokenBalances(address, filteredTokens, 'tracked')
-  } catch (e) {
-    log.error('error fetching token balances', e)
-  }
+function fetchTokenBalances(address: Address, tokens: Token[], onChainSettled: () => void) {
+  const blacklistSet = new Set(tokenLoader.getBlacklist().map(toTokenId))
+  const filteredTokens = tokens.filter(
+    (token) => isYearnSystemToken(token) || !blacklistSet.has(toTokenId(token))
+  )
+  return loadTokenBalances(address, filteredTokens, 'tracked', onChainSettled)
 }
 
 async function chainBalanceScan(address: string, chains: { chainId: number; decimals: number }[]) {
-  try {
-    const chainBalances = await balances.getCurrencyBalances(address, chains)
+  const chainBalances = await balances.getCurrencyBalances(address, chains)
+  sendToMainProcess({ type: 'chainBalances', balances: chainBalances, address })
+}
 
-    sendToMainProcess({ type: 'chainBalances', balances: chainBalances, address })
-  } catch (e) {
-    log.error('error scanning chain balance', e)
+let nextScanId = 0
+
+async function runScan(command: BalanceScanCommand, scan: (onChainSettled: () => void) => Promise<void>) {
+  nextScanId = (nextScanId % Number.MAX_SAFE_INTEGER) + 1
+  const scanId = nextScanId
+  const startedAt = performance.now()
+  const progress = (stage: 'started' | 'chain-settled' | 'finished' | 'failed') =>
+    sendToMainProcess({
+      type: 'scan-progress',
+      command,
+      scanId,
+      stage,
+      elapsedMs: Math.round(performance.now() - startedAt)
+    })
+  progress('started')
+  try {
+    await scan(() => progress('chain-settled'))
+    progress('finished')
+  } catch {
+    progress('failed')
+    log.error(`balance scan failed: ${command}`)
   }
 }
 
@@ -324,12 +363,6 @@ process.on('message', (value: unknown) => {
     return
   }
 
-  if (message.command === 'rpcResponse') {
-    log.debug(`received balance RPC response ${message.args[0].id}`)
-  } else {
-    log.debug(`received message: ${message.command} [${message.args}]`)
-  }
-
   switch (message.command) {
     case 'heartbeat':
       sendToMainProcess({ type: 'heartbeat' })
@@ -338,21 +371,21 @@ process.on('message', (value: unknown) => {
       rpcProvider.handleResponse(message.args[0])
       break
     case 'updateChainBalance':
-      void chainBalanceScan(...message.args)
+      void runScan(message.command, () => chainBalanceScan(...message.args))
       break
     case 'fetchTokenBalances':
-      void fetchTokenBalances(...message.args)
+      void runScan(message.command, (settled) => fetchTokenBalances(...message.args, settled))
       break
     case 'tokenBalanceScan': {
       const [address, tokensToOmit, chains] = message.args
       void updateBlacklist(address, chains)
-      void tokenBalanceScan(address, tokensToOmit, chains)
+      void runScan(message.command, (settled) => tokenBalanceScan(address, tokensToOmit, chains, settled))
       break
     }
   }
 })
 
-void start().catch((error) => {
-  log.error('could not start balances worker', error)
+void start().catch(() => {
+  log.error('could not start balances worker')
   process.exit(1)
 })

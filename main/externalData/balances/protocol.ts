@@ -64,6 +64,32 @@ const BalanceRpcResponseSchema = z.union([BalanceRpcResultSchema, BalanceRpcErro
 
 const AddressSchema = z.string()
 const ChainIdsSchema = z.array(z.number().int().nonnegative())
+const BalanceScanCommandSchema = z.enum(['updateChainBalance', 'fetchTokenBalances', 'tokenBalanceScan'])
+const ElapsedMsSchema = z.number().int().nonnegative()
+const BalanceWorkerDiagnosticSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('scan-progress'),
+      command: BalanceScanCommandSchema,
+      scanId: RpcRequestIdSchema,
+      stage: z.enum(['started', 'chain-settled', 'finished', 'failed']),
+      elapsedMs: ElapsedMsSchema
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('rpc-worker-timeout'),
+      id: RpcRequestIdSchema,
+      elapsedMs: ElapsedMsSchema
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('rpc-queue-timeouts'),
+      count: z.number().int().positive().max(BALANCE_RPC_MAX_QUEUED)
+    })
+    .strict()
+])
 const NativeCurrencyTargetsSchema = z.array(
   z.object({ chainId: z.number().int().positive(), decimals: z.number().int().min(0).max(255) }).strict()
 )
@@ -133,6 +159,7 @@ const BalancesWorkerCommandSchema = z.discriminatedUnion('command', [
 
 const BalancesWorkerEventSchema = z.union([
   BalanceRpcRequestSchema,
+  BalanceWorkerDiagnosticSchema,
   z.discriminatedUnion('type', [
     z.object({ type: z.literal('ready') }),
     z.object({ type: z.literal('heartbeat') }),
@@ -157,10 +184,13 @@ const BalancesWorkerEventSchema = z.union([
 export type BalancesWorkerCommand = z.infer<typeof BalancesWorkerCommandSchema>
 export type BalanceRpcRequest = z.infer<typeof BalanceRpcRequestSchema>
 export type BalanceRpcResponse = z.infer<typeof BalanceRpcResponseSchema>
+export type BalanceScanCommand = z.infer<typeof BalanceScanCommandSchema>
+export type BalanceWorkerDiagnostic = z.infer<typeof BalanceWorkerDiagnosticSchema>
 export type BalancesWorkerEvent =
   | { type: 'ready' }
   | { type: 'heartbeat' }
   | BalanceRpcRequest
+  | BalanceWorkerDiagnostic
   | { type: 'tokenBalances'; address: Address; balances: TokenBalance[] }
   | { type: 'tokenBlacklist'; address: Address; tokens: Token[] }
   | { type: 'chainBalances'; address: Address; balances: CurrencyBalance[] }
