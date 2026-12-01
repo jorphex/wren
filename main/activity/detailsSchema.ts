@@ -40,6 +40,7 @@ export const ActivityTransactionActionSchema = z
       .optional(),
     method: z.string().min(1).max(128).optional(),
     signature: z.string().min(1).max(256).optional(),
+    wethAction: z.enum(['wrap', 'unwrap']).optional(),
     arguments: z.array(ActivityActionArgumentSchema).max(MAX_SAFE_ARGUMENTS),
     argumentsTruncated: z.boolean().optional(),
     assetChanges: z.array(ActivityAssetChangeSchema).max(100).optional(),

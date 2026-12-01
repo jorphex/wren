@@ -10,6 +10,7 @@ export function createAccountActivityRPC(...args: Parameters<typeof createChainE
       case 'eth_getBlockReceipts':
       case 'eth_getLogs':
       case 'eth_getTransactionReceipt':
+      case 'eth_call':
         return request(chainId, method, params)
       default:
         return Promise.reject(new Error('Invalid Activity RPC method'))

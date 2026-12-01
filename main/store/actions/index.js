@@ -20,6 +20,23 @@ const {
 const supportedNetworkTypes = ['ethereum']
 const { pruneObservedTokenApprovals } = require('../../../resources/domain/tokenApprovals')
 
+function mergeAccountActivity(activity, entries) {
+  const current = new Map(activity.map((entry) => [entry.id, entry]))
+  for (const entry of entries) {
+    const saved = current.get(entry.id)
+    // History can reread the same receipt without repeating the live balance proof.
+    if (
+      entry.observed?.action === 'token-event' &&
+      saved?.observed?.action === 'received-token' &&
+      saved.observed.blockHash === entry.observed.blockHash &&
+      saved.outcome === entry.outcome
+    )
+      continue
+    current.set(entry.id, entry)
+  }
+  return pruneActivity([...current.values()])
+}
+
 function switchChainForOrigins(origins, oldChainId, newChainId) {
   Object.entries(origins).forEach(([origin, { chain }]) => {
     if (oldChainId === chain.id) {
@@ -302,20 +319,14 @@ module.exports = {
           ? { ...entry, outcome: 'reorged' }
           : entry
       )
-      const ids = new Set(entries.map((entry) => entry.id))
-      return pruneActivity([...entries, ...updated.filter((entry) => !ids.has(entry.id))])
+      return mergeAccountActivity(updated, entries)
     })
     u('main.accountActivityCursors', (cursors = {}) => ({ ...cursors, [chainId]: cursor }))
   },
   commitHistoricalActivity: (u, entries, approvals) => {
     if (approvals !== undefined)
       u('main.observedTokenApprovals', () => pruneObservedTokenApprovals(approvals))
-    if (entries.length) {
-      const ids = new Set(entries.map((entry) => entry.id))
-      u('main.activity', (activity = []) =>
-        pruneActivity([...entries, ...activity.filter((entry) => !ids.has(entry.id))])
-      )
-    }
+    if (entries.length) u('main.activity', (activity = []) => mergeAccountActivity(activity, entries))
   },
   recordActivity: (u, entry) => {
     u('main.activity', (activity = []) => {

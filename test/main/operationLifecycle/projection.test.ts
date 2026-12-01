@@ -7,14 +7,15 @@ import { OperationLifecycleLedger } from '../../../main/operationLifecycle/ledge
 
 const mocks = {
   recordActivity: jest.fn(),
-  notify: jest.fn(() => true)
+  notify: jest.fn(() => true),
+  notifyMined: jest.fn()
 }
 
 jest.mock('../../../main/store/action', () => ({
   requireStoreAction: () => mocks.recordActivity
 }))
 jest.mock('../../../main/notifications/transaction', () => ({
-  notifyWalletActivity: (...args: unknown[]) => mocks.notify(...args)
+  notifyPendingWalletActivity: (...args: unknown[]) => mocks.notify(...args)
 }))
 
 import {
@@ -56,7 +57,12 @@ const fixture = (
   )
   return {
     ledger,
-    projection: new OperationLifecycleProjection(ledger, recordReference, activityClearedAt),
+    projection: new OperationLifecycleProjection(
+      ledger,
+      recordReference,
+      activityClearedAt,
+      mocks.notifyMined
+    ),
     persisted: () => persisted
   }
 }
@@ -64,6 +70,7 @@ const fixture = (
 beforeEach(() => {
   mocks.recordActivity.mockReset()
   mocks.notify.mockReset().mockReturnValue(true)
+  mocks.notifyMined.mockReset()
 })
 
 test('projects one stable privacy-only row for every lifecycle state', () => {
@@ -156,7 +163,10 @@ test.each([
     restarted.project(current.id, now + 4, true, true)
 
     expect(mocks.notify).toHaveBeenCalledTimes(1)
-    expect(mocks.notify).toHaveBeenCalledWith(current.id, current.account, 'long-pending')
+    expect(mocks.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ id: current.id, account: current.account }),
+      'long-pending'
+    )
     expect(ledger.listStored()[0]?.notification.longPendingShownAt).toBe(now + 3)
     expect(ledger.listStored()[0]?.updatedAt).toBe(10)
   }
@@ -187,7 +197,10 @@ test('uses broadcast-neutral long-pending copy after pre-invocation recovery and
   restarted.project(current.id, now + 1, true, true)
 
   expect(mocks.notify).toHaveBeenCalledTimes(1)
-  expect(mocks.notify).toHaveBeenCalledWith(current.id, current.account, 'long-pending-broadcasting')
+  expect(mocks.notify).toHaveBeenCalledWith(
+    expect.objectContaining({ id: current.id, account: current.account }),
+    'long-pending-broadcasting'
+  )
 })
 
 test.each([
@@ -201,8 +214,8 @@ test.each([
   projection.project(current.id, 21)
   new OperationLifecycleProjection(ledger).project(current.id, 22)
 
-  expect(mocks.notify).toHaveBeenCalledTimes(1)
-  expect(mocks.notify).toHaveBeenCalledWith(current.id, current.account, notice)
+  expect(mocks.notifyMined).toHaveBeenCalledTimes(1)
+  expect(mocks.notifyMined).toHaveBeenCalledWith(current, notice)
   expect(ledger.listStored()[0]?.notification.terminalHandledAt).toBe(21)
   expect(ledger.listStored()[0]?.updatedAt).toBe(20)
 })

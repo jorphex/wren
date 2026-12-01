@@ -318,11 +318,17 @@ test.each([
 )
 
 test('an ordinary canonical receipt publishes a terminal outcome instead of pending evidence', async () => {
-  const subject = fixture(operation(), canonical('0x1', '0x5'))
+  const subject = fixture(operation(), {
+    ...canonical('0x1', '0x5'),
+    'eth_getBlockByNumber:0x5': { number: '0x5', hash: blockHash, timestamp: '0x10' }
+  })
   await subject.reconciler.reconcile(operation().id, 20)
   expect(subject.observer).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      current: expect.objectContaining({ state: 'confirmed' }),
+      current: expect.objectContaining({
+        state: 'confirmed',
+        receipt: expect.objectContaining({ blockTime: 16_000 })
+      }),
       confirmations: 1,
       pendingEvidence: false
     })

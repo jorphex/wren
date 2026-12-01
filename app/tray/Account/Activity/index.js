@@ -92,8 +92,19 @@ const activityEntryMeta = (entry) => {
   return entry.observed ? { ...meta, label: observedActivityLabels[entry.observed.action] } : meta
 }
 
-export const activityOriginLabel = (origin, knownName) => {
-  if (origin === 'wren:external') return 'Outside Wren'
+const transactionActionLabel = (entry, action) => {
+  if (action?.wethAction) return observedActivityLabels[action.wethAction]
+  if (entry.observed) {
+    const observedAction = entry.observed.action
+    if (observedAction === 'received' && action && (action.to !== entry.account || action.value === '0'))
+      return observedActivityLabels['token-event']
+    return observedActivityLabels[observedAction]
+  }
+  return action?.method ? sentenceLabel(action.method) : ACTION_KIND_LABELS[action?.kind]
+}
+
+export const activityOriginLabel = (origin, knownName, networkName) => {
+  if (origin === 'wren:external') return networkName ? `Observed on ${networkName}` : 'Observed on-chain'
   if (knownName) return getOriginDisplayName(knownName)
   const managedOriginName = getManagedOriginNameForId(origin)
   if (managedOriginName) return getOriginDisplayName(managedOriginName)
@@ -388,20 +399,20 @@ const ActivityRow = ({ entry, networkName, onOpen, originName, selected, nativeC
   }, [entry.id, entry.completedAt, entry.type])
   const action =
     evidence?.updatedAt === entry.completedAt && evidence?.actions?.length === 1 ? evidence.actions[0] : null
-  const actionLabel = action?.method ? sentenceLabel(action.method) : ACTION_KIND_LABELS[action?.kind]
+  const actionLabel = transactionActionLabel(entry, action)
   const amount =
     action?.kind === 'native-value-transfer' && Number.isInteger(nativeCurrency?.decimals)
       ? compactAssetAmount(action.value, nativeCurrency.decimals, nativeCurrency.symbol).display
       : ''
 
   const meta = activityEntryMeta(entry)
-  const origin = activityOriginLabel(entry.origin, originName)
+  const origin = activityOriginLabel(entry.origin, originName, networkName)
   const outcome = outcomePresentation(entry)
   return (
     <li className='activityItem' ref={rowRef}>
       <button
         type='button'
-        aria-label={`View ${meta.label} details from ${origin}`}
+        aria-label={`View ${entry.observed ? actionLabel : meta.label} details from ${origin}`}
         className={`activityRow${selected ? ' activityRowSelected' : ''}`}
         data-activity-id={entry.id}
         onClick={() => onOpen(entry.id)}
@@ -411,12 +422,12 @@ const ActivityRow = ({ entry, networkName, onOpen, originName, selected, nativeC
         </span>
         <span className='activityIdentity'>
           <span className='activityTitle'>
-            {(entry.observed && observedActivityLabels[entry.observed.action]) || actionLabel || meta.label}
+            {actionLabel || meta.label}
             {amount ? ` · ${hideBalances ? '••••' : amount}` : ''}
           </span>
           <span className='activityContext'>
             {origin}
-            {networkName ? ` · ${networkName}` : ''}
+            {networkName && entry.origin !== 'wren:external' ? ` · ${networkName}` : ''}
           </span>
         </span>
         <span className='activityResult' title={outcome.detail}>
@@ -457,7 +468,7 @@ const ActivityDetail = ({
   tokenFor
 }) => {
   const meta = activityEntryMeta(entry)
-  const origin = activityOriginLabel(entry.origin, originName)
+  const origin = activityOriginLabel(entry.origin, originName, networkName)
   const outcome = outcomePresentation(entry)
   const resolvedActions = actionEvidence?.success ? actionEvidence.actions : []
   const transactionHash =
@@ -484,15 +495,12 @@ const ActivityDetail = ({
         </span>
         <span className='activityDetailIdentity'>
           <span className='activityDetailTitle'>
-            {resolvedActions.length === 1
-              ? resolvedActions[0].method
-                ? sentenceLabel(resolvedActions[0].method)
-                : ACTION_KIND_LABELS[resolvedActions[0].kind]
-              : meta.label}
+            {(resolvedActions.length === 1 && transactionActionLabel(entry, resolvedActions[0])) ||
+              meta.label}
           </span>
           <span className='activityDetailContext'>
             {origin}
-            {networkName ? ` · ${networkName}` : ''}
+            {networkName && entry.origin !== 'wren:external' ? ` · ${networkName}` : ''}
           </span>
         </span>
         <span className={`activityDetailOutcome activityOutcome-${entry.outcome}`}>{outcome.label}</span>
@@ -515,7 +523,7 @@ const ActivityDetail = ({
         <h2>Details</h2>
         <dl className='activityDetailSummary'>
           <DetailRow>
-            <DetailValue label='App'>{origin}</DetailValue>
+            <DetailValue label={entry.origin === 'wren:external' ? 'Source' : 'App'}>{origin}</DetailValue>
             {networkName ? <DetailValue label='Network'>{networkName}</DetailValue> : null}
           </DetailRow>
           <DetailRow>
@@ -523,12 +531,18 @@ const ActivityDetail = ({
               {shortValue(account)}
             </DetailValue>
           </DetailRow>
-          <DetailRow>
-            <DetailValue label='Started'>{formatExactTime(entry.createdAt)}</DetailValue>
-            <DetailValue label={entry.createdAt === entry.completedAt ? 'Recorded' : 'Updated'}>
-              {formatExactTime(entry.completedAt)}
-            </DetailValue>
-          </DetailRow>
+          {entry.observed ? (
+            <DetailRow>
+              <DetailValue label='Block time'>{formatExactTime(entry.completedAt)}</DetailValue>
+            </DetailRow>
+          ) : (
+            <DetailRow>
+              <DetailValue label='Started'>{formatExactTime(entry.createdAt)}</DetailValue>
+              <DetailValue label={entry.createdAt === entry.completedAt ? 'Recorded' : 'Updated'}>
+                {formatExactTime(entry.completedAt)}
+              </DetailValue>
+            </DetailRow>
+          )}
         </dl>
       </section>
 

@@ -4866,7 +4866,7 @@ const scenarioMatrix = ({ includeReview = false } = {}) => {
       ...base,
       id: 'tray-account-external-activity-full-1',
       externalActivity: true,
-      requiredText: ['Received assets', 'Approve', 'Deposit', 'Outside Wren', 'Ethereum']
+      requiredText: ['Token event', 'Approve', 'Deposit', 'Observed on Ethereum']
     })
   }
   if (includeReview) {

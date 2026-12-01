@@ -46,6 +46,7 @@ import { accountNS } from '../../resources/domain/account'
 import { chainUsesOptimismFees } from '../../resources/utils/chains'
 import {
   MAX_UINT256,
+  blockTimeMilliseconds,
   normalizeTransactionQuantities,
   parseRpcQuantity,
   toRpcQuantity
@@ -228,6 +229,7 @@ type Eip7702Admission = Readonly<{
 type Eip7702Block = Readonly<{
   number: string
   hash: string
+  time: number | undefined
 }>
 
 type RequestWithId = [string, TransactionRequest]
@@ -417,7 +419,8 @@ export class Accounts extends EventEmitter {
   private updateEip7702Lifecycle(
     request: Eip7702RevokeRequest,
     state: OperationLifecycle['state'],
-    receipt?: TransactionReceipt
+    receipt?: TransactionReceipt,
+    blockTime?: number
   ) {
     if (!request.activityId) return
     const current = operationLifecycleLedger.get(request.activityId)
@@ -433,7 +436,8 @@ export class Accounts extends EventEmitter {
             transactionHash: transactionHash.toLowerCase(),
             blockHash: blockHash.toLowerCase(),
             blockNumber: receipt.blockNumber,
-            status
+            status,
+            ...(blockTime !== undefined && { blockTime })
           }
         : undefined
     const { receipt: _receipt, ...withoutReceipt } = current
@@ -1296,7 +1300,11 @@ export class Accounts extends EventEmitter {
     ) {
       throw new Error('Invalid EIP-7702 block response')
     }
-    return Object.freeze({ number, hash: hash.toLowerCase() })
+    return Object.freeze({
+      number,
+      hash: hash.toLowerCase(),
+      time: blockTimeMilliseconds(value['timestamp'])
+    })
   }
 
   private async monitorEip7702Revocation(
@@ -1413,7 +1421,7 @@ export class Accounts extends EventEmitter {
               ? 'Delegation still present; rechecking'
               : 'Delegation state unavailable; rechecking'
         account.update()
-        this.updateEip7702Lifecycle(request, 'confirming', receipt)
+        this.updateEip7702Lifecycle(request, 'confirming', receipt, canonicalReceiptBlock.time)
         this.scheduleEip7702Monitor(account, request, operationVersion)
         return
       }
@@ -1429,7 +1437,8 @@ export class Accounts extends EventEmitter {
       this.updateEip7702Lifecycle(
         request,
         result.revocationStatus === 'cleared' ? 'verified-clearance' : 'failed',
-        receipt
+        receipt,
+        canonicalReceiptBlock.time
       )
       if (request.activityId) operationLifecycleRuntime.release(request.activityId)
       account.releaseRequestReview(request.handlerId)

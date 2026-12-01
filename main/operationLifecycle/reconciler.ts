@@ -1,7 +1,11 @@
 import { getCreateAddress } from 'ethers'
 
 import { parseAccountCode } from '../../resources/domain/account/code'
-import { parseRpcQuantity, toRpcQuantity } from '../../resources/domain/transaction/quantity'
+import {
+  blockTimeMilliseconds,
+  parseRpcQuantity,
+  toRpcQuantity
+} from '../../resources/domain/transaction/quantity'
 import type { OperationLifecycle } from '../store/state/types/operationLifecycle'
 import type { OperationLifecycleLedger } from './ledger'
 import type { OperationLifecycleRpc } from './rpc'
@@ -10,7 +14,7 @@ import { BACKGROUND_SETTLEMENT_FALLBACK_CONFIRMATIONS } from './settlement'
 const HASH = /^0x[0-9a-fA-F]{64}$/u
 const EIP7702_CONFIRMATIONS_REQUIRED = 12n
 
-type BlockEvidence = Readonly<{ number: string; hash: string }>
+type BlockEvidence = Readonly<{ number: string; hash: string; time: number | undefined }>
 type ReceiptEvidence = Readonly<{
   transactionHash: string
   blockHash: string
@@ -48,7 +52,7 @@ const parseBlock = (value: unknown): BlockEvidence => {
   ) {
     throw new Error('Invalid block response')
   }
-  return Object.freeze({ number, hash: hash.toLowerCase() })
+  return Object.freeze({ number, hash: hash.toLowerCase(), time: blockTimeMilliseconds(value['timestamp']) })
 }
 
 const parseReceipt = (
@@ -344,7 +348,12 @@ export class OperationLifecycleReconciler {
 
       const confirmations = Number(evidence.confirmations)
       const detail = { confirmations, receipt: evidence.receipt.live, pendingEvidence: true }
-      const withReceipt = { ...operation, receipt: evidence.receipt.persisted, updatedAt: now }
+      const blockTime = evidence.receiptBlock.time ?? operation.receipt?.blockTime
+      const withReceipt = {
+        ...operation,
+        receipt: { ...evidence.receipt.persisted, ...(blockTime !== undefined && { blockTime }) },
+        updatedAt: now
+      }
       if (operation.kind === 'transaction') {
         const state = evidence.receipt.persisted.status === '0x1' ? 'confirmed' : 'failed'
         if (!isBackgroundSettlementCandidate(operation)) {

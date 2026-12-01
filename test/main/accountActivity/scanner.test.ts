@@ -1,4 +1,5 @@
 import { Interface } from 'ethers'
+import { createAccountActivityRPC } from '../../../main/accountActivity/rpc'
 import { createAccountActivityScanner, ACTIVITY_BLOCK_BATCH } from '../../../main/accountActivity/scanner'
 import { ActivityEntrySchema, type ActivityEntry } from '../../../main/store/state/types/activity'
 import {
@@ -15,11 +16,14 @@ const hex = (n: number) => `0x${n.toString(16)}`
 const hash = (n: number) => `0x${n.toString(16).padStart(64, '0')}`
 const abi = new Interface([
   'event Transfer(address indexed from,address indexed to,uint256 value)',
+  'event Deposit(address indexed dst,uint256 wad)',
+  'event Withdrawal(address indexed src,uint256 wad)',
   'function approve(address spender,uint256 amount)',
   'function deposit(uint256 assets,address receiver)',
   'function withdraw(uint256 amount)'
 ])
 function fixture() {
+  const blockTime = Math.floor(Date.now() / 1000) - 20
   let head = 2,
     enabled = true,
     cleared = 0
@@ -51,7 +55,7 @@ function fixture() {
         number: hex(number),
         hash: blockHash(number),
         parentHash: blockHash(number - 1),
-        timestamp: hex(1700000000 + number),
+        timestamp: hex(blockTime + Math.min(number, 20)),
         transactions: transactions.get(number) || []
       }
     }
@@ -73,6 +77,12 @@ function fixture() {
   const deps = {
     rpc,
     accounts: () => accounts,
+    isTrackedToken: jest.fn(() => false),
+    retainVerifiedTokenGain: jest.fn((entry: ActivityEntry) => {
+      if (entries.get(entry.id)?.observed?.action !== 'token-event') return false
+      entries.set(entry.id, entry)
+      return true
+    }),
     cursor: () => cursor,
     localActivity,
     commit,
@@ -89,7 +99,7 @@ function fixture() {
     logs: unknown[] = [],
     status = '0x1'
   ) {
-    const txHash = hash(number + 9000 + (transactions.get(number)?.length || 0))
+    const txHash = hash(number * 1000 + 9000 + (transactions.get(number)?.length || 0))
     const transaction = { hash: txHash, from, to, value: '0x1', input }
     transactions.set(number, [...(transactions.get(number) || []), transaction])
     receipts.set(txHash, {
@@ -160,8 +170,49 @@ test('discovers standard transfers from untracked contracts and merges events wi
   f.tx(3, outside, token, '0x12345678', [transfer(), transfer(outside, b)])
   f.head(5)
   await f.scanner.scan(1)
-  expect([...f.entries.values()].map((e) => e.observed?.action)).toEqual(['received'])
-  expect(f.notify).toHaveBeenCalledTimes(1)
+  expect([...f.entries.values()].map((e) => e.observed?.action)).toEqual(['token-event'])
+  expect(f.notify).not.toHaveBeenCalled()
+})
+
+test.each([
+  ['0x1234', 'token-event'],
+  ['gain', 'received-token'],
+  ['unchanged', 'token-event']
+])('uses block-bound balance evidence for a tracked incoming token (%s)', async (result, action) => {
+  const f = fixture()
+  f.deps.isTrackedToken.mockImplementation(() => true)
+  const original = f.deps.rpc
+  f.deps.rpc = async (chain, method, params) => {
+    if (method !== 'eth_call') return original(chain, method, params)
+    const block = params[1]
+    expect(block).toMatchObject({ requireCanonical: true })
+    if (result === '0x1234') return result
+    return hash(result === 'gain' && block.blockHash === hash(1003) ? 60 : 10)
+  }
+  const scanner = createAccountActivityScanner(f.deps)
+  await scanner.scan(8453)
+  f.tx(3, outside, token, '0x12345678', [transfer()])
+  f.head(5)
+  await scanner.scan(8453)
+  await jest.advanceTimersByTimeAsync(0)
+  expect([...f.entries.values()][0].observed?.action).toBe(action)
+  expect(f.notify).toHaveBeenCalledTimes(action === 'received-token' ? 1 : 0)
+})
+
+test.each([false, true])('records both canonical Base WETH conversions (stale: %s)', async (stale) => {
+  const f = fixture()
+  const weth = '0x4200000000000000000000000000000000000006'
+  await f.scanner.scan(8453)
+  f.tx(3, a, weth, '0xd0e30db062635f7237', [{ address: weth, ...abi.encodeEventLog('Deposit', [a, 1n]) }])
+  const unwrap = f.tx(4, a, weth, `${abi.encodeFunctionData('withdraw', [1n])}62635f7237`, [
+    { address: weth, ...abi.encodeEventLog('Withdrawal', [a, 1n]) }
+  ])
+  unwrap.value = '0x0'
+  f.head(6)
+  if (stale) jest.setSystemTime(Date.now() + 24 * 60 * 60 * 1000)
+  await f.scanner.scan(8453)
+  expect([...f.entries.values()].map((e) => e.observed?.action)).toEqual(['wrap', 'unwrap'])
+  expect(f.notify).toHaveBeenCalledTimes(stale ? 0 : 2)
 })
 test.each(['deposit', 'withdraw'])('recognises %s from an externally submitted call', async (method) => {
   const f = fixture()
@@ -287,4 +338,141 @@ test('shares transfer and approval log queries across a full block batch', async
       }
     ]
   ])
+})
+it('alerts on a tracked-token debit alongside an unrelated incoming token event', async () => {
+  const f = fixture()
+  f.deps.isTrackedToken.mockImplementation((chain, account, address) => address === token)
+  const scanner = createAccountActivityScanner(f.deps)
+  await scanner.scan(8453)
+  const dust = { ...transfer(outside, b), address: '0x' + 'f'.repeat(40) }
+  f.tx(3, outside, token, '0x12345678', [transfer(b, outside), dust])
+  f.head(5)
+  await scanner.scan(8453)
+  expect([...f.entries.values()].map(({ observed }) => observed.action)).toEqual(['sent'])
+  expect(f.notify).toHaveBeenCalledTimes(1)
+})
+
+it.each([50, 100])('keeps ambiguous receipts quiet when the block delta is %i', async (gain) => {
+  const f = fixture()
+  f.deps.isTrackedToken.mockReturnValue(true)
+  const original = f.deps.rpc
+  f.deps.rpc = async (chain, method, params) =>
+    method === 'eth_call'
+      ? hash(params[1].blockHash === hash(1003) ? gain : 0)
+      : original(chain, method, params)
+  const scanner = createAccountActivityScanner(f.deps)
+  await scanner.scan(8453)
+  f.tx(3, outside, token, '0x12345678', [transfer()])
+  f.tx(3, outside, token, '0x12345678', [transfer()])
+  f.head(5)
+  await scanner.scan(8453)
+  await jest.advanceTimersByTimeAsync(0)
+  expect(f.notify).not.toHaveBeenCalled()
+  expect([...f.entries.values()].map(({ observed }) => observed.action)).toEqual([
+    'token-event',
+    'token-event'
+  ])
+})
+
+it('commits and alerts on a fresh send while earlier token proofs are stalled', async () => {
+  const f = fixture()
+  f.deps.isTrackedToken.mockReturnValue(true)
+  const original = f.deps.rpc
+  const connection = {
+    send: (payload, callback, target) => {
+      if (payload.method === 'eth_call') return
+      original(target.id, payload.method, payload.params).then((result) =>
+        callback({ id: payload.id, jsonrpc: '2.0', result })
+      )
+    }
+  }
+  f.deps.rpc = createAccountActivityRPC(connection)
+  const scanner = createAccountActivityScanner(f.deps)
+  await scanner.scan(8453)
+  for (let i = 0; i < 3; i++) {
+    const contract = '0x' + (i + 4).toString().repeat(40)
+    f.tx(3, outside, contract, '0x12345678', [{ ...transfer(), address: contract }])
+  }
+  const fresh = f.tx(4, a, outside, '0x')
+  f.head(6)
+  const scan = scanner.scan(8453)
+  await jest.advanceTimersByTimeAsync(0)
+  expect(f.cursor()?.number).toBe(4)
+  expect(f.notify).toHaveBeenCalledTimes(1)
+  expect(f.notify.mock.calls[0]?.[0].observed?.hash).toBe(fresh.hash)
+  await jest.advanceTimersByTimeAsync(45_000)
+  await scan
+  expect(f.notify).toHaveBeenCalledTimes(1)
+})
+
+it('alerts on a direct ETH receipt with transaction attribution data', async () => {
+  const f = fixture()
+  await f.scanner.scan(8453)
+  f.tx(3, outside, b, '0x62635f72377968616973350b0080218021802180218021802180218021')
+  f.head(5)
+  await f.scanner.scan(8453)
+  expect([...f.entries.values()].map(({ observed }) => observed.action)).toEqual(['received'])
+  expect(f.notify).toHaveBeenCalledTimes(1)
+})
+
+test('verifies distinct tracked tokens in the background with bounded concurrency', async () => {
+  const f = fixture()
+  f.deps.isTrackedToken.mockReturnValue(true)
+  const original = f.deps.rpc
+  let pending = 0
+  let peak = 0
+  f.deps.rpc = async (chain, method, params) => {
+    if (method !== 'eth_call') return original(chain, method, params)
+    pending++
+    peak = Math.max(peak, pending)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    pending--
+    return hash(params[1].blockHash === hash(1003) ? 50 : 0)
+  }
+  const scanner = createAccountActivityScanner(f.deps)
+  await scanner.scan(8453)
+  for (let i = 0; i < 3; i++) {
+    const contract = '0x' + (i + 4).toString().repeat(40)
+    f.tx(3, outside, contract, '0x12345678', [{ ...transfer(), address: contract }])
+  }
+  f.head(5)
+  await scanner.scan(8453)
+  expect(f.cursor()?.number).toBe(3)
+  expect(f.notify).not.toHaveBeenCalled()
+  await jest.advanceTimersByTimeAsync(100)
+  expect(f.notify).toHaveBeenCalledTimes(3)
+  expect(peak).toBe(4)
+  expect([...f.entries.values()].every(({ observed }) => observed?.action === 'received-token')).toBe(true)
+})
+
+test.each(['cleared', 'reorged'])('a proof cannot publish a receipt after the row is %s', async (change) => {
+  const f = fixture()
+  f.deps.isTrackedToken.mockReturnValue(true)
+  const original = f.deps.rpc
+  let reorged = false
+  f.deps.rpc = async (chain, method, params) => {
+    if (method !== 'eth_call') {
+      const response = await original(chain, method, params)
+      if (reorged && method === 'eth_getBlockByNumber' && params[0] === '0x3')
+        return { ...response, hash: hash(2003) }
+      return response
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    return hash(params[1].blockHash === hash(1003) ? 50 : 0)
+  }
+  const scanner = createAccountActivityScanner(f.deps)
+  await scanner.scan(8453)
+  f.tx(3, outside, token, '0x12345678', [transfer()])
+  f.head(5)
+  await scanner.scan(8453)
+  if (change === 'cleared') {
+    f.clear(Date.now())
+    f.entries.clear()
+  } else {
+    reorged = true
+  }
+  await jest.advanceTimersByTimeAsync(50)
+  expect(f.deps.retainVerifiedTokenGain).not.toHaveBeenCalled()
+  expect(f.entries.size).toBe(change === 'cleared' ? 0 : 1)
+  expect(f.notify).not.toHaveBeenCalled()
 })

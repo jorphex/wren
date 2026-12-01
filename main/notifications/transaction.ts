@@ -1,17 +1,11 @@
-import { Notification } from 'electron'
-
 import store from '../store'
-import windows from '../windows'
-import { requireStoreAction } from '../store/action'
+import type { OperationLifecycle } from '../store/state/types/operationLifecycle'
+import type { WalletCallBatch } from '../store/state/types/walletCallBatch'
+import type { OperationLifecycleRpc } from '../operationLifecycle/rpc'
+import { Header, height } from '../accountActivity/evidence'
+import { showWalletActivityAlert, walletAlertsEnabled } from './walletActivity'
 
-export type WalletActivityNotificationOutcome =
-  'confirmed' | 'failed' | 'replaced' | 'long-pending' | 'long-pending-broadcasting'
-export type TransactionNotificationOutcome = WalletActivityNotificationOutcome | 'dropped'
-
-const copy: Record<WalletActivityNotificationOutcome, { title: string; body: string }> = {
-  confirmed: { title: 'Wallet activity confirmed', body: 'A submitted wallet activity completed.' },
-  failed: { title: 'Wallet activity failed', body: 'A submitted wallet activity did not complete.' },
-  replaced: { title: 'Wallet activity replaced', body: 'A submitted wallet activity was replaced.' },
+const pendingCopy = {
   'long-pending': {
     title: 'Wallet activity still pending',
     body: 'Wren is still checking a submitted wallet activity.'
@@ -22,51 +16,65 @@ const copy: Record<WalletActivityNotificationOutcome, { title: string; body: str
   }
 }
 
-const delivered = new Set<string>()
-const deliveryOrder: string[] = []
-const MAX_DELIVERED = 1024
-
-export function notifyTransactionOutcome(
-  activityId: string,
-  account: string,
-  outcome: TransactionNotificationOutcome
-) {
-  const normalizedOutcome = outcome === 'dropped' ? 'replaced' : outcome
-  const deliveryKey = `${activityId}:${normalizedOutcome.startsWith('long-pending') ? 'pending' : 'terminal'}`
-  if (
-    !activityId ||
-    delivered.has(deliveryKey) ||
-    !Notification ||
-    typeof Notification.isSupported !== 'function' ||
-    !Notification.isSupported() ||
-    store('main.transactionNotifications') === false ||
-    windows.isAnyWrenVisible()
-  ) {
-    return false
-  }
-
-  delivered.add(deliveryKey)
-  deliveryOrder.push(deliveryKey)
-  if (deliveryOrder.length > MAX_DELIVERED) {
-    const expired = deliveryOrder.shift()
-    if (expired) delivered.delete(expired)
-  }
-  const notification = new Notification(copy[normalizedOutcome])
-  notification.once('click', () => {
-    requireStoreAction('showAccountActivity')(account, activityId)
-    windows.showTray()
-  })
-  notification.show()
-  return true
+const minedTitles = {
+  confirmed: 'Transaction confirmed',
+  failed: 'Transaction failed',
+  replaced: 'Transaction replaced'
 }
 
-export const notifyWalletActivity = (
-  activityId: string,
-  account: string,
-  outcome: WalletActivityNotificationOutcome
-) => notifyTransactionOutcome(activityId, account, outcome)
+type PendingOutcome = keyof typeof pendingCopy
+export type MinedOutcome = keyof typeof minedTitles
 
-export function resetTransactionNotificationDeduplicationForTests() {
-  delivered.clear()
-  deliveryOrder.length = 0
+export function notifyPendingWalletActivity(operation: OperationLifecycle, outcome: PendingOutcome) {
+  return showWalletActivityAlert(operation, pendingCopy[outcome])
+}
+
+function receiptForAlert(operation: OperationLifecycle, outcome: MinedOutcome) {
+  const receipt = operation.receipt
+  if (receipt) return receipt.status === (outcome === 'confirmed' ? '0x1' : '0x0') ? receipt : undefined
+  if (operation.replacement) {
+    const replacement: OperationLifecycle | undefined = store(
+      'main.operationLifecycles',
+      operation.replacement.operationId
+    )
+    if (replacement?.account === operation.account && replacement.chainId === operation.chainId)
+      return replacement.receipt
+  }
+  if (!operation.walletCalls) return
+  const batches: Record<string, WalletCallBatch> = store('main.walletCallBatches') || {}
+  const batch = Object.values(batches).find(
+    (batch) =>
+      batch.operationId === operation.walletCalls?.batchOperationId &&
+      batch.account === operation.account &&
+      Number(BigInt(batch.chainId)) === operation.chainId &&
+      batch.callCount === 1
+  )
+  const singleReceipt = batch?.transactions[0]?.receipt
+  if (singleReceipt?.status === (outcome === 'confirmed' ? '0x1' : '0x0')) return singleReceipt
+  return undefined
+}
+
+const AlertBlock = Header.pick({ number: true, hash: true, timestamp: true })
+
+export function notifyMinedWalletActivity(
+  rpc: OperationLifecycleRpc,
+  operation: OperationLifecycle,
+  outcome: MinedOutcome
+) {
+  if (!walletAlertsEnabled()) return false
+  const receipt = receiptForAlert(operation, outcome)
+  if (!receipt) return false
+  const { chainId } = operation
+  const show = (blockTime: number) =>
+    showWalletActivityAlert(
+      { ...operation, outcome: operation.state, completedAt: operation.updatedAt },
+      { title: minedTitles[outcome], body: store('main.networks.ethereum', chainId, 'name') || '' },
+      { chainId, hash: receipt.transactionHash, blockTime }
+    )
+  if ('blockTime' in receipt && receipt.blockTime !== undefined) return show(receipt.blockTime)
+  return rpc(chainId, 'eth_getBlockByNumber', [receipt.blockNumber, false]).then((result) => {
+    const block = AlertBlock.parse(result)
+    if (block.hash !== receipt.blockHash || block.number !== receipt.blockNumber) return false
+    return show(height(block.timestamp) * 1000)
+  })
 }

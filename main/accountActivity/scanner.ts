@@ -12,6 +12,8 @@ import type {
 import type { TokenApprovalObservation } from '../../resources/domain/tokenApprovals'
 import { ACTIVITY_RETENTION_MS, type ActivityEntry } from '../store/state/types/activity'
 import { ACTIVITY_HISTORY_BLOCKS, APPROVAL_HISTORY_BLOCKS } from '../../resources/domain/activity/history'
+import { isRecentActivityBlock } from '../../resources/domain/activity/notifications'
+import { hasVerifiedTokenGain, tokenMovements, verifiedWethAction, type Transfer } from './assetEvidence'
 import type { ApprovalHistoryRequest, HistoryRequest, HistoryResult } from './historySchema'
 import {
   approvalFilter,
@@ -22,7 +24,8 @@ import {
   readEventCandidates,
   readLogs,
   readReceipt,
-  topicFor
+  topicFor,
+  type ActivityRpc
 } from './evidence'
 import {
   INCOMING_TOKEN_REFERENCE_TTL,
@@ -40,16 +43,24 @@ export function observedActivityId(chainId: number, account: string, hash: strin
   return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-5${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20)}`
 }
 type LocalActivity = { account: string; origin: string }
-type Transfer = Extract<SimulationEffect, { type: 'transfer' }>
 type ApprovalEffect = ObservedApprovalEvent['effect']
+type TokenGain = { entry: ActivityEntry & { observed: ObservedActivity }; gains: Array<[string, bigint]> }
+type TokenProof = TokenGain & {
+  rpc: ActivityRpc
+  block: { number: string; hash: string; parentHash: string }
+}
 type ScanPurpose =
   | { kind: 'live'; notified: string[]; incoming: (ref: IncomingTokenReference) => void; cutoff: number }
   | { kind: 'history'; limit: number; approvalsOnly: boolean }
 
 const MAX_HISTORY_TRANSACTIONS = 100
+const MAX_ACTIVE_TOKEN_PROOFS = 2
+const MAX_QUEUED_TOKEN_PROOFS = 16
 export interface ActivityScannerDependencies {
   rpc: (chainId: number, method: string, params: readonly unknown[]) => Promise<unknown>
   accounts: () => string[]
+  isTrackedToken?: (chainId: number, account: string, token: string) => boolean
+  retainVerifiedTokenGain?: (entry: ActivityEntry) => boolean
   cursor: (chainId: number) => AccountActivityCursor | undefined
   localActivity: (chainId: number, hash: string) => LocalActivity | undefined
   commit: (
@@ -68,6 +79,9 @@ export interface ActivityScannerDependencies {
 
 export function createAccountActivityScanner(deps: ActivityScannerDependencies) {
   const running = new Set<number>()
+  const isTrackedToken = deps.isTrackedToken
+  const tokenProofQueue: TokenProof[] = []
+  let activeTokenProofs = 0
   const chainRpc = (chainId: number) => {
     const check = () => {
       if (!deps.active()) throw new Error('Activity scanner stopped')
@@ -79,6 +93,38 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
       return value
     }
   }
+
+  async function verifyIncomingToken({ rpc, block, entry, gains }: TokenProof) {
+    try {
+      if (!(await hasVerifiedTokenGain(rpc, block, entry.account, gains))) return
+      if (!isRecentActivityBlock(entry.completedAt) || entry.completedAt <= deps.clearedAt()) return
+      const header = Header.parse(await rpc('eth_getBlockByNumber', [block.number, false]))
+      if (header.hash !== block.hash || header.number !== block.number) return
+      if (!isRecentActivityBlock(entry.completedAt) || entry.completedAt <= deps.clearedAt()) return
+      const verified = { ...entry, observed: { ...entry.observed, action: 'received-token' as const } }
+      if (deps.retainVerifiedTokenGain?.(verified)) deps.notify(verified)
+    } catch {
+      // Activity already retains the original event when optional proof is unavailable.
+    } finally {
+      activeTokenProofs--
+      startTokenProofs()
+    }
+  }
+
+  function startTokenProofs() {
+    while (activeTokenProofs < MAX_ACTIVE_TOKEN_PROOFS && tokenProofQueue.length) {
+      const job = tokenProofQueue.shift()!
+      if (
+        !deps.active() ||
+        !isRecentActivityBlock(job.entry.completedAt) ||
+        job.entry.completedAt <= deps.clearedAt()
+      )
+        continue
+      activeTokenProofs++
+      void verifyIncomingToken(job)
+    }
+  }
+
   async function scan(chainId: number): Promise<boolean> {
     if (running.has(chainId) || !deps.active()) return false
     running.add(chainId)
@@ -184,7 +230,7 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
         const number = height(evidence.block.number)
         const watched = accounts.filter((account) => number >= cursor!.watchFrom[account]!)
         if (watched.length && evidence.partial) throw new Error('Activity event evidence unavailable')
-        const { entries, approvals, events, notifications, notified } = await materialize(
+        const { entries, approvals, events, notifications, notified, tokenGains } = await materialize(
           rpc,
           chainId,
           evidence,
@@ -226,6 +272,11 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
           events
         )
         for (const entry of notifications) if (entry.completedAt > clearedAt) deps.notify(entry)
+        for (const proof of tokenGains) {
+          if (tokenProofQueue.length >= MAX_QUEUED_TOKEN_PROOFS) break
+          if (proof.gains.length) tokenProofQueue.push({ ...proof, rpc, block })
+        }
+        startTokenProofs()
       }
       return cursor.number < safeHead
     } finally {
@@ -258,10 +309,14 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
     let partial = evidence.partial || selected.length < candidates.size
     const timestamp = height(block.timestamp) * 1000
     if (!Number.isSafeInteger(timestamp)) throw new Error('Invalid activity timestamp')
+    const recent = !historical && isRecentActivityBlock(timestamp)
+    const verifyTokens = recent && isTrackedToken && deps.retainVerifiedTokenGain
     const events: ObservedApprovalEvent[] = []
     const entries: ActivityEntry[] = []
     const approvals: ObservedTokenApprovalCall[] = []
     const notifications: ActivityEntry[] = []
+    const tokenCandidates: TokenGain[] = []
+    const movementTransactions = new Map<string, string | null>()
     const notified = new Set(historical ? [] : purpose.notified)
     for (const hash of selected) {
       const tx = transactions.get(hash)
@@ -309,6 +364,11 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
         const transfers = effects.filter(
           (e): e is Transfer => e.type === 'transfer' && (e.from === account || e.to === account)
         )
+        const movements = verifyTokens ? tokenMovements(account, transfers) : undefined
+        for (const token of movements?.keys() || []) {
+          const key = `${account}:${token}`
+          movementTransactions.set(key, movementTransactions.has(key) ? null : hash)
+        }
         const approval = approvalEffects.some((effect) => effect.owner === account)
         if (!historical && timestamp > purpose.cutoff) {
           for (const effect of transfers) {
@@ -334,12 +394,10 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
         const observedTransaction = tx.from === account || tx.to === account || transfers.length > 0
         if (!observedTransaction && !approval) continue
         const outgoing = tx.from === account
-        let action: ObservedActivity['action'] =
-          outgoing ||
-          (!transfers.some((e) => e.to === account) && (tx.input !== '0x' || BigInt(tx.value) === 0n))
-            ? 'call'
-            : 'received'
+        let action: ObservedActivity['action'] = 'call'
+        const weth = outgoing && verifiedWethAction(chainId, tx, transfers)
         if (outgoing && tx.to === null) action = 'deploy'
+        else if (weth) action = weth
         else if (outgoing && tx.input === '0x' && BigInt(tx.value) > 0n)
           action = tx.to === account ? 'transfer' : 'sent'
         else if (outgoing && decoded.status === 'decoded') {
@@ -350,11 +408,21 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
             ['transfer', 'transferFrom', 'safeTransferFrom', 'safeBatchTransferFrom'].includes(decoded.method)
           )
             action = decoded.method === 'transfer' ? 'sent' : 'transfer'
-        } else if (!outgoing && !transfers.some((e) => e.to === account) && tx.to !== account) action = 'sent'
+        } else if (!outgoing && receipt.status === '0x1' && tx.to === account && BigInt(tx.value) > 0n)
+          action = 'received'
+        else if (!outgoing && transfers.length)
+          action = transfers.some(
+            (effect) =>
+              effect.from === account &&
+              effect.to !== account &&
+              (effect.standard === 'erc721' || BigInt(effect.amount || '0') > 0n)
+          )
+            ? 'sent'
+            : 'token-event'
         if (!observedTransaction) action = 'approve'
         if (timestamp <= deps.clearedAt() || (historical && timestamp < Date.now() - ACTIVITY_RETENTION_MS))
           continue
-        const entry: ActivityEntry = {
+        const entry = {
           id: observedActivityId(chainId, account, hash),
           account,
           chainId,
@@ -371,17 +439,50 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
             source: local ? 'wren' : 'external',
             action
           }
-        }
+        } satisfies ActivityEntry
         entries.push(entry)
         if (entries.length > 500) entries.shift()
-        if (!historical && !local && observedTransaction && !notified.has(hash)) {
+        if (action === 'token-event' && movements && !local && !watchedSet.has(tx.from) && isTrackedToken) {
+          const gains = [...movements].filter(
+            ([token, amount]) => amount > 0n && isTrackedToken(chainId, account, token)
+          )
+          if (gains.length) {
+            if (tokenCandidates.length >= 500) tokenCandidates.shift()
+            tokenCandidates.push({ entry, gains })
+          }
+        }
+        if (
+          recent &&
+          !local &&
+          (outgoing || (!watchedSet.has(tx.from) && (action === 'received' || action === 'sent'))) &&
+          !notified.has(hash)
+        ) {
           notifications.push(entry)
           if (notifications.length > 1000) notifications.shift()
           notified.add(hash)
         }
       }
     }
-    return { entries, approvals, events, notifications, notified, partial, inspected: selected.length }
+    // A block delta can only be attached to a single transaction for an account and token.
+    const retained = new Set(entries.map(({ id }) => id))
+    const tokenGains = tokenCandidates
+      .filter(({ entry }) => retained.has(entry.id))
+      .map(({ entry, gains }) => ({
+        entry,
+        gains: gains
+          .filter(([token]) => movementTransactions.get(`${entry.account}:${token}`) === entry.observed.hash)
+          .slice(0, 4)
+      }))
+    return {
+      entries,
+      approvals,
+      events,
+      notifications,
+      tokenGains,
+      notified,
+      partial,
+      inspected: selected.length
+    }
   }
 
   async function lookupHistory(

@@ -100,6 +100,7 @@ async function fixture() {
   const transactions = new Map()
   const receipts = new Map()
   const notifications = []
+  const blockTime = Math.floor(Date.now() / 1000) - 30
   const blockHash = (number) => hash(number + (branches.get(number) || 1000))
   const upstream = await startJsonRpcFixture(async ({ method, params }) => {
     if (method === 'eth_blockNumber') return { result: hex(head) }
@@ -112,7 +113,7 @@ async function fixture() {
           number: hex(number),
           hash: blockHash(number),
           parentHash: blockHash(number - 1),
-          timestamp: hex(Math.floor(Date.now() / 1000) - 100 + number),
+          timestamp: hex(blockTime + Math.min(number, 20)),
           logsBloom: blooms.get(number) || blockBloom(),
           transactions: transactions.get(number) || []
         }
@@ -808,7 +809,7 @@ it('leaves the live cursor at the last proved block when bulk receipts are incom
   const cursor = f.storage.load().main.accountActivityCursors[1]
   expect(cursor.number).toBe(4)
   expect(cursor.incomingTokens).toMatchObject([{ token: TARGET, account: ACCOUNT, blockNumber: 4 }])
-  expect(f.notifications).toHaveLength(2)
+  expect(f.notifications).toHaveLength(1)
 })
 
 it('discovers relayed onchain approval events during the live scan without treating signatures as allowances', async () => {

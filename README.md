@@ -36,12 +36,15 @@ See [supported standards](SUPPORTED_EIPS.md),
 ## Account activity
 
 Activity tracks direct transactions and standard token events for saved
-addresses on enabled, connected networks. Entries from outside Wren show
-**Outside Wren**. Common approvals, deposits, and withdrawals have short action
-names.
+addresses on enabled, connected networks. Entries with no known submitting app
+show **Observed on** followed by the network. Activity uses specific names for
+verified ETH wraps and unwraps and shows unverified incoming transfers as token
+events.
 
 Live monitoring starts at the current chain position and resumes from saved
-progress. Alerts appear while Wren is hidden and omit amounts and addresses.
+progress. Mined transaction alerts appear while Wren is hidden and within 60
+seconds of the block timestamp. Catch-up entries are silent. Alerts omit amounts
+and addresses, and clicking opens the transaction in the configured explorer.
 Use **Wallet activity notifications** in Settings to turn them off.
 
 Open **Find earlier activity** to scan up to 20 finalized blocks at a time

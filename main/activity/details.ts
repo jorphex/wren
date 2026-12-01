@@ -1,5 +1,6 @@
 import { decodeLocalCalldata } from '../inspector/localDecode'
 import { parseSimulationEffects } from '../transaction/effects'
+import { verifiedWethAction, type Transfer } from '../accountActivity/assetEvidence'
 import { parseRpcQuantity, toRpcQuantity } from '../../resources/domain/transaction/quantity'
 import type { ActivityEntry } from '../store/state/types/activity'
 import type { ActivityTransactionReference } from '../store/state/types/activityTransactionReference'
@@ -160,7 +161,8 @@ export const projectActivityReceiptEffects = (value: unknown, expected: Expected
   const account = expected.account.toLowerCase()
   const parsed = parseSimulationEffects(value['logs'])
   const assetChanges = parsed.effects.filter(
-    (effect) => effect.type === 'transfer' && (effect.from === account || effect.to === account)
+    (effect): effect is Transfer =>
+      effect.type === 'transfer' && (effect.from === account || effect.to === account)
   )
   return {
     assetChanges,
@@ -293,9 +295,24 @@ export const createActivityDetailsService = (dependencies: ActivityDetailsDepend
           if (transaction === null || transaction === undefined) return { status: 'missing' as const }
           const action = projectActivityTransaction(transaction, target)
           const receiptEffects = projectActivityReceiptEffects(receipt, target)
+          const wethAction =
+            target.receipt &&
+            isRecord(receipt) &&
+            receipt['status'] === '0x1' &&
+            receiptEffects &&
+            isRecord(transaction) &&
+            verifiedWethAction(
+              chainId,
+              { ...action, input: String(transaction['input'] ?? transaction['data']).toLowerCase() },
+              receiptEffects.assetChanges
+            )
           return {
             status: 'found' as const,
-            action: ActivityTransactionActionSchema.parse({ ...action, ...receiptEffects })
+            action: ActivityTransactionActionSchema.parse({
+              ...action,
+              ...receiptEffects,
+              ...(wethAction && { wethAction })
+            })
           }
         } catch {
           return { status: 'error' as const }

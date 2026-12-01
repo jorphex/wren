@@ -3,6 +3,8 @@ import operationLifecycleRuntime from './runtime'
 import { OperationLifecycleProjection } from './projection'
 import { recordActivityReferenceForOperation } from '../activity/referenceRuntime'
 import store from '../store'
+import { notifyMinedWalletActivity } from '../notifications/transaction'
+import { operationLifecycleRpc } from './rpc'
 
 const PROJECTION_INTERVAL_MS = 15_000
 
@@ -12,7 +14,8 @@ class OperationLifecycleProjectionRuntime {
   private readonly projection = new OperationLifecycleProjection(
     operationLifecycleLedger,
     recordActivityReferenceForOperation,
-    () => store('main.activityClearedAt') || 0
+    () => store('main.activityClearedAt') || 0,
+    (operation, outcome) => notifyMinedWalletActivity(operationLifecycleRpc, operation, outcome)
   )
 
   start() {

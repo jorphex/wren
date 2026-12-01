@@ -11,7 +11,7 @@ import {
   activityTransactionReferenceForOperation,
   type ActivityTransactionReference
 } from '../store/state/types/activityTransactionReference'
-import type { Chain, ActivityEntry } from '../store/state'
+import type { ActivityEntry, Chain, Token } from '../store/state'
 import type { OperationLifecycle } from '../store/state/types/operationLifecycle'
 import type { WalletCallBatch } from '../store/state/types/walletCallBatch'
 import type { AccountActivityCursors } from '../store/state/types/accountActivity'
@@ -32,11 +32,33 @@ function start() {
   enabled = true
   const current = ++generation
   const active = () => enabled && generation === current
-  let notifications: ActivityEntry[] = []
   const currentScanner = createAccountActivityScanner({
     rpc,
     tokenApprovals,
     accounts,
+    isTrackedToken: (chainId, account, token) => {
+      const known: Token[] = store('main.tokens.known', account) || []
+      const custom: Token[] = store('main.tokens.custom') || []
+      return [...known, ...custom].some(
+        ({ chainId: chain, address }) => chain === chainId && address.toLowerCase() === token
+      )
+    },
+    retainVerifiedTokenGain: (entry) => {
+      if (!active() || !networks().some((chain) => chain.id === entry.chainId)) return false
+      const entries: ActivityEntry[] = store('main.activity') || []
+      const current = entries.find(({ id }) => id === entry.id)
+      if (
+        current?.outcome !== 'confirmed' ||
+        current.observed?.action !== 'token-event' ||
+        current.observed.blockHash !== entry.observed?.blockHash ||
+        current.account !== entry.account ||
+        current.chainId !== entry.chainId ||
+        current.observed.hash !== entry.observed?.hash
+      )
+        return false
+      requireStoreAction('recordActivity')(entry)
+      return true
+    },
     active,
     cursor: (chainId) => ((store('main.accountActivityCursors') || {}) as AccountActivityCursors)[chainId],
     clearedAt: () => store('main.activityClearedAt') || 0,
@@ -82,7 +104,11 @@ function start() {
       requireStoreAction('commitHistoricalActivity')(entries, approvals)
     },
     notify: (entry) => {
-      notifications.push(entry)
+      try {
+        if (active()) notifyObservedActivity(entry)
+      } catch {
+        log.warn('Account activity notification unavailable')
+      }
     }
   })
   scanner = currentScanner
@@ -95,15 +121,6 @@ function start() {
         backlog = (await currentScanner.scan(chain.id)) || backlog
       } catch {
         if (active()) log.verbose('Account activity scan will retry', { chainId: chain.id })
-      } finally {
-        if (active() && notifications.length) {
-          try {
-            notifyObservedActivity(notifications[notifications.length - 1]!, notifications.length)
-          } catch {
-            log.warn('Account activity notification unavailable')
-          }
-        }
-        notifications = []
       }
     }
     if (active()) {

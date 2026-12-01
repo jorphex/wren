@@ -2346,7 +2346,7 @@ const fixtureFor = (scenario) => {
             blockHash: `0x${'ef'.repeat(32)}`,
             blockNumber: 100,
             source: 'external',
-            action: ['received', 'approve', 'deposit'][index]
+            action: ['token-event', 'approve', 'deposit'][index]
           }
         }))
     }

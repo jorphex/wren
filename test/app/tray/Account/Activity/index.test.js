@@ -616,10 +616,10 @@ it('shows a concise external action and keeps it searchable by source and action
     observed: { action: 'deposit', hash: transactionHash, source: 'external' }
   })
   render(<ActivityHarness moduleId='activity' account={account} entries={[external]} />)
-  expect(screen.getByRole('button', { name: 'View Deposit details from Outside Wren' })).toBeTruthy()
-  expect(screen.getByText('Outside Wren · Ethereum')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'View Deposit details from Observed on Ethereum' })).toBeTruthy()
+  expect(screen.getByText('Observed on Ethereum')).toBeTruthy()
   expect(filterActivity([external], 'all', 'deposit')).toEqual([external])
-  expect(activityOriginLabel('wren:external')).toBe('Outside Wren')
+  expect(activityOriginLabel('wren:external')).toBe('Observed on-chain')
 })
 
 it('offers an earlier history lookup from an empty Activity view and labels its RPC coverage', async () => {

@@ -14,6 +14,13 @@ export function toRpcQuantity(value: bigint): string {
   return `0x${value.toString(16)}`
 }
 
+export function blockTimeMilliseconds(timestamp: unknown) {
+  const seconds = parseRpcQuantity(timestamp)
+  if (seconds === undefined) return undefined
+  const time = Number(seconds * 1000n)
+  return Number.isSafeInteger(time) ? time : undefined
+}
+
 const transactionQuantityFields = [
   'nonce',
   'gasPrice',

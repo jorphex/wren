@@ -43,6 +43,7 @@ const ReceiptEvidenceSchema = z
     transactionHash: HashSchema,
     blockHash: HashSchema,
     blockNumber: QuantitySchema,
+    blockTime: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
     status: z.enum(['0x0', '0x1']),
     contractAddress: AddressSchema.optional()
   })

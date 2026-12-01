@@ -1,5 +1,6 @@
 import BigNumber from 'bignumber.js'
 import log from 'electron-log'
+import Restore from 'react-restore'
 import { addHexPrefix } from '@ethereumjs/util'
 
 import {
@@ -2144,4 +2145,36 @@ it('merges late Wren references without removing another account’s observed tr
     }
   )
   expect(state['main.activity']).toEqual([{ account: recipient, chainId: 1, observed: { hash } }])
+})
+
+it('keeps a verified token gain when history rereads the same receipt', () => {
+  const time = Date.now()
+  const entry = {
+    id: '00000000-0000-4000-8000-000000000001',
+    account: owner,
+    origin: 'wren:external',
+    chainId: 8453,
+    type: 'transaction',
+    outcome: 'confirmed',
+    createdAt: time,
+    completedAt: time,
+    observed: {
+      hash: `0x${'1'.repeat(64)}`,
+      from: owner,
+      blockHash: `0x${'2'.repeat(64)}`,
+      blockNumber: 2,
+      source: 'external',
+      action: 'received-token'
+    }
+  }
+  const store = Restore.create(
+    { main: { activity: [entry] } },
+    { commitHistoricalActivity: storeActions.commitHistoricalActivity }
+  )
+  const event = { ...entry, observed: { ...entry.observed, action: 'token-event' } }
+  store.commitHistoricalActivity([event])
+  expect(store('main.activity')).toEqual([entry])
+  const replacement = { ...event, observed: { ...event.observed, blockHash: `0x${'3'.repeat(64)}` } }
+  store.commitHistoricalActivity([replacement])
+  expect(store('main.activity')).toEqual([replacement])
 })

@@ -2,7 +2,8 @@ import type { ActivityEntry } from '../store/state/types/activity'
 import type { OperationLifecycle } from '../store/state/types/operationLifecycle'
 import type { OperationLifecycleLedger } from './ledger'
 import { requireStoreAction } from '../store/action'
-import { notifyWalletActivity, type WalletActivityNotificationOutcome } from '../notifications/transaction'
+import { notifyPendingWalletActivity, type MinedOutcome } from '../notifications/transaction'
+import { ACTIVITY_ALERT_MAX_AGE_MS } from '../../resources/domain/activity/notifications'
 
 export const LONG_PENDING_NOTIFICATION_MS = 5 * 60 * 1000
 
@@ -29,9 +30,7 @@ const activityEntry = (operation: OperationLifecycle): ActivityEntry => ({
   chainId: operation.chainId
 })
 
-const terminalNotification = (
-  state: OperationLifecycle['state']
-): WalletActivityNotificationOutcome | undefined => {
+const terminalNotification = (state: OperationLifecycle['state']): MinedOutcome | undefined => {
   if (state === 'confirmed' || state === 'verified-clearance') return 'confirmed'
   if (state === 'failed') return 'failed'
   if (state === 'replaced') return 'replaced'
@@ -40,11 +39,16 @@ const terminalNotification = (
 
 export class OperationLifecycleProjection {
   private readonly pendingEvidence = new Set<string>()
+  private readonly pendingTerminal = new Set<string>()
 
   constructor(
     private readonly ledger: OperationLifecycleLedger,
     private readonly recordReference: (operation: OperationLifecycle) => void = () => {},
-    private readonly activityClearedAt: () => number = () => 0
+    private readonly activityClearedAt: () => number = () => 0,
+    private readonly notifyMined: (
+      operation: OperationLifecycle,
+      outcome: MinedOutcome
+    ) => void | boolean | Promise<boolean> = () => {}
   ) {}
 
   private visibleAfterClear(operation: OperationLifecycle) {
@@ -60,6 +64,25 @@ export class OperationLifecycleProjection {
       requireStoreAction('recordActivity')(activityEntry(operation))
       this.recordReference(operation)
     }
+  }
+
+  private finishTerminal(operation: OperationLifecycle, now: number) {
+    const current = this.ledger.listStored().find(({ id }) => id === operation.id)
+    if (
+      current?.state !== operation.state ||
+      current.updatedAt !== operation.updatedAt ||
+      current.receipt?.blockHash !== operation.receipt?.blockHash ||
+      current.replacement?.operationId !== operation.replacement?.operationId ||
+      current.notification.terminalHandledAt !== undefined
+    )
+      return
+    this.ledger.put(
+      {
+        ...current,
+        notification: { ...current.notification, terminalHandledAt: Math.min(now, current.expiresAt) }
+      },
+      -1
+    )
   }
 
   project(
@@ -98,14 +121,28 @@ export class OperationLifecycleProjection {
     if (pendingDue) {
       const outcome =
         operation.broadcast?.phase === 'broadcasting' ? 'long-pending-broadcasting' : 'long-pending'
-      const delivered = notifyWalletActivity(operation.id, operation.account, outcome)
+      const delivered = notifyPendingWalletActivity(operation, outcome)
       if (delivered) notification.longPendingShownAt = Math.min(now, operation.expiresAt)
     }
 
-    if (terminalStates.has(operation.state) && notification.terminalHandledAt === undefined) {
+    if (unhandledTerminal && !this.pendingTerminal.has(operation.id)) {
       const outcome = this.visibleAfterClear(operation) ? terminalNotification(operation.state) : undefined
-      if (outcome) notifyWalletActivity(operation.id, operation.account, outcome)
-      notification.terminalHandledAt = Math.min(now, operation.expiresAt)
+      // Without a receipt timestamp, first observation is an upper bound for retrying.
+      const delivery =
+        outcome && now - operation.updatedAt <= ACTIVITY_ALERT_MAX_AGE_MS
+          ? this.notifyMined(operation, outcome)
+          : undefined
+      if (delivery instanceof Promise) {
+        this.pendingTerminal.add(operation.id)
+        void delivery
+          .then(() => this.finishTerminal(operation, Date.now()))
+          .catch(() => {
+            // Leave the operation eligible for another projection after a temporary lookup error.
+          })
+          .finally(() => this.pendingTerminal.delete(operation.id))
+      } else {
+        notification.terminalHandledAt = Math.min(now, operation.expiresAt)
+      }
     }
 
     if (

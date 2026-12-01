@@ -443,3 +443,38 @@ it('opens incoming observed activity without requiring the account to be the tra
   incoming.outcome = 'reorged'
   expect(await service.get(activityId)).toEqual({ success: false, error: 'evidence-unavailable' })
 })
+
+it.each([true, false])(
+  'uses canonical WETH receipt evidence to name an older wrap (trusted contract: %s)',
+  async (trusted) => {
+    const to = trusted ? '0x4200000000000000000000000000000000000006' : token
+    const abi = new Interface(['event Deposit(address indexed dst,uint256 wad)'])
+    const log = { address: to, ...abi.encodeEventLog('Deposit', [account, 1n]) }
+    const observed: ActivityEntry = entry({
+      chainId: 8453,
+      origin: 'wren:external',
+      observed: {
+        hash: hash('a'),
+        from: account,
+        blockHash,
+        blockNumber: 16,
+        source: 'external',
+        action: 'deposit'
+      }
+    })
+    const service = createActivityDetailsService({
+      activity: () => [observed],
+      references: () => ({}),
+      operations: () => ({}),
+      batches: () => ({}),
+      rpc: jest.fn(async (_chain, method) =>
+        method === 'eth_getTransactionByHash'
+          ? rpcTransaction({ to, input: '0xd0e30db062635f7237', value: '0x1' })
+          : { transactionHash: hash('a'), blockHash, blockNumber: '0x10', status: '0x1', logs: [log] }
+      )
+    })
+    const details = await service.get(activityId)
+    expect(details.success).toBe(true)
+    if (details.success) expect(details.actions[0]?.wethAction).toBe(trusted ? 'wrap' : undefined)
+  }
+)
