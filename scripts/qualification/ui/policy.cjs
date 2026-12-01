@@ -4625,6 +4625,25 @@ const scenarioMatrix = ({ includeReview = false } = {}) => {
       }))
     ),
     {
+      id: 'tray-erc3009-signed-data-short-1',
+      renderer: 'tray',
+      state: 'signature-typed-data-review',
+      authorityReview: 'eip3009',
+      scale: 1,
+      logicalWidth: 620,
+      logicalHeight: SHORT_SHELL_HEIGHT,
+      action: { type: 'clickText', text: 'Signed data' },
+      ready: '.signingRawDisclosure[open] .signingRawDisclosureBody',
+      requiredControls: ['Decline', 'Sign message'],
+      requiredText: ['Valid until', 'nonce', '0x' + 'ab'.repeat(32)],
+      layoutExpectations: [
+        { kind: 'contained', selector: '.signingAuthorizationAmount', container: '.signingPermissionCard' },
+        { kind: 'computed-style', selector: '.accountViewScroll', property: 'overflowY', value: 'auto' },
+        { kind: 'scroll-overflows', selector: '.accountViewScroll' },
+        { kind: 'viewport-bottom', selector: '.signingDecisionShelf' }
+      ]
+    },
+    {
       id: 'tray-erc3009-extra-domain-full-1',
       renderer: 'tray',
       state: 'signature-typed-data-review',
@@ -5065,23 +5084,6 @@ const scenarioMatrix = ({ includeReview = false } = {}) => {
       layoutExpectations: [
         { kind: 'viewport-bottom', selector: '.signingDecisionShelf' },
         { kind: 'input-value', selector: 'input[aria-label="Gas Limit (UNITS)"]', value: '' }
-      ]
-    })
-    selected.push({
-      id: 'tray-erc3009-signed-data-short-1',
-      renderer: 'tray',
-      state: 'signature-typed-data-review',
-      authorityReview: 'eip3009',
-      scale: 1,
-      logicalWidth: 620,
-      logicalHeight: SHORT_SHELL_HEIGHT,
-      action: { type: 'clickText', text: 'Signed data' },
-      ready: '.signingRawDisclosure[open] .signingRawDisclosureBody',
-      requiredControls: ['Decline', 'Sign message'],
-      requiredText: ['Valid until', 'nonce', '0x' + 'ab'.repeat(32)],
-      layoutExpectations: [
-        { kind: 'contained', selector: '.signingAuthorizationAmount', container: '.signingPermissionCard' },
-        { kind: 'viewport-bottom', selector: '.signingDecisionShelf' }
       ]
     })
     selected.push({

@@ -66,10 +66,6 @@ async function fetchSourceCode(
   }
 }
 
-export function chainSupported(chainId: string) {
-  return Object.prototype.hasOwnProperty.call(sourceByChain, chainId)
-}
-
 function verifiedAbi(value: unknown): value is string {
   if (typeof value !== 'string' || value === 'Contract source code not verified') return false
 

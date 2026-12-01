@@ -250,7 +250,7 @@ const mainState = {
   balances: {},
   tokens: main('tokens', { custom: [], known: {} }),
   rates: {}, // main('rates', {}),
-  inventory: {}, // main('rates', {}),
+  inventory: {},
   signers: {},
   savedSigners: {},
   updater: {
@@ -822,9 +822,6 @@ const initial = {
           height: 0
         },
         activity: {
-          height: 0
-        },
-        inventory: {
           height: 0
         },
         permissions: {

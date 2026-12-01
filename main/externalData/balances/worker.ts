@@ -199,13 +199,6 @@ function parseCanonicalChainId(value: string | undefined) {
   return Number(parsed)
 }
 
-async function start() {
-  await tokenLoader.start()
-  balances = balancesLoader(rpcProvider as unknown as EthereumProvider)
-
-  sendToMainProcess({ type: 'ready' })
-}
-
 function sendToMainProcess(data: BalancesWorkerEvent) {
   if (process.send && process.connected) {
     try {
@@ -221,7 +214,7 @@ function sendToMainProcess(data: BalancesWorkerEvent) {
   return undefined
 }
 
-async function updateBlacklist(address: Address, chains: number[]) {
+function updateBlacklist(address: Address, chains: number[]) {
   try {
     const blacklistTokens = tokenLoader.getBlacklist(chains)
     sendToMainProcess({ type: 'tokenBlacklist', address, tokens: blacklistTokens })
@@ -378,14 +371,17 @@ process.on('message', (value: unknown) => {
       break
     case 'tokenBalanceScan': {
       const [address, tokensToOmit, chains] = message.args
-      void updateBlacklist(address, chains)
+      updateBlacklist(address, chains)
       void runScan(message.command, (settled) => tokenBalanceScan(address, tokensToOmit, chains, settled))
       break
     }
   }
 })
 
-void start().catch(() => {
+try {
+  balances = balancesLoader(rpcProvider as unknown as EthereumProvider)
+  sendToMainProcess({ type: 'ready' })
+} catch {
   log.error('could not start balances worker')
   process.exit(1)
-})
+}

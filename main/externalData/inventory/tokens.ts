@@ -20,14 +20,6 @@ export default class TokenLoader {
     this.tokens = tokens
   }
 
-  async start() {
-    return
-  }
-
-  stop() {
-    return
-  }
-
   getTokens(chains: number[]) {
     return this.tokens.filter(
       (token) =>

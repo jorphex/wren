@@ -880,10 +880,6 @@ module.exports = {
   setRates: (u, rates) => {
     u('main.rates', (existingRates = {}) => ({ ...existingRates, ...rates }))
   },
-  // Inventory
-  setInventory: (u, address, inventory) => {
-    u('main.inventory', address, () => inventory)
-  },
   setBalance: (u, address, balance) => {
     u('main.balances', address, (balances = []) => {
       const existingBalances = balances.filter(

@@ -21,7 +21,6 @@ const scanInterval = {
 export default function (store: Store) {
   const storeApi = {
     getActiveAddress: () => (store('selected.current') || '') as Address,
-    getNetwork: (id: number) => (store('main.networks.ethereum', id) || {}) as Chain,
     getNativeCurrencySymbol: (id: number) =>
       store('main.networksMeta.ethereum', id, 'nativeCurrency', 'symbol') as string,
     getNativeCurrencyDecimals: (id: number) => {
@@ -71,9 +70,7 @@ export default function (store: Store) {
       log.verbose('worker controller not running yet, waiting for ready event')
 
       // wait for worker to be ready
-      workerController?.once('ready', () => {
-        fn()
-      })
+      workerController?.once('ready', fn)
     }
   }
 
@@ -157,7 +154,7 @@ export default function (store: Store) {
       resetScan(address, scanInterval.active)
     }
 
-    runWhenReady(() => initiateScan())
+    runWhenReady(initiateScan)
   }
 
   function stopScan() {
@@ -237,39 +234,42 @@ export default function (store: Store) {
   }
 
   function handleTokenBalanceUpdate(balances: TokenBalance[], address: Address) {
-    // only update balances if any have changed
-    const currentTokenBalances = storeApi.getTokenBalances(address)
+    if (!balances.length) {
+      requireStoreActionFrom(store, 'accountTokensUpdated')(address)
+      return
+    }
+
+    const storedBalances = new Map<string, { balance: string; duplicate: boolean }>()
+    for (const balance of storeApi.getTokenBalances(address)) {
+      const tokenId = toTokenId(balance)
+      const stored = storedBalances.get(tokenId)
+      if (stored) stored.duplicate = true
+      else storedBalances.set(tokenId, { balance: balance.balance, duplicate: false })
+    }
+
     const customTokens = new Map(storeApi.getCustomTokens().map((token) => [toTokenId(token), token]))
-    const isCustomToken = (balance: Balance) => customTokens.has(toTokenId(balance))
+    const changedBalances: Array<TokenBalance & Pick<Token, 'logoURI'>> = []
+    for (const balance of balances) {
+      const tokenId = toTokenId(balance)
+      const current = storedBalances.get(tokenId)
+      const customToken = customTokens.get(tokenId)
+      const amountChanged = current ? current.balance !== balance.balance : parseInt(balance.balance) !== 0
+      if (!amountChanged && !current?.duplicate && !customToken) continue
 
-    // Independent discovery reads can finish after a custom-token edit. Keep
-    // saved metadata authoritative, including the units used for display.
-    const currentBalances = balances.map((balance) => {
-      const customToken = customTokens.get(toTokenId(balance))
-      return customToken
-        ? {
-            ...balance,
-            name: customToken.name,
-            symbol: customToken.symbol,
-            decimals: customToken.decimals,
-            logoURI: customToken.logoURI || '',
-            displayBalance: new BigNumber(balance.balance).shiftedBy(-customToken.decimals).toString()
-          }
-        : balance
-    })
-
-    const changedBalances = currentBalances.filter((newBalance) => {
-      const tokenId = toTokenId(newBalance)
-      const matchingBalances = currentTokenBalances.filter((balance) => toTokenId(balance) === tokenId)
-      const currentBalance = matchingBalances[0]
-
-      // do not add newly found tokens with a zero balance
-      const isNewBalance = !currentBalance && parseInt(newBalance.balance) !== 0
-      const isChangedBalance = !!currentBalance && currentBalance.balance !== newBalance.balance
-      const hasDuplicateIdentity = matchingBalances.length > 1
-
-      return isNewBalance || isChangedBalance || hasDuplicateIdentity || isCustomToken(newBalance)
-    })
+      // Discovery reads can finish after a custom-token edit. Keep saved metadata authoritative.
+      changedBalances.push(
+        customToken
+          ? {
+              ...balance,
+              name: customToken.name,
+              symbol: customToken.symbol,
+              decimals: customToken.decimals,
+              logoURI: customToken.logoURI || '',
+              displayBalance: new BigNumber(balance.balance).shiftedBy(-customToken.decimals).toString()
+            }
+          : balance
+      )
+    }
 
     if (changedBalances.length > 0) {
       requireStoreActionFrom(store, 'setBalances')(address, changedBalances)

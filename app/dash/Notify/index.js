@@ -3,18 +3,15 @@ import Restore from 'react-restore'
 import Icon from '../../../resources/Components/Icon'
 import link from '../../../resources/link'
 
-import BigNumber from 'bignumber.js'
-import { usesBaseFee } from '../../../resources/domain/transaction'
-
 import Confirm from '../../../resources/Components/Confirm'
+import RequestApprovalWarning from '../../../resources/Components/RequestApprovalWarning'
 import DialogSurface from '../../../resources/Components/DialogSurface'
 import wrenIcon from '../../../asset/brand/exports/app/wren-app-icon-512.png'
 import { WREN_LICENSE_URL, WREN_SUPPORT_URL } from '../../../resources/constants'
 import { notificationIdentity, requestReference } from '../../../resources/store/notifications'
-import { safeNetworkMetadata } from '../../../resources/domain/networkMetadata'
+import { estimateMaxFeeUSD, gasFeeWarningDetails } from '../../../resources/domain/transaction/feeWarning'
 import { externalServiceEnabled } from '../../../resources/domain/externalServices'
 
-const FEE_WARNING_THRESHOLD_USD = 50
 const capitalize = (s) => s[0].toUpperCase() + s.slice(1)
 
 export class Notify extends React.Component {
@@ -156,66 +153,31 @@ export class Notify extends React.Component {
     const pricesEnabled = externalServiceEnabled(this.store('main.externalServices'), 'prices')
 
     return (
-      <div className='notifyBoxWrap' onMouseDown={(e) => e.stopPropagation()}>
-        <div className='notifyBox'>
+      <RequestApprovalWarning
+        title={
           <div id='wren-dash-notify-title' className='notifyTitle'>
             High network fee
           </div>
-          <div className='notifyBody'>
-            {!pricesEnabled ? (
-              <div className='notifyBodyLine'>Check the network fee in transaction review.</div>
-            ) : feeUSD !== '0.00' ? (
-              <>
-                <div className='notifyBodyLine'>The maximum network fee is:</div>
-                <div className='notifyBodyLine notifyBodyPrice'>{`≈ $${feeUSD} in ${currentSymbol}`}</div>
-              </>
-            ) : (
-              <div className='notifyBodyLine'>
-                Wren could not estimate this transaction&apos;s fee in USD.
-              </div>
-            )}
-            <div className='notifyBodyQuestion'>Are you sure you want to proceed?</div>
-            {approvalError ? (
-              <div className='notifyBodyLine' role='alert'>
-                Couldn’t approve this request. It’s still pending.
-              </div>
-            ) : null}
-          </div>
-          <div className='notifyInput'>
-            <button
-              type='button'
-              className='notifyInputOption notifyInputDeny wrenControl wrenControlSecondary'
-              data-dialog-initial-focus
-              disabled={approvalPending}
-              onClick={() => {
-                this.dismissNotification()
-              }}
-            >
-              <div className='notifyInputOptionText'>Cancel</div>
-            </button>
-            <button
-              type='button'
-              className='notifyInputOption notifyInputProceed wrenControl wrenControlPrimary'
-              disabled={approvalPending}
-              onClick={() => this.approveRequest(req, (expectedId) => this.dismissNotification(expectedId))}
-            >
-              <div className='notifyInputOptionText'>{approvalError ? 'Retry' : 'Approve request'}</div>
-            </button>
-          </div>
-          <button
-            type='button'
-            aria-pressed={this.store('main.mute.gasFeeWarning')}
-            className='notifyCheck'
-            disabled={approvalPending}
-            onClick={() => link.send('tray:action', 'toggleGasFeeWarning')}
-          >
-            <div className='notifyCheckBox'>
-              {this.store('main.mute.gasFeeWarning') ? <Icon name='check' size={26} /> : null}
-            </div>
-            <div className='notifyCheckText'>{"Don't show this warning again"}</div>
-          </button>
-        </div>
-      </div>
+        }
+        pending={approvalPending}
+        error={approvalError}
+        muted={this.store('main.mute.gasFeeWarning')}
+        onCancel={() => this.dismissNotification()}
+        onApprove={() => this.approveRequest(req, (expectedId) => this.dismissNotification(expectedId))}
+        onToggleWarning={() => link.send('tray:action', 'toggleGasFeeWarning')}
+      >
+        {!pricesEnabled ? (
+          <div className='notifyBodyLine'>Check the network fee in transaction review.</div>
+        ) : feeUSD !== '0.00' ? (
+          <>
+            <div className='notifyBodyLine'>The maximum network fee is:</div>
+            <div className='notifyBodyLine notifyBodyPrice'>{`≈ $${feeUSD} in ${currentSymbol}`}</div>
+          </>
+        ) : (
+          <div className='notifyBodyLine'>Wren could not estimate this transaction&apos;s fee in USD.</div>
+        )}
+        <div className='notifyBodyQuestion'>Are you sure you want to proceed?</div>
+      </RequestApprovalWarning>
     )
   }
 
@@ -274,119 +236,48 @@ export class Notify extends React.Component {
     )
   }
 
-  toDisplayUSD(bn) {
-    return bn.toFixed(2, BigNumber.ROUND_UP).toString()
-  }
-
   signerCompatibilityWarning({ req = {}, compatibility = {}, chain = {} }) {
     const { signer, tx } = compatibility
     const { approvalPending, approvalError } = this.state
     return (
-      <div className='notifyBoxWrap' onMouseDown={(e) => e.stopPropagation()}>
-        <div className='notifyBox'>
+      <RequestApprovalWarning
+        title={
           <div id='wren-dash-notify-title' className='notifyTitle'>
             Signer compatibility
           </div>
-          <div className='notifyBody'>
-            <div className='notifyBodyLine'>
-              {`Your ${capitalize(signer)} cannot sign ${capitalize(tx)} ${
-                tx === 'london' ? '(EIP-1559) ' : ''
-              }transactions. Wren will convert this request to a legacy transaction before signing.`}
-            </div>
-            {['lattice', 'ledger'].includes(signer) ? (
-              <div className='notifyBodyUpdate'>
-                {`Check for a ${capitalize(signer)} update that supports this transaction type.`}
-              </div>
-            ) : null}
-            <div className='notifyBodyQuestion'>Continue with this transaction format?</div>
-            {approvalError ? (
-              <div className='notifyBodyLine' role='alert'>
-                Couldn’t approve this request. It’s still pending.
-              </div>
-            ) : null}
-          </div>
-          <div className='notifyInput'>
-            <button
-              type='button'
-              className='notifyInputOption notifyInputDeny wrenControl wrenControlSecondary'
-              data-dialog-initial-focus
-              disabled={approvalPending}
-              onClick={() => {
-                this.dismissNotification()
-              }}
-            >
-              <div className='notifyInputOptionText'>Cancel</div>
-            </button>
-            <button
-              type='button'
-              className='notifyInputOption notifyInputProceed wrenControl wrenControlPrimary'
-              disabled={approvalPending}
-              onClick={() => {
-                const isTestnet = this.store('main.networks', chain.type, chain.id, 'isTestnet')
-                const {
-                  nativeCurrency,
-                  nativeCurrency: { symbol: currentSymbol }
-                } = safeNetworkMetadata(
-                  this.store('main.networksMeta', chain.type, chain.id),
-                  this.store('main.networks', chain.type, chain.id)
-                )
-                const nativeUSD =
-                  nativeCurrency && nativeCurrency.usd && !isTestnet ? (nativeCurrency.usd.price ?? 0) : 0
-
-                let maxFeePerGas, maxFee, maxFeeUSD
-
-                if (usesBaseFee(req.data)) {
-                  const gasLimit = BigNumber(req.data.gasLimit, 16)
-                  maxFeePerGas = BigNumber(req.data.maxFeePerGas, 16)
-                  maxFee = maxFeePerGas.multipliedBy(gasLimit)
-                  maxFeeUSD = maxFee.shiftedBy(-18).multipliedBy(nativeUSD)
-                } else {
-                  const gasLimit = BigNumber(req.data.gasLimit, 16)
-                  maxFeePerGas = BigNumber(req.data.gasPrice, 16)
-                  maxFee = maxFeePerGas.multipliedBy(gasLimit)
-                  maxFeeUSD = maxFee.shiftedBy(-18).multipliedBy(nativeUSD)
-                }
-
-                if (
-                  externalServiceEnabled(this.store('main.externalServices'), 'prices') &&
-                  (maxFeeUSD.toNumber() > FEE_WARNING_THRESHOLD_USD ||
-                    this.toDisplayUSD(maxFeeUSD) === '0.00') &&
-                  !this.store('main.mute.gasFeeWarning')
-                ) {
-                  link.send(
-                    'nav:update',
-                    'dash',
-                    {
-                      view: 'notify',
-                      data: {
-                        notify: 'gasFeeWarning',
-                        notifyData: { req, feeUSD: this.toDisplayUSD(maxFeeUSD), currentSymbol }
-                      }
-                    },
-                    false
-                  )
-                } else {
-                  this.approveRequest(req, (expectedId) => this.dismissNotification(expectedId))
-                }
-              }}
-            >
-              <div className='notifyInputOptionText'>{approvalError ? 'Retry' : 'Approve request'}</div>
-            </button>
-          </div>
-          <button
-            type='button'
-            aria-pressed={this.store('main.mute.signerCompatibilityWarning')}
-            className='notifyCheck'
-            disabled={approvalPending}
-            onClick={() => link.send('tray:action', 'toggleSignerCompatibilityWarning')}
-          >
-            <div className='notifyCheckBox'>
-              {this.store('main.mute.signerCompatibilityWarning') ? <Icon name='check' size={26} /> : null}
-            </div>
-            <div className='notifyCheckText'>{"Don't show this warning again"}</div>
-          </button>
+        }
+        pending={approvalPending}
+        error={approvalError}
+        muted={this.store('main.mute.signerCompatibilityWarning')}
+        onCancel={() => this.dismissNotification()}
+        onApprove={() => {
+          const estimate = estimateMaxFeeUSD(this.store, chain, req.data)
+          const feeWarning = gasFeeWarningDetails(this.store, estimate)
+          if (feeWarning) {
+            link.send(
+              'nav:update',
+              'dash',
+              { view: 'notify', data: { notify: 'gasFeeWarning', notifyData: { req, ...feeWarning } } },
+              false
+            )
+          } else {
+            this.approveRequest(req, (expectedId) => this.dismissNotification(expectedId))
+          }
+        }}
+        onToggleWarning={() => link.send('tray:action', 'toggleSignerCompatibilityWarning')}
+      >
+        <div className='notifyBodyLine'>
+          {`Your ${capitalize(signer)} cannot sign ${capitalize(tx)} ${
+            tx === 'london' ? '(EIP-1559) ' : ''
+          }transactions. Wren will convert this request to a legacy transaction before signing.`}
         </div>
-      </div>
+        {['lattice', 'ledger'].includes(signer) ? (
+          <div className='notifyBodyUpdate'>
+            {`Check for a ${capitalize(signer)} update that supports this transaction type.`}
+          </div>
+        ) : null}
+        <div className='notifyBodyQuestion'>Continue with this transaction format?</div>
+      </RequestApprovalWarning>
     )
   }
 

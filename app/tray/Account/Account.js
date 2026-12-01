@@ -22,7 +22,6 @@ import Balances from './Balances'
 import BalanceLoading from './Balances/Loading'
 import Activity, { ACTIVITY_PREVIEW_LIMIT } from './Activity'
 import Gas from '../../../resources/Components/Monitor'
-import Inventory from './Inventory'
 import Permissions from './Permissions'
 import Approvals from './Approvals'
 import Requests, { byRequestQueueOrder, isReviewQueueRequest } from './Requests'
@@ -61,7 +60,6 @@ const modules = {
   gas: Gas,
   requests: Requests,
   chains: Chains,
-  inventory: Inventory,
   permissions: Permissions,
   approvals: Approvals,
   balances: Balances,
@@ -263,20 +261,6 @@ export class AccountNameEditor extends React.Component {
 }
 
 class _AccountModule extends React.Component {
-  getModule(moduleId, account, expanded, expandedData, filter) {
-    const Module = modules[moduleId] || Default
-
-    return (
-      <Module
-        account={account}
-        expanded={expanded}
-        expandedData={expandedData}
-        filter={filter}
-        moduleId={moduleId}
-      />
-    )
-  }
-
   render() {
     const {
       id,
@@ -289,37 +273,28 @@ class _AccountModule extends React.Component {
       account,
       filter
     } = this.props
-    let hidden = false
-    let style = {
-      transform: `translateY(${top}px)`,
-      zIndex: 9999 - index,
-      height,
-      opacity: 1
-    }
+    const Module = modules[id] || Default
+    const content = (
+      <Module
+        account={account}
+        expanded={expanded}
+        expandedData={expandedData}
+        filter={filter}
+        moduleId={id}
+      />
+    )
+    if (expanded) return content
 
-    if (hidden) {
-      style = {
-        transform: `translateY(${top}px)`,
-        zIndex: 9999 - index,
-        height: 0,
-        opacity: 0,
-        overflow: 'hidden'
-      }
-    }
-
-    if (expanded) {
-      return this.getModule(id, account, expanded, expandedData, filter)
-    } else {
-      return (
-        <div className={`accountModule accountModule-${id}`} ref={this.moduleRef} style={style}>
-          <div className='accountModuleInner cardShow'>
-            <div className='accountModuleCard'>
-              {this.getModule(id, account, expanded, expandedData, filter)}
-            </div>
-          </div>
+    return (
+      <div
+        className={`accountModule accountModule-${id}`}
+        style={{ transform: `translateY(${top}px)`, zIndex: 9999 - index, height, opacity: 1 }}
+      >
+        <div className='accountModuleInner cardShow'>
+          <div className='accountModuleCard'>{content}</div>
         </div>
-      )
-    }
+      </div>
+    )
   }
 }
 
@@ -352,7 +327,6 @@ export const accountModuleHeight = (id, measuredHeight, account, activity = []) 
 
   return measuredHeight > 0 ? Math.max(measuredHeight, PERCH_MODULE_MIN_HEIGHT[id] || 0) : 0
 }
-const getAccountModuleGap = () => ACCOUNT_MODULE_SECTION_GAP
 
 // account module is position absolute and with a translateX
 class _AccountMain extends React.Component {
@@ -459,15 +433,13 @@ class _AccountMain extends React.Component {
       !hideBalances &&
       !(accountModuleOrder.includes('balances') && accountModules.balances?.height > 0)
     let slideHeight = 0
-    let previousVisibleModuleId
     const modules = accountModuleOrder.map((id, i) => {
       const module = accountModules[id] || { height: 0 }
       const measuredHeight = module.height || 0
       const height = accountModuleHeight(id, measuredHeight, this.props.id, activity)
-      const gap = height > 0 && previousVisibleModuleId ? getAccountModuleGap(previousVisibleModuleId, id) : 0
+      const gap = height > 0 && slideHeight > 0 ? ACCOUNT_MODULE_SECTION_GAP : 0
       const top = slideHeight + gap
       slideHeight = top + height
-      if (height > 0) previousVisibleModuleId = id
       return (
         <AccountModule
           key={id}

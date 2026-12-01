@@ -1,6 +1,5 @@
 import FundingAmounts from '../../../../resources/Components/FundingAmounts'
 import React from 'react'
-import { safeNetworkMetadata } from '../../../../resources/domain/networkMetadata'
 import Restore from 'react-restore'
 import BigNumber from 'bignumber.js'
 
@@ -10,7 +9,7 @@ import Icon from '../../../../resources/Components/Icon'
 import QrCode from '../../../../resources/Components/QrCode'
 import link from '../../../../resources/link'
 
-import { usesBaseFee } from '../../../../resources/domain/transaction'
+import { estimateMaxFeeUSD, gasFeeWarningDetails } from '../../../../resources/domain/transaction/feeWarning'
 import {
   isCancelableRequest,
   isSignatureRequest,
@@ -22,8 +21,6 @@ import { WREN_DEPLOY_ORIGIN, originIdForName } from '../../../../resources/domai
 import { requestReference } from '../../../../resources/store/notifications'
 import { DisplayCoinBalance } from '../../../../resources/Components/DisplayValue'
 import { externalServiceEnabled } from '../../../../resources/domain/externalServices'
-
-const FEE_WARNING_THRESHOLD_USD = 50
 
 export function accountCodeEvidenceReady(simulation) {
   const evidence = simulation?.accountCodeEvidence
@@ -333,10 +330,6 @@ export class RequestCommand extends React.Component {
     return true
   }
 
-  toDisplayUSD(bn) {
-    return bn.toFixed(2, BigNumber.ROUND_UP).toString()
-  }
-
   declinedStatus(isTransaction, notice) {
     if (notice === 'Network changed before signing') {
       return (
@@ -543,20 +536,7 @@ export class RequestCommand extends React.Component {
       type: 'ethereum',
       id: parseInt(req.data.chainId, 'hex')
     }
-    const isTestnet = this.store('main.networks', chain.type, chain.id, 'isTestnet')
-    const {
-      nativeCurrency,
-      nativeCurrency: { symbol: currentSymbol }
-    } = safeNetworkMetadata(
-      this.store('main.networksMeta', chain.type, chain.id),
-      this.store('main.networks', chain.type, chain.id)
-    )
-    const nativeUSD = nativeCurrency && nativeCurrency.usd && !isTestnet ? (nativeCurrency.usd.price ?? 0) : 0
-
-    const gasLimit = BigNumber(req.data.gasLimit, 16)
-    const maxFeePerGas = BigNumber(usesBaseFee(req.data) ? req.data.maxFeePerGas : req.data.gasPrice, 16)
-    const maxFee = maxFeePerGas.multipliedBy(gasLimit)
-    const maxFeeUSD = maxFee.shiftedBy(-18).multipliedBy(nativeUSD)
+    const feeEstimate = estimateMaxFeeUSD(this.store, chain, req.data)
 
     let displayStatus = req.status
     if (displayStatus === 'verifying') displayStatus = 'waiting for block'
@@ -609,17 +589,12 @@ export class RequestCommand extends React.Component {
                 this.checkSignerCompatibility(req, (compatibility) => {
                   if (!compatibility.compatible && !this.store('main.mute.signerCompatibilityWarning')) {
                     this.store.notify('signerCompatibilityWarning', { req, compatibility, chain: chain })
-                  } else if (
-                    externalServiceEnabled(this.store('main.externalServices'), 'prices') &&
-                    (maxFeeUSD.toNumber() > FEE_WARNING_THRESHOLD_USD ||
-                      this.toDisplayUSD(maxFeeUSD) === '0.00') &&
-                    !this.store('main.mute.gasFeeWarning')
-                  ) {
-                    this.store.notify('gasFeeWarning', {
-                      req,
-                      feeUSD: this.toDisplayUSD(maxFeeUSD),
-                      currentSymbol
-                    })
+                    return
+                  }
+
+                  const feeWarning = gasFeeWarningDetails(this.store, feeEstimate)
+                  if (feeWarning) {
+                    this.store.notify('gasFeeWarning', { req, ...feeWarning })
                   } else {
                     this.approve(req.handlerId, req)
                   }

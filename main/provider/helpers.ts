@@ -3,7 +3,6 @@ import {
   unpadHexString,
   addHexPrefix,
   stripHexPrefix,
-  intToHex,
   toBuffer,
   pubToAddress,
   ecrecover,
@@ -11,7 +10,6 @@ import {
 } from '@ethereumjs/util'
 import log from 'electron-log'
 import BN from 'bignumber.js'
-import { isUtf8 } from 'node:buffer'
 import { isHexString } from 'ethers'
 
 import store from '../store'
@@ -31,8 +29,6 @@ import {
   requiresReplacementFeeBump
 } from '../../resources/domain/transaction/replacement'
 
-import type { Chain } from '../store/state'
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -44,16 +40,6 @@ interface StoredFeeRequest {
 
 const isStoredFeeRequest = (value: unknown): value is StoredFeeRequest =>
   isRecord(value) && isRecord(value['data'])
-
-export function decodeMessage(rawMessage: string) {
-  if (isHexString(rawMessage)) {
-    const buff = Buffer.from(stripHexPrefix(rawMessage), 'hex')
-    return buff.length === 32 || !isUtf8(buff) ? rawMessage : buff.toString('utf8')
-  }
-
-  // replace all multiple line returns with just one to prevent excess space in message
-  return rawMessage.replaceAll(/[\n\r]+/g, '\n')
-}
 
 export function checkExistingNonceGas(tx: TransactionData) {
   const { from, nonce } = tx
@@ -226,20 +212,6 @@ export function getSignedAddress(signed: string, message: string, cb: Callback<s
   const hash = hashPersonalMessage(toBuffer(message))
   const verifiedAddress = '0x' + pubToAddress(ecrecover(hash, BigInt(v), r, s)).toString('hex')
   cb(null, verifiedAddress)
-}
-
-export function getActiveChainDetails() {
-  const chains: Record<string, Chain> = store('main.networks.ethereum') || {}
-
-  return Object.values(chains)
-    .filter((chain) => chain.on)
-    .sort((a, b) => a.id - b.id)
-    .map((chain) => {
-      return {
-        id: intToHex(chain.id),
-        name: chain.name
-      }
-    })
 }
 
 export function ecRecover(payload: JSONRPCRequestPayload, res: RPCRequestCallback) {

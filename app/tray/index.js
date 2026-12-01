@@ -36,7 +36,6 @@ observeScrollEdges(tray, [
   '.accountSelectorScroll',
   '.activityModuleExpanded',
   '.balancesExpandedScroll',
-  '.inventoryCollectionItems',
   '.moduleMainPermissions',
   '.revokeAccessPanel',
   '.approveTransaction',

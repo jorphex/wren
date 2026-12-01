@@ -34,11 +34,3 @@ export function formatNumber(n: number, digits = 4) {
 export function isUnlimited(amount: string) {
   return max.eq(amount)
 }
-
-export function formatDisplayDecimal(amount: string | number, decimals: number) {
-  const bn = BigNumber(amount).shiftedBy(-decimals)
-
-  if (bn.gt(9e12)) return decimals ? '~unlimited' : 'unknown'
-
-  return formatNumber(bn.toNumber())
-}
