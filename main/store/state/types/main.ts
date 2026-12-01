@@ -8,7 +8,6 @@ import { BalanceSchema } from './balance'
 import { ChainMetadataSchema, ChainSchema } from './chain'
 import { ColorwayPrimarySchema } from './colors'
 import { ContractVerificationJobsSchema } from './contractVerification'
-import { DappSchema } from './dapp'
 import { DappGuardrailsSchema } from './dappGuardrail'
 import { ExtensionCredentialsSchema } from './extensionCredential'
 import { OriginSchema } from './origin'
@@ -120,7 +119,6 @@ export const MainSchema = z.object({
   observedTokenApprovals: z.unknown().transform((value) => pruneObservedTokenApprovals(value)),
   addressBook: AddressBookSchema,
   balances: z.record(z.string().describe('Address'), z.array(BalanceSchema)),
-  dapps: z.record(z.string(), DappSchema),
   dappGuardrails: DappGuardrailsSchema,
   mute: z.partialRecord(notificationTypes, z.boolean()),
   colorway: z.literal('dark').default('dark'),

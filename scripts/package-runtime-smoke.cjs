@@ -33,9 +33,8 @@ const { Wallet } = fromApp('@ethereumjs/wallet')
 const ethers = fromApp('ethers')
 const { SiweMessage } = fromApp('siwe')
 const { z } = fromApp('zod')
-const tarFs = fromApp('tar-fs')
 
-const rendererBundles = ['tray', 'dash', 'dapp', 'onboard']
+const rendererBundles = ['tray', 'dash', 'onboard']
 const rendererBundleNoncesValid = rendererBundles.every((renderer) => {
   const html = fs.readFileSync(path.join(appRoot, 'bundle', `${renderer}.html`), 'utf8')
   const nonceMatches = [...html.matchAll(/'nonce-([^']+)'/g)]
@@ -107,10 +106,10 @@ Issued At: 2021-09-30T16:25:24Z`)
 const walletAddress = Wallet.fromPrivateKey(Buffer.from('46'.repeat(32), 'hex')).getAddressString()
 
 Promise.all([
-  Promise.all([modernModules.loadCidModule(), modernModules.loadUnixFsModule()]),
+  modernModules.loadCidModule(),
   fetchUtils.readJsonWithLimit(new Response('{"runtime":"native"}'), 64)
 ])
-  .then(([esmModules, fetchProbe]) =>
+  .then(([cidModule, fetchProbe]) =>
     process.stdout.write(
       JSON.stringify({
         platform: process.platform,
@@ -144,10 +143,9 @@ Promise.all([
             .number()
             .int()
             .safeParse(Number.MAX_SAFE_INTEGER + 1).success,
-          tarFsExtract: typeof tarFs.extract,
           walletAddress,
           fetchProbe,
-          esmModuleExports: esmModules.map((module) => Object.keys(module).length)
+          ipfsCidApi: typeof cidModule.CID.parse
         },
         signerSecretRoundTrip: decrypted.plaintext === signerSecret,
         signerTamperingRejected,

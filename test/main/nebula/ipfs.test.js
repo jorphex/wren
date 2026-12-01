@@ -24,12 +24,6 @@ function response(values, options = {}) {
   }
 }
 
-async function collect(iterable) {
-  const received = []
-  for await (const chunk of iterable) received.push(Buffer.from(chunk).toString())
-  return received
-}
-
 beforeEach(() => {
   jest.clearAllMocks()
   mockParseCid.mockImplementation((value) => ({
@@ -40,7 +34,7 @@ beforeEach(() => {
 describe('gateway mode', () => {
   test('defaults to ipfs.io without contacting Nebula', async () => {
     const fetch = jest.fn(async () => response(['{}']))
-    const ipfs = createIpfs(undefined, 32, 64, { env: {}, fetch })
+    const ipfs = createIpfs(32, { env: {}, fetch })
 
     await expect(ipfs.getJson(CID)).resolves.toEqual({})
 
@@ -51,7 +45,7 @@ describe('gateway mode', () => {
 
   test('uses an HTTPS gateway override, preserving a safe base path', async () => {
     const fetch = jest.fn(async () => response(['{"ok":true}']))
-    const ipfs = createIpfs(undefined, 32, 64, {
+    const ipfs = createIpfs(32, {
       env: { WREN_IPFS_GATEWAY_URL: 'https://gateway.example.test/content/' },
       fetch
     })
@@ -65,7 +59,7 @@ describe('gateway mode', () => {
 
   test('canonicalizes CIDv0 and URL-encodes decoded subpath segments', async () => {
     const fetch = jest.fn(async () => response(['{}']))
-    const ipfs = createIpfs(undefined, 32, 64, { env: {}, fetch })
+    const ipfs = createIpfs(32, { env: {}, fetch })
 
     await ipfs.getJson(`${LEGACY_CID}/hello%20world.json`)
 
@@ -90,7 +84,7 @@ describe('gateway mode', () => {
       })
     }
     const fetch = jest.fn()
-    const ipfs = createIpfs(undefined, 32, 64, { env: {}, fetch })
+    const ipfs = createIpfs(32, { env: {}, fetch })
 
     await expect(ipfs.getJson(path)).rejects.toThrow(/Invalid IPFS/)
     expect(fetch).not.toHaveBeenCalled()
@@ -116,11 +110,11 @@ describe('gateway mode', () => {
   })
 
   test('rejects non-2xx responses and missing bodies', async () => {
-    const failed = createIpfs(undefined, 32, 64, {
+    const failed = createIpfs(32, {
       env: {},
       fetch: jest.fn(async () => response([], { ok: false, status: 502 }))
     })
-    const bodyless = createIpfs(undefined, 32, 64, {
+    const bodyless = createIpfs(32, {
       env: {},
       fetch: jest.fn(async () => response([], { body: null }))
     })
@@ -130,40 +124,17 @@ describe('gateway mode', () => {
   })
 
   test('rejects oversized declared and streamed JSON responses', async () => {
-    const declared = createIpfs(undefined, 8, 64, {
+    const declared = createIpfs(8, {
       env: {},
       fetch: jest.fn(async () => response(['{}'], { headers: { 'content-length': '9' } }))
     })
-    const streamed = createIpfs(undefined, 8, 64, {
+    const streamed = createIpfs(8, {
       env: {},
       fetch: jest.fn(async () => response(['12345', '67890']))
     })
 
     await expect(declared.getJson(CID)).rejects.toThrow('JSON response exceeds 8 bytes')
     await expect(streamed.getJson(CID)).rejects.toThrow('JSON response exceeds 8 bytes')
-  })
-
-  test('rejects oversized declared and streamed archives', async () => {
-    const declared = createIpfs(undefined, 32, 8, {
-      env: {},
-      fetch: jest.fn(async () => response(['archive'], { headers: { 'content-length': '9' } }))
-    })
-    const streamed = createIpfs(undefined, 32, 8, {
-      env: {},
-      fetch: jest.fn(async () => response(['12345', '67890']))
-    })
-
-    await expect(collect(declared.get(CID, { archive: true }))).rejects.toThrow('archive exceeds 8 bytes')
-    await expect(collect(streamed.get(CID, { archive: true }))).rejects.toThrow('archive exceeds 8 bytes')
-  })
-
-  test('bounds non-archive gateway streams', async () => {
-    const ipfs = createIpfs(undefined, 8, 64, {
-      env: {},
-      fetch: jest.fn(async () => response(['12345', '67890']))
-    })
-
-    await expect(collect(ipfs.get(CID))).rejects.toThrow('IPFS response exceeds 8 bytes')
   })
 
   test('keeps the timeout active until streaming completes and aborts fetch', async () => {
@@ -181,9 +152,9 @@ describe('gateway mode', () => {
       },
       signal
     }))
-    const ipfs = createIpfs(undefined, 32, 64, { env: {}, fetch, timeoutMs: 10 })
+    const ipfs = createIpfs(32, { env: {}, fetch, timeoutMs: 10 })
 
-    const pending = collect(ipfs.get(CID))
+    const pending = ipfs.getJson(CID)
     const rejection = expect(pending).rejects.toThrow('timed out after 10ms')
     await jest.advanceTimersByTimeAsync(10)
 
@@ -193,7 +164,7 @@ describe('gateway mode', () => {
   })
 
   test('preserves the empty JSON response fallback', async () => {
-    const ipfs = createIpfs(undefined, 32, 64, {
+    const ipfs = createIpfs(32, {
       env: {},
       fetch: jest.fn(async () => response([]))
     })
@@ -203,24 +174,6 @@ describe('gateway mode', () => {
 })
 
 describe('explicit Kubo API mode', () => {
-  test('preserves an injected Kubo client factory', async () => {
-    const client = { get: jest.fn(() => chunks('archive')), cat: jest.fn(() => chunks('{}')) }
-    const factory = jest.fn(async () => client)
-    const ipfs = createIpfs(factory, 32, 64, { env: {} })
-
-    await ipfs.getJson(`/ipfs/${CID}/metadata.json`)
-    await collect(ipfs.get(CID, { archive: true }))
-
-    expect(client.cat).toHaveBeenCalledWith(`/ipfs/${CID}/metadata.json`, {
-      signal: expect.any(AbortSignal)
-    })
-    expect(client.get).toHaveBeenCalledWith(CID, {
-      archive: true,
-      signal: expect.any(AbortSignal)
-    })
-    expect(factory).toHaveBeenCalledTimes(1)
-  })
-
   test('prefers Wren API and auth settings over deprecated fallbacks', () => {
     expect(
       getKuboOptions({
@@ -259,40 +212,5 @@ describe('explicit Kubo API mode', () => {
     'https://kubo.example.test/api/v0#fragment'
   ])('rejects unsafe API endpoint %s', (url) => {
     expect(() => getKuboOptions({ WREN_IPFS_API_URL: url })).toThrow()
-  })
-
-  test('applies streaming bounds and deadlines in Kubo mode', async () => {
-    let stalledSignal
-    const oversized = createIpfs(
-      async () => ({ get: jest.fn(() => chunks('12345', '67890')), cat: jest.fn() }),
-      32,
-      8,
-      { env: {} }
-    )
-    const stalled = createIpfs(
-      async () => ({
-        get: jest.fn(),
-        cat: jest.fn((_path, { signal }) => ({
-          [Symbol.asyncIterator]() {
-            stalledSignal = signal
-            return this
-          },
-          next() {
-            return new Promise(() => {})
-          }
-        }))
-      }),
-      32,
-      64,
-      { env: {}, timeoutMs: 10 }
-    )
-
-    await expect(collect(oversized.get(CID, { archive: true }))).rejects.toThrow('archive exceeds 8 bytes')
-    const pending = stalled.getJson(CID)
-    const rejection = expect(pending).rejects.toThrow('timed out after 10ms')
-    await jest.advanceTimersByTimeAsync(10)
-    await rejection
-    expect(stalledSignal).toBeInstanceOf(AbortSignal)
-    expect(stalledSignal.aborted).toBe(true)
   })
 })

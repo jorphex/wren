@@ -9,23 +9,12 @@ type EthereumProvider = {
 }
 
 type Resolver = {
-  getAddress: (coinType?: number) => Promise<string | null>
-  getContentHash: () => Promise<string | null>
-  getText: (key: string) => Promise<string | null>
+  getAddress: () => Promise<string | null>
 }
 
 type Web3Provider = {
   getResolver: (name: string) => Promise<Resolver | null>
   lookupAddress: (address: string) => Promise<string | null>
-}
-
-const textFields = ['manifest', 'avatar', 'com.twitter', 'com.github'] as const
-
-function normalizeContentPath(content: string | null) {
-  if (!content) return ''
-  if (content.startsWith('ipfs://')) return `/ipfs/${content.slice('ipfs://'.length)}`
-  if (content.startsWith('ipns://')) return `/ipns/${content.slice('ipns://'.length)}`
-  return content
 }
 
 function waitForProvider(provider: EthereumProvider, timeout = 10_000) {
@@ -66,19 +55,11 @@ export default function createEns(
       const resolver = await web3Provider.getResolver(name)
       if (!resolver) throw new Error(`No ENS resolver configured for ${name}`)
 
-      const [content, ethAddress, btcAddress, ...textValues] = await Promise.all([
-        resolver.getContentHash(),
-        resolver.getAddress(),
-        resolver.getAddress(0).catch(() => null),
-        ...textFields.map((field) => resolver.getText(field))
-      ])
-
+      const ethAddress = await resolver.getAddress()
       return {
         name,
         chain,
-        content: normalizeContentPath(content),
-        addresses: { eth: ethAddress?.toLowerCase() || '', btc: btcAddress || '' },
-        text: Object.fromEntries(textFields.map((field, index) => [field, textValues[index] || '']))
+        addresses: { eth: ethAddress?.toLowerCase() || '' }
       }
     }
 
@@ -99,10 +80,5 @@ export default function createEns(
     )
   }
 
-  const verifyAddress = async (name: string, address: string) => {
-    const [registeredName] = await reverseLookup(address)
-    return typeof registeredName === 'string' && registeredName.toLowerCase() === name.toLowerCase()
-  }
-
-  return { resolve, reverseLookup, verifyAddress }
+  return { resolve, reverseLookup }
 }

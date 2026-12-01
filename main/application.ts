@@ -16,7 +16,6 @@ import menu from './menu'
 import store from './store'
 import { requireStoreAction } from './store/action'
 import { addRequestedChain } from './chains/addRequestedChain'
-import dapps from './dapps'
 import accounts from './accounts'
 import provider from './provider'
 import * as launch from './launch'
@@ -916,10 +915,6 @@ onRenderer('frame:max', (e) => {
   windows.max(e)
 })
 
-onRenderer('frame:unmax', (e) => {
-  windows.unmax(e)
-})
-
 app.on('ready', () => {
   recentRecipientsRuntime.start()
   walletCallBatchLedger.failAbandonedAdmissions()
@@ -929,7 +924,6 @@ app.on('ready', () => {
   void signers.rescanHotSigners()
   menu()
   windows.init()
-  dapps.setEmbeddedOpener((view) => windows.openEmbeddedDapp(view))
   if (app.dock) app.dock.hide()
   if (isDev) {
     const loadDev = async () => {

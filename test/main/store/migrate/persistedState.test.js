@@ -454,22 +454,20 @@ it('loads a valid profile when Ethereum metadata is missing or malformed', async
   expect(reloaded.main).toEqual(migrated.main)
 })
 
-it('recovers a persisted dapp missing lifecycle fields', async () => {
+it('drops retired embedded apps when loading an older wallet profile', async () => {
   const fixture = loadFixture('v41-current-state.json')
-  const dappId = 'fixture-dapp'
+  const baseline = await migrateTemporaryProfile(fixture)
   fixture.state.main.dapps = {
-    [dappId]: { ens: 'example.eth', status: 'loading', config: {} }
+    'fixture-dapp': { ens: 'example.eth', status: 'loading', config: {} }
   }
 
   const { migrated, reloaded } = await migrateTemporaryProfile(fixture)
 
-  expect(migrated.main.dapps[dappId]).toMatchObject({
-    ens: 'example.eth',
-    status: 'loading',
-    openWhenReady: false,
-    checkStatusRetryCount: 0
-  })
-  expect(reloaded.main.dapps[dappId]).toEqual(migrated.main.dapps[dappId])
+  expect(migrated.main).not.toHaveProperty('dapps')
+  for (const field of ['accounts', 'networks', 'origins', 'permissions', 'tokens']) {
+    expect(migrated.main[field]).toEqual(baseline.migrated.main[field])
+  }
+  expect(reloaded.main).toEqual(migrated.main)
 })
 
 it('rejects a newer persisted snapshot instead of loading an older fallback', async () => {

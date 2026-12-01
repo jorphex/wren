@@ -308,12 +308,10 @@ export async function verifyNativePackage(targetName, options = {}) {
     siweDomain: 'example.com',
     zod: packageJson.dependencies.zod,
     zodUnsafeIntegerAccepted: false,
-    tarFsExtract: 'function',
     walletAddress: '0x9d8a62f656a8d1615c1294fd71e9cfb3e4855a4f',
     fetchProbe: { runtime: 'native' },
-    esmModuleExports: result.runtime.esmModuleExports
+    ipfsCidApi: 'function'
   })
-  assert.ok(result.runtime.esmModuleExports.every((exports) => exports > 0))
 
   const temporaryRoot = await mkdtemp(path.join(tmpdir(), `wren-${targetName}-`))
   try {

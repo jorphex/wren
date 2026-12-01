@@ -13,7 +13,6 @@ export const requestEventChannels = new Set([
   'frame:close',
   'frame:max',
   'frame:min',
-  'frame:unmax',
   'nav:back',
   'nav:forward',
   'nav:update',

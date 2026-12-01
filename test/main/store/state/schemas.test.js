@@ -1,4 +1,3 @@
-import { DappSchema } from '../../../../main/store/state/types/dapp'
 import { MainSchema } from '../../../../main/store/state/types/main'
 import { AccountMetadataSchema, AccountSchema } from '../../../../main/store/state/types/account'
 import { OriginSchema } from '../../../../main/store/state/types/origin'
@@ -60,22 +59,6 @@ describe('persisted state schema compatibility', () => {
     expect(() => MainSchema.shape.interfaceScale.parse(2)).toThrow()
   })
 
-  it('accepts cached dapps without a manifest or lifecycle fields', () => {
-    expect(
-      DappSchema.parse({
-        ens: 'example.eth',
-        status: 'initial',
-        config: {}
-      })
-    ).toStrictEqual({
-      ens: 'example.eth',
-      status: 'initial',
-      config: {},
-      openWhenReady: false,
-      checkStatusRetryCount: 0
-    })
-  })
-
   it('validates known account fields while preserving legacy fields', () => {
     expect(
       AccountSchema.parse({
@@ -107,19 +90,6 @@ describe('persisted state schema compatibility', () => {
     ).toStrictEqual({ name: 'Named account', lastUpdated: 123, source: 'local' })
 
     expect(() => AccountMetadataSchema.parse({ name: 'Named account' })).toThrow()
-  })
-
-  it('accepts object dapp manifests without treating their values as trusted', () => {
-    const dapp = {
-      ens: 'example.eth',
-      status: 'ready',
-      config: {},
-      openWhenReady: false,
-      manifest: { version: 1, nested: { content: 'bafy-content' } }
-    }
-
-    expect(DappSchema.parse(dapp).manifest).toEqual(dapp.manifest)
-    expect(() => DappSchema.parse({ ...dapp, manifest: 'bafy-manifest' })).toThrow()
   })
 
   it('defaults legacy origins to persistent and validates session-only markers', () => {

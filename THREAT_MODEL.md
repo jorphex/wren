@@ -220,7 +220,7 @@ User-created `.wrenbackup` files are size-bounded, scrypt-derived AES-256-GCM
 envelopes over an explicit recovery allowlist. They include configuration,
 validated contacts and their provenance, and validated encrypted
 software-signer records, but exclude activity, address-safety memory, pending
-work, runtime observations, caches, installed dapp content, and Companion
+work, runtime observations, caches, and Companion
 credentials and observed token approvals; hardware devices keep their keys. Export writes a new mode-`0600`
 regular file. When OS-backed device protection is enabled, export first
 verifies the all-or-nothing local policy and removes only that outer layer in
@@ -276,7 +276,7 @@ off, navigation/popups and browser permissions are denied, and production
 renderers have CSP. Production startup rejects `--no-sandbox`; AppImage requires
 unprivileged user namespaces rather than an unsandboxed fallback. Display capture,
 Bluetooth pairing, device permission, and HID/USB/serial/Bluetooth selectors are
-denied for Wren renderers and embedded dapps.
+denied for Wren renderers.
 
 #### IPC authority
 
@@ -289,17 +289,15 @@ schemas. A main-owned role map independently authorizes the sender: each
 surface receives only its enumerated RPC, IPC, and store actions, and profile
 recovery is dashboard-only; missing, unknown, or duplicate roles fail closed.
 
-Remote dapp WebContentsViews lack the bridge. The inspector invoke is
-dashboard-only, bounds both input and projected output, and maps a small
-JSON-RPC allowlist to inert subjects; it never forwards the pasted method.
+The inspector invoke is dashboard-only. It bounds input and output and maps a
+small JSON-RPC allowlist to inert subjects without forwarding the pasted method.
 Inspector component state is not copied into the store, activity, backup,
 support data, request queue, or signer path. Handlers validate payloads. The
 main process remains responsible for what each handler does and who can use
 it.
 
 A compromised wallet panel or dashboard can still cause serious harm. Broad
-renderer network and image permissions also carry risk. Embedded dapps depend
-on partitioning, session checks, and request filtering.
+renderer network and image permissions also carry risk.
 
 The prepared-deployment invoke is dashboard-only. The main process validates and
 binds a short-lived one-use inspection to the exact current signer-capable account,
@@ -528,12 +526,11 @@ executable price. Wren trusts the service's reported liquidity and USD price.
 Token rates use chain ID and contract address so chains cannot share a quote
 by address alone. Missing fallback history does not display as a zero change.
 
-There is no NFT account indexer. Default IPFS.io sees IP and CID; users may
-choose HTTPS gateway or separately-tokened self-hosted Kubo. Paths, response
-sizes, and stream duration are bounded. Only CoinGecko artwork is remote;
-other artwork uses a local fallback. Send is pinned to a reviewed CID and
-complete UnixFS directory, not mutable ENS; bundled token inventory can become
-stale.
+There is no NFT account indexer. IPFS reads are used for dapp-suggested token
+metadata. The default gateway, ipfs.io, sees the client IP and requested CID
+and path. Users can configure an HTTPS gateway or an authenticated Kubo
+endpoint. Paths, response sizes, and request times are bounded. CoinGecko
+artwork can load remotely. The bundled token list can become stale.
 
 External links are allowlisted except configured explorers, whose final OS
 launch still permits only credential-free HTTP(S).

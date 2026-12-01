@@ -327,7 +327,6 @@ const rpcSchemas = {
     response: result(SignerIdSchema)
   },
   declineRequest: { request: z.tuple([ActionRequestReferenceSchema]), response: actionResult },
-  getFrameId: { request: noArgs, response: result(IdSchema) },
   getAccountExecutionState: {
     request: z.tuple([AddressSchema, ChainIdSchema]),
     response: result(AccountExecutionStateSchema)

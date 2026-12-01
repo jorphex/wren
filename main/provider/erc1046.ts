@@ -32,7 +32,7 @@ interface JsonContentReader {
   getJson<T = unknown>(path: string): Promise<T>
 }
 
-const defaultIpfs = createIpfs(undefined, MAX_ERC1046_METADATA_BYTES)
+const defaultIpfs = createIpfs(MAX_ERC1046_METADATA_BYTES)
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true })
 
 function parseJson(bytes: Buffer) {

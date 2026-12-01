@@ -1,36 +1,18 @@
-export type RendererRole = 'dash' | 'dapp' | 'onboard' | 'tray'
+export type RendererRole = 'dash' | 'onboard' | 'tray'
 export type BridgeMethod = 'event' | 'invoke' | 'rpc'
 
 export const RENDERER_ROLE_ARGUMENT = '--frame-renderer-role='
-export const rendererRoles: readonly RendererRole[] = ['dash', 'dapp', 'onboard', 'tray']
+export const rendererRoles: readonly RendererRole[] = ['dash', 'onboard', 'tray']
 
-type LimitedRendererRole = Exclude<RendererRole, 'dash' | 'tray'>
-type LimitedCapabilities = {
-  actions: ReadonlySet<string>
-  events: ReadonlySet<string>
-  rpc: ReadonlySet<string>
-}
-
-const limitedCapabilities: Record<LimitedRendererRole, LimitedCapabilities> = {
-  dapp: {
-    actions: new Set(['navDash', 'retryDapp']),
-    events: new Set(['*:contextmenu', 'frame:close', 'frame:max', 'frame:min', 'frame:unmax', 'tray:action']),
-    rpc: new Set(['getFrameId', 'getState'])
-  },
-  onboard: {
-    actions: new Set(['navDash', 'navReplace', 'setKeyboardLayout']),
-    events: new Set([
-      '*:contextmenu',
-      'frame:close',
-      'frame:max',
-      'frame:min',
-      'frame:unmax',
-      'tray:action',
-      'tray:openExternal'
-    ]),
-    rpc: new Set(['getState'])
-  }
-} as const
+const onboardActions = new Set(['navDash', 'navReplace', 'setKeyboardLayout'])
+const onboardEvents = new Set([
+  '*:contextmenu',
+  'frame:close',
+  'frame:max',
+  'frame:min',
+  'tray:action',
+  'tray:openExternal'
+])
 
 const dashboardOnlyInvokeChannels = new Set([
   'settings:clearRecentRecipients',
@@ -83,7 +65,7 @@ export const hasRendererCapability = (
   method: BridgeMethod,
   args: unknown[]
 ) => {
-  if (!rendererRole) return false
+  if (!isRendererRole(rendererRole)) return false
   const channel = args[0]
   if (method === 'event' && channel === 'tray:reload') return rendererRole === 'tray'
   if (method === 'event' && channel === 'dash:reload') return rendererRole === 'dash'
@@ -119,16 +101,14 @@ export const hasRendererCapability = (
   }
   if (rendererRole === 'dash' || rendererRole === 'tray') return true
 
-  const capabilities = limitedCapabilities[rendererRole]
-  if (method === 'rpc') return typeof args[0] === 'string' && capabilities.rpc.has(args[0])
+  if (method === 'rpc') return channel === 'getState'
   if (method === 'invoke') return false
 
-  if (typeof channel !== 'string' || !capabilities.events.has(channel)) return false
-  return channel !== 'tray:action' || (typeof args[1] === 'string' && capabilities.actions.has(args[1]))
+  if (typeof channel !== 'string' || !onboardEvents.has(channel)) return false
+  return channel !== 'tray:action' || (typeof args[1] === 'string' && onboardActions.has(args[1]))
 }
 
 export const rendererRoleForWindow = (name: string): RendererRole => {
-  if (name === 'frameInstance') return 'dapp'
   if (isRendererRole(name)) return name
 
   throw new Error(`Window "${name}" has no renderer IPC role`)

@@ -60,7 +60,6 @@ export default [
     files: [
       'app/**/*.js',
       'app/dash/Signer/ReloadSignerButton/index.jsx',
-      'main/dapps/server/inject/*.js',
       'resources/keyboard/**/*.js',
       'resources/Components/**/*.js',
       'resources/Hooks/**/*.js',

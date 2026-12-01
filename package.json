@@ -16,7 +16,7 @@
     "setup:native": "electron-rebuild --force --only node-hid",
     "setup": "npm run setup:ci && husky",
     "start": "npm run launch",
-    "bundle": "npm run bundle:clean && npm run bundle:bridge && npm run bundle:tray && npm run bundle:dash && npm run bundle:dapp && npm run bundle:onboard && npm run bundle:dapp:inject && npm run bundle:csp && npm run bundle:verify",
+    "bundle": "npm run bundle:clean && npm run bundle:bridge && npm run bundle:tray && npm run bundle:dash && npm run bundle:onboard && npm run bundle:csp && npm run bundle:verify",
     "bundle:clean": "rimraf bundle .parcel-cache",
     "bundle:csp": "node scripts/apply-bundle-csp-nonces.mjs",
     "bundle:verify": "node scripts/verify-bundle.mjs",
@@ -25,9 +25,7 @@
     "bundle:bridge": "npm run parcel:build -- --target bridge resources/bridge/index.js",
     "bundle:tray": "npm run parcel:build -- --target tray app/tray/index.html",
     "bundle:dash": "npm run parcel:build -- --target dash app/dash/index.html",
-    "bundle:dapp": "npm run parcel:build -- --target dapp app/dapp/index.html",
     "bundle:onboard": "npm run parcel:build -- --target onboard app/onboard/index.html",
-    "bundle:dapp:inject": "npm run parcel:build -- --target inject main/dapps/server/inject/index.js",
     "serve": "npm run bundle:bridge && npm run dev:server & wait-on http://localhost:1234/tray/index.dev.html && npm run compile:watch",
     "dev": "node ./scripts/run-dev.mjs",
     "dev:server": "node ./scripts/bundler.mjs",
@@ -76,7 +74,7 @@
     "test": "npm run test:unit",
     "test:exec": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --detectOpenHandles --runInBand",
     "test:unit": "npm run verify:privacy && npm run test:unit:main && npm run test:unit:components && npm run test:unit:resources",
-    "test:unit:main": "npm run test:exec -- --env=node ./test/main --testTimeout=10000 && npm run test:package-verification && npm run test:unixfs",
+    "test:unit:main": "npm run test:exec -- --env=node ./test/main --testTimeout=10000 && npm run test:package-verification && npm run test:ipfs",
     "test:package-verification": "node --test test/scripts/package-verification.test.mjs test/scripts/release-manifest.test.mjs test/scripts/reproducibility.test.mjs",
     "repro:linux": "node scripts/characterize-linux-reproducibility.mjs",
     "test:unit:resources": "npm run test:exec -- --env=node --roots=test/resources --testPathIgnorePatterns=\\(/Components/ /Hooks/\\)",
@@ -84,7 +82,7 @@
     "test:e2e": "node scripts/run-isolated-e2e.mjs && npm run test:trezor-suite",
     "qualify:ui": "npm run bundle && node scripts/qualify-ui.mjs",
     "test:usbAdapters": "cross-env ELECTRON_RUN_AS_NODE=true electron --experimental-vm-modules ./node_modules/jest/bin/jest.js --runTestsByPath ./test/main/signers/ledger/adapter.test.js --testPathIgnorePatterns='^$'",
-    "test:unixfs": "npm run compile && node scripts/test-unixfs.mjs && node scripts/test-ipfs.mjs",
+    "test:ipfs": "npm run compile && node scripts/test-ipfs.mjs",
     "verify:privacy": "node scripts/verify-no-upstream-telemetry.mjs && node scripts/verify-log-hygiene.mjs && node scripts/verify-independent-runtime.mjs",
     "audit:release": "npm audit --audit-level=high",
     "test:trezor-suite": "node scripts/qualify-trezor-suite.mjs"
@@ -112,16 +110,13 @@
     "bip39": "3.1.2",
     "call-bind-apply-helpers": "1.0.2",
     "conf": "10.2.0",
-    "cookie": "2.0.2",
     "electron-log": "5.4.4",
     "electron-updater": "6.8.11",
-    "eth-ens-namehash": "2.0.8",
     "eth-provider": "0.13.7",
     "ethers": "6.17.0",
     "getos": "3.2.1",
     "gridplus-sdk": "4.0.0",
     "hotkeys-js": "3.13.15",
-    "ipfs-unixfs-importer": "17.1.1",
     "multiformats": "14.0.8",
     "node-hid": "2.1.2",
     "pngjs": "7.0.0",
@@ -132,7 +127,6 @@
     "semver": "7.8.6",
     "siwe": "3.0.0",
     "styled-components": "6.7.0",
-    "tar-fs": "3.1.4",
     "uqr": "0.1.3",
     "uuid": "11.1.1",
     "ws": "8.23.0",
@@ -164,7 +158,6 @@
     "@types/node-hid": "1.3.1",
     "@types/pngjs": "6.0.5",
     "@types/semver": "7.8.0",
-    "@types/tar-fs": "2.0.4",
     "@types/ws": "8.18.2",
     "@typescript-eslint/eslint-plugin": "8.74.0",
     "@typescript-eslint/parser": "8.74.0",
@@ -190,7 +183,6 @@
     "prettier": "3.10.1",
     "rimraf": "6.1.4",
     "stylus": "0.64.0",
-    "tar-stream": "3.3.0",
     "typescript": "5.9.3",
     "wait-on": "9.5.1"
   },
@@ -214,10 +206,8 @@
     "last 1 Electron major version"
   ],
   "bridge": "./bundle/bridge.js",
-  "inject": "./bundle/inject.js",
   "tray": "./bundle/tray.html",
   "dash": "./bundle/dash.html",
-  "dapp": "./bundle/dapp.html",
   "onboard": "./bundle/onboard.html",
   "targets": {
     "main": false,
@@ -231,13 +221,7 @@
     "dash": {
       "context": "browser"
     },
-    "dapp": {
-      "context": "browser"
-    },
     "onboard": {
-      "context": "browser"
-    },
-    "inject": {
       "context": "browser"
     },
     "tray": {

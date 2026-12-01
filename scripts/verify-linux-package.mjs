@@ -14,7 +14,6 @@ assertNativeHost(getPackageTarget('linux-x64'))
 const artifactWaitTimeout = 30_000
 const artifactPollInterval = 250
 const packageJson = JSON.parse(await readFile(path.resolve('package.json'), 'utf8'))
-const packageLock = JSON.parse(await readFile(path.resolve('package-lock.json'), 'utf8'))
 const sourceIdentity = readSourceIdentity()
 
 const findArtifact = async (suffix) => {
@@ -52,7 +51,6 @@ await assertSandboxHelper(path.join(dist, 'linux-unpacked'), 'linux-unpacked')
 
 const packagedExecutable = path.join(dist, 'linux-unpacked', 'wren')
 const packagedModuleProbe = `
-const { createRequire } = require('node:module')
 const fs = require('node:fs')
 const path = require('node:path')
 const modules = ['node-hid']
@@ -73,9 +71,6 @@ const ledgerVersions = Object.fromEntries(
 const { SiweMessage } = require(path.join(appModules, 'siwe'))
 const ethers = require(path.join(appModules, 'ethers'))
 const sigUtil = require(path.join(appModules, '@metamask/eth-sig-util'))
-const tarFs = require(path.join(appModules, 'tar-fs'))
-const tarFsRequire = createRequire(path.join(appModules, 'tar-fs', 'package.json'))
-const tarStream = tarFsRequire('tar-stream')
 const electronLog = require(path.join(appModules, 'electron-log'))
 const { z } = require(path.join(appModules, 'zod'))
 const siwe = new SiweMessage(\`example.com wants you to sign in with your Ethereum account:
@@ -165,7 +160,7 @@ const workerEnvironment = nodeWorkerEnvironment({
   ELECTRON_RUN_AS_NODE: '0',
   FRAME_PACKAGE_WORKER_PROBE: 'worker'
 })
-const rendererBundles = ['tray', 'dash', 'dapp', 'onboard']
+const rendererBundles = ['tray', 'dash', 'onboard']
 const rendererBundleNoncesValid = rendererBundles.every((renderer) => {
   const html = fs.readFileSync(path.join(appRoot, 'bundle', renderer + '.html'), 'utf8')
   const nonceMatches = [...html.matchAll(/'nonce-([^']+)'/g)]
@@ -185,10 +180,10 @@ try {
   noSandboxRejected = true
 }
 Promise.all([
-  Promise.all([modernModules.loadCidModule(), modernModules.loadUnixFsModule()]),
+  modernModules.loadCidModule(),
   fetchUtils.readJsonWithLimit(new Response('{"runtime":"native"}'), 64)
 ])
-  .then(([loaded, fetchProbe]) => process.stdout.write(JSON.stringify({
+  .then(([cidModule, fetchProbe]) => process.stdout.write(JSON.stringify({
     electron: process.versions.electron,
     abi: process.versions.modules,
     desktopName: packagedMetadata.desktopName,
@@ -212,11 +207,6 @@ Promise.all([
     ethersVersion: ethers.version,
     ethersBrowserProvider: typeof ethers.BrowserProvider,
     signatureVersion: require(path.join(appModules, '@metamask/eth-sig-util/package.json')).version,
-    archiveVersions: {
-      'tar-fs': require(path.join(appModules, 'tar-fs/package.json')).version,
-      'tar-stream': JSON.parse(fs.readFileSync(path.join(path.dirname(tarFsRequire.resolve('tar-stream')), 'package.json'), 'utf8')).version
-    },
-    archiveApis: [typeof tarFs.extract, typeof tarStream.extract],
     electronLogVersion: require(path.join(appModules, 'electron-log/package.json')).version,
     electronLogApis: [
       typeof electronLog.info,
@@ -245,7 +235,7 @@ Promise.all([
     },
     fetchType: typeof fetch,
     fetchProbe,
-    esmModules: loaded.map((module) => Object.keys(module).length)
+    ipfsCidApi: typeof cidModule.CID.parse
   })))
   .catch((error) => {
     console.error(error)
@@ -353,13 +343,6 @@ assert.equal(probeResult.styledComponentsVersion, packageJson.dependencies['styl
 assert.equal(probeResult.ethersVersion, packageJson.dependencies.ethers)
 assert.equal(probeResult.ethersBrowserProvider, 'function')
 assert.equal(probeResult.signatureVersion, packageJson.dependencies['@metamask/eth-sig-util'])
-assert.deepEqual(probeResult.archiveVersions, {
-  'tar-fs': packageJson.dependencies['tar-fs'],
-  'tar-stream':
-    packageLock.packages['node_modules/tar-fs/node_modules/tar-stream']?.version ??
-    packageLock.packages['node_modules/tar-stream'].version
-})
-assert.deepEqual(probeResult.archiveApis, ['function', 'function'])
 assert.equal(probeResult.electronLogVersion, packageJson.dependencies['electron-log'])
 assert.deepEqual(probeResult.electronLogApis, Array(5).fill('function'))
 assert.equal(probeResult.zodVersion, packageJson.dependencies.zod)
@@ -385,8 +368,7 @@ assert.deepEqual(probeResult.osSignerProtection, {
 })
 assert.equal(probeResult.fetchType, 'function')
 assert.deepEqual(probeResult.fetchProbe, { runtime: 'native' })
-assert.equal(probeResult.esmModules.length, 2)
-assert.ok(probeResult.esmModules.every((exports) => exports > 0))
+assert.equal(probeResult.ipfsCidApi, 'function')
 assert.match(probeResult.abi, /^\d+$/)
 
 await verifyNativePackage('linux-x64', { sourceIdentity })
@@ -396,5 +378,5 @@ console.log(
     probeResult.abi
   } hardware-wallet native, Ledger ${
     probeResult.ledgerVersions['@ledgerhq/hw-app-eth']
-  }, source identity, sandbox enforcement, electron-builder 26, React 19/styled-components 6, SIWE, EIP-712, Zod 4, electron-log 5, native fetch, tar-fs 3, ethers 6, EthereumJS wallet, software-signer encryption, and IPFS ESM modules`
+  }, source identity, sandbox enforcement, electron-builder 26, React 19/styled-components 6, SIWE, EIP-712, Zod 4, electron-log 5, native fetch, ethers 6, EthereumJS wallet, software-signer encryption, and IPFS CID parsing`
 )

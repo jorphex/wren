@@ -16,13 +16,8 @@ export class NativeControls extends React.Component {
     link.send('frame:max')
   }
 
-  handleUnmax() {
-    link.send('frame:unmax')
-  }
-
   render() {
     const platform = this.store('platform')
-    const { fullscreen, maximized } = this.store('main.frames', window.frameId)
     return (
       <div className='nativeControls'>
         {platform === 'darwin' ? (
@@ -43,27 +38,15 @@ export class NativeControls extends React.Component {
               >
                 <Icon name='minimize' size={14} />
               </button>
-              {maximized || fullscreen ? (
-                <button
-                  type='button'
-                  className='windowsControlsButton wrenControl wrenControlSecondary wrenControlChrome'
-                  aria-label='Restore window'
-                  title='Restore window'
-                  onClick={this.handleUnmax}
-                >
-                  <Icon name='restore' size={14} />
-                </button>
-              ) : (
-                <button
-                  type='button'
-                  className='windowsControlsButton wrenControl wrenControlSecondary wrenControlChrome'
-                  aria-label='Maximize window'
-                  title='Maximize window'
-                  onClick={this.handleMax}
-                >
-                  <Icon name='maximize' size={14} />
-                </button>
-              )}
+              <button
+                type='button'
+                className='windowsControlsButton wrenControl wrenControlSecondary wrenControlChrome'
+                aria-label='Maximize window'
+                title='Maximize window'
+                onClick={this.handleMax}
+              >
+                <Icon name='maximize' size={14} />
+              </button>
               <button
                 type='button'
                 className='windowsControlsButton wrenControl wrenControlSecondary wrenControlChrome'
@@ -88,27 +71,15 @@ export class NativeControls extends React.Component {
               >
                 <Icon name='minimize' size={14} />
               </button>
-              {maximized || fullscreen ? (
-                <button
-                  type='button'
-                  className='linuxControlsButton wrenControl wrenControlSecondary wrenControlChrome'
-                  aria-label='Restore window'
-                  title='Restore window'
-                  onClick={this.handleUnmax}
-                >
-                  <Icon name='restore' size={14} />
-                </button>
-              ) : (
-                <button
-                  type='button'
-                  className='linuxControlsButton wrenControl wrenControlSecondary wrenControlChrome'
-                  aria-label='Maximize window'
-                  title='Maximize window'
-                  onClick={this.handleMax}
-                >
-                  <Icon name='maximize' size={14} />
-                </button>
-              )}
+              <button
+                type='button'
+                className='linuxControlsButton wrenControl wrenControlSecondary wrenControlChrome'
+                aria-label='Maximize window'
+                title='Maximize window'
+                onClick={this.handleMax}
+              >
+                <Icon name='maximize' size={14} />
+              </button>
               <button
                 type='button'
                 className='linuxControlsButton wrenControl wrenControlSecondary wrenControlChrome'

@@ -1,13 +1,9 @@
 import { loadCidModule } from './modules'
 
-import type { KuboClient } from './modules'
-
 const DEFAULT_IPFS_GATEWAY_URL = 'https://ipfs.io'
 const DEFAULT_MAX_JSON_BYTES = 10 * 1024 * 1024
-const DEFAULT_MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
 
-type ClientFactory = () => Promise<KuboClient>
 type Fetch = (input: string | URL, init?: RequestInit) => Promise<Response>
 
 type IpfsDependencies = {
@@ -141,8 +137,8 @@ function createDeadline(timeoutMs: number, onTimeout?: () => void) {
 async function* streamWithDeadline(
   open: (signal: AbortSignal) => Promise<AsyncIterable<Uint8Array>>,
   timeoutMs: number,
-  maxBytes?: number,
-  sizeLabel?: string
+  maxBytes: number,
+  sizeLabel: string
 ) {
   const controller = new AbortController()
   const deadline = createDeadline(timeoutMs, () => controller.abort())
@@ -158,8 +154,8 @@ async function* streamWithDeadline(
       if (result.done) break
 
       size += result.value.byteLength
-      if (maxBytes !== undefined && size > maxBytes) {
-        throw new Error(`${sizeLabel || 'IPFS response'} exceeds ${maxBytes} bytes`)
+      if (size > maxBytes) {
+        throw new Error(`${sizeLabel} exceeds ${maxBytes} bytes`)
       }
       yield result.value
     }
@@ -182,9 +178,7 @@ function parseContentLength(response: Response, maxBytes: number, label: string)
 }
 
 export default function createIpfs(
-  clientFactory?: ClientFactory,
   maxJsonBytes = DEFAULT_MAX_JSON_BYTES,
-  maxArchiveBytes = DEFAULT_MAX_ARCHIVE_BYTES,
   dependencies: IpfsDependencies = {}
 ) {
   const env = dependencies.env || process.env
@@ -192,58 +186,37 @@ export default function createIpfs(
   const timeoutMs = dependencies.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('IPFS timeout must be positive')
 
-  const apiConfigured = Boolean(clientFactory || env['WREN_IPFS_API_URL'] || env['FRAME_IPFS_API_URL'])
-  let client: Promise<KuboClient> | undefined
-  const getClient = () => (client ||= clientFactory!())
+  const apiConfigured = Boolean(env['WREN_IPFS_API_URL'] || env['FRAME_IPFS_API_URL'])
 
-  const openApi = async (
-    path: CanonicalPath,
-    command: 'cat' | 'get',
-    archive: boolean,
-    signal: AbortSignal,
-    maxBytes: number,
-    sizeLabel: string
-  ) => {
+  const openApi = async (path: CanonicalPath, signal: AbortSignal) => {
     const options = getKuboOptions(env)
     const url = new URL(options.url)
     const basePath = url.pathname === '/' ? '/api/v0' : url.pathname.replace(/\/+$/, '')
-    url.pathname = `${basePath}/${command}`
+    url.pathname = `${basePath}/cat`
     url.searchParams.set('arg', path.kubo)
-    if (command === 'get') url.searchParams.set('archive', String(archive))
     const fetcher = dependencies.fetch || globalThis.fetch
     if (!fetcher) throw new Error('IPFS API mode requires Fetch API support')
     const response = await fetcher(url, { method: 'POST', headers: options.headers, signal })
     if (!response.ok) throw new Error(`IPFS API request failed with HTTP ${response.status}`)
     if (!response.body) throw new Error('IPFS API response has no body')
-    parseContentLength(response, maxBytes, sizeLabel)
+    parseContentLength(response, maxJsonBytes, 'IPFS JSON response')
     return response.body as unknown as AsyncIterable<Uint8Array>
   }
 
-  const openGateway = async (
-    path: CanonicalPath,
-    archive: boolean,
-    signal: AbortSignal,
-    maxBytes?: number,
-    sizeLabel?: string
-  ) => {
+  const openGateway = async (path: CanonicalPath, signal: AbortSignal) => {
     const gateway = getGatewayUrl(env)
     gateway.pathname = `${gateway.pathname.replace(/\/$/, '')}/ipfs/${path.gateway}`
-    if (archive) gateway.searchParams.set('format', 'tar')
 
     const fetcher = dependencies.fetch || globalThis.fetch
     if (!fetcher) throw new Error('IPFS gateway mode requires Fetch API support')
     const response = await fetcher(gateway, { signal })
     if (!response.ok) throw new Error(`IPFS gateway request failed with HTTP ${response.status}`)
     if (!response.body) throw new Error('IPFS gateway response has no body')
-    if (maxBytes !== undefined) parseContentLength(response, maxBytes, sizeLabel || 'IPFS response')
+    parseContentLength(response, maxJsonBytes, 'IPFS JSON response')
     return response.body as unknown as AsyncIterable<Uint8Array>
   }
 
-  const openJson = async (path: CanonicalPath, signal: AbortSignal) => {
-    if (clientFactory) return (await getClient()).cat(path.kubo, { signal })
-    if (apiConfigured) return openApi(path, 'cat', false, signal, maxJsonBytes, 'IPFS JSON response')
-    return openGateway(path, false, signal, maxJsonBytes, 'IPFS JSON response')
-  }
+  const openJson = apiConfigured ? openApi : openGateway
 
   const getFile = async (path: string) => {
     const canonicalPath = await canonicalizePath(path, cidLoader)
@@ -260,20 +233,6 @@ export default function createIpfs(
   }
 
   return {
-    async *get(path: string, options?: { archive?: boolean }) {
-      const canonicalPath = await canonicalizePath(path, cidLoader)
-      const archive = options?.archive === true
-      const maxBytes = archive ? maxArchiveBytes : maxJsonBytes
-      const sizeLabel = archive ? 'IPFS archive' : 'IPFS response'
-
-      const open = async (signal: AbortSignal) => {
-        if (clientFactory) return (await getClient()).get(canonicalPath.kubo, { ...options, signal })
-        if (apiConfigured) return openApi(canonicalPath, 'get', archive, signal, maxBytes, sizeLabel)
-        return openGateway(canonicalPath, archive, signal, maxBytes, sizeLabel)
-      }
-
-      yield* streamWithDeadline(open, timeoutMs, maxBytes, sizeLabel)
-    },
     async getJson<T = unknown>(path: string): Promise<T> {
       const file = await getFile(path)
       return (file.length ? JSON.parse(file.toString()) : {}) as T

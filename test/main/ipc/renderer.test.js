@@ -36,27 +36,26 @@ test('authorizes event channels against the registered main-owned role', () => {
   onRenderer('tray:openExternal', listener)
   const dispatch = mockListeners.get('tray:openExternal')
 
-  dispatch(sender('dapp'), 'https://frame.sh')
   dispatch({ sender: {} }, 'https://frame.sh')
   dispatch(sender('onboard'), 'https://frame.sh')
 
   expect(listener).toHaveBeenCalledTimes(1)
   expect(listener).toHaveBeenCalledWith(expect.any(Object), 'https://frame.sh')
-  expect(mockLog.warn).toHaveBeenCalledTimes(2)
+  expect(mockLog.warn).toHaveBeenCalledTimes(1)
 })
 
 test('rejects the retired Pylon migration action in the main process', () => {
   const listener = jest.fn()
   onRenderer('tray:action', listener)
   const dispatch = mockListeners.get('tray:action')
-  const dapp = sender('dapp')
+  const onboard = sender('onboard')
 
-  dispatch(dapp, 'mutePylonMigrationNotice')
+  dispatch(onboard, 'mutePylonMigrationNotice')
 
   expect(listener).not.toHaveBeenCalled()
   expect(mockLog.warn).toHaveBeenCalledWith(
     'Rejected unauthorized renderer IPC',
-    expect.objectContaining({ channel: 'tray:action', role: 'dapp' })
+    expect.objectContaining({ channel: 'tray:action', role: 'onboard' })
   )
 })
 
@@ -66,7 +65,7 @@ test('rejects unauthorized invokes and permits privileged invokes', async () => 
   handleRenderer('tray:getTokenDetails', handler)
   const invoke = mockHandlers.get('tray:getTokenDetails')
 
-  await expect(invoke(sender('dapp'), '0x0000000000000000000000000000000000000001', 1)).rejects.toThrow(
+  await expect(invoke(sender('onboard'), '0x0000000000000000000000000000000000000001', 1)).rejects.toThrow(
     'Unauthorized renderer IPC'
   )
   await expect(invoke(sender('dash'), '0x0000000000000000000000000000000000000001', 1)).resolves.toEqual(
@@ -99,7 +98,6 @@ test('reserves the read-only inspector invoke for the dashboard role', async () 
   const input = { kind: 'calldata', data: '0x' }
 
   await expect(invoke(sender('tray'), input)).rejects.toThrow('Unauthorized renderer IPC')
-  await expect(invoke(sender('dapp'), input)).rejects.toThrow('Unauthorized renderer IPC')
   await expect(invoke(sender('onboard'), input)).rejects.toThrow('Unauthorized renderer IPC')
   await expect(invoke(sender('dash'), input)).resolves.toEqual(result)
   expect(handler).toHaveBeenCalledTimes(1)
@@ -155,7 +153,7 @@ test('does not consume once-only listeners on unauthorized events', () => {
   onceRenderer('tray:ready', listener)
   const dispatch = mockListeners.get('tray:ready')
 
-  dispatch(sender('dapp'))
+  dispatch(sender('onboard'))
   expect(mockIpcMain.removeListener).not.toHaveBeenCalled()
   expect(listener).not.toHaveBeenCalled()
 
@@ -185,16 +183,16 @@ test('authorizes decoded RPC methods and ignores malformed method values', () =>
   const listener = jest.fn()
   onRendererRpc(listener)
   const dispatch = mockListeners.get('main:rpc')
-  const dapp = sender('dapp')
+  const onboard = sender('onboard')
 
-  expect(() => dispatch(dapp, '1', '{')).not.toThrow()
-  dispatch(dapp, '1', '"signTransaction"')
-  dispatch(dapp, '1', '"getState"')
+  expect(() => dispatch(onboard, '1', '{')).not.toThrow()
+  dispatch(onboard, '1', '"signTransaction"')
+  dispatch(onboard, '1', '"getState"')
 
   expect(listener).toHaveBeenCalledTimes(1)
-  expect(listener).toHaveBeenCalledWith(dapp, 1, 'getState')
-  expect(dapp.sender.send).toHaveBeenCalledTimes(2)
-  expect(dapp.sender.send).toHaveBeenCalledWith('main:rpc', 1, '"Invalid renderer RPC payload"')
+  expect(listener).toHaveBeenCalledWith(onboard, 1, 'getState')
+  expect(onboard.sender.send).toHaveBeenCalledTimes(2)
+  expect(onboard.sender.send).toHaveBeenCalledWith('main:rpc', 1, '"Invalid renderer RPC payload"')
 })
 
 it('limits the dashboard reload event to the dashboard itself', () => {
@@ -203,7 +201,7 @@ it('limits the dashboard reload event to the dashboard itself', () => {
   const dispatch = mockListeners.get('dash:reload')
   const dashboard = sender('dash')
   dispatch(sender('tray'))
-  dispatch(sender('dapp'))
+  dispatch(sender('onboard'))
   dispatch(dashboard, 'wrong payload')
   dispatch(dashboard)
   expect(listener).toHaveBeenCalledTimes(1)

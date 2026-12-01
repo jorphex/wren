@@ -15,13 +15,10 @@ import { hexToInt } from '../../resources/utils'
 
 import store from '../store'
 import { requireStoreAction } from '../store/action'
-import FrameManager from './frames'
 import { installCloseToTray } from './closeToTray'
-import { createRendererView, createWindow, restoreWindow } from './window'
+import { createRendererView, createWindow } from './window'
 import { rendererVisibleActions } from '../store/rendererPrivacy'
 import { EmbeddedWorkspace } from './embeddedWorkspace'
-import { EmbeddedDapp } from './embeddedDapp'
-import type { DappViewDescriptor } from './dappView'
 import {
   shouldAnimateWorkspaceClose,
   shouldAnimateWorkspaceOpen,
@@ -49,7 +46,6 @@ type Windows = {
 }
 
 const events = new EventEmitter()
-const frameManager = new FrameManager()
 const isDev = process.env.NODE_ENV === 'development'
 const devToolsEnabled = isDev || process.env['ENABLE_DEV_TOOLS'] === 'true'
 const fullheight = !!process.env['FULL_HEIGHT']
@@ -290,14 +286,10 @@ export class Tray {
     const autoHideOn = !!store('main.autohide')
     const dashShowing = !!store('windows.dash.showing')
     const onboardShowing = !!store('windows.onboard.showing')
-    const isFrameShowing = frameManager.isFrameShowing()
 
-    log.debug(
-      `%ccanAutoHide ${JSON.stringify({ autoHideOn, dashShowing, onboardShowing, isFrameShowing })}`,
-      'color: blue'
-    )
+    log.debug(`%ccanAutoHide ${JSON.stringify({ autoHideOn, dashShowing, onboardShowing })}`, 'color: blue')
 
-    return autoHideOn && !dashShowing && !onboardShowing && !isFrameShowing
+    return autoHideOn && !dashShowing && !onboardShowing
   }
 
   hide() {
@@ -395,8 +387,6 @@ export class Tray {
 
 class Dash {
   private readonly workspace: EmbeddedWorkspace
-  private embeddedDapp: EmbeddedDapp | undefined
-  private lastLayout: ShellLayout | undefined
   private workspaceLoaded = false
 
   constructor() {
@@ -426,18 +416,15 @@ class Dash {
   }
 
   public applyLayout(layout: ShellLayout, animate = false, focusWhenShown = false) {
-    this.lastLayout = layout
     const showing = !!store('windows.dash.showing')
     const joined = shouldJoinWorkspace(layout, showing)
     if (animate && showing) this.prepareWorkspaceContent()
     if (animate && !showing) this.concealWorkspaceContent()
-    if (animate) this.embeddedDapp?.hide()
     this.setShellJoined(joined)
     this.workspace.applyShellLayout(layout.window, layout.main, layout.workspace, showing, animate, () => {
       this.setShellJoined(joined)
       if (showing) this.revealWorkspaceContent()
-      this.syncEmbeddedDapp(focusWhenShown)
-      if (showing && focusWhenShown && (!this.isSendRoute() || !this.embeddedDapp)) this.workspace.focus()
+      if (showing && focusWhenShown) this.workspace.focus()
     })
     this.workspace.send('main:flex', 'shellLayout', layout.workspaceOverlaysMain ? 'overlay' : 'adjacent')
   }
@@ -466,7 +453,6 @@ class Dash {
 
   public hide() {
     if (this.workspace.isTransitioningTo(false)) return
-    this.embeddedDapp?.hide()
     const animate = shouldAnimateWorkspaceClose(
       tray.isVisible(),
       this.workspace.isSettled(false),
@@ -492,10 +478,7 @@ class Dash {
     } else {
       tray.reposition(animate, true)
     }
-    if (!animate) {
-      if (this.isSendRoute() && this.embeddedDapp) this.embeddedDapp.focus()
-      else this.workspace.focus()
-    }
+    if (!animate) this.workspace.focus()
     if (devToolsEnabled) this.workspace.openDevTools()
   }
 
@@ -504,45 +487,7 @@ class Dash {
   }
 
   destroy() {
-    this.embeddedDapp?.destroy()
-    this.embeddedDapp = undefined
     this.workspace.destroy()
-  }
-
-  openEmbeddedDapp(view: DappViewDescriptor) {
-    const trayWindow = windows.tray
-    if (!trayWindow || trayWindow.isDestroyed()) return
-    this.embeddedDapp?.destroy()
-    this.embeddedDapp = new EmbeddedDapp(
-      trayWindow,
-      view,
-      () => {
-        this.workspace.send('main:flex', 'sendReady')
-      },
-      electronApp
-    )
-    this.syncEmbeddedDapp(true)
-  }
-
-  focusEmbeddedDapp(ens: string) {
-    if (!this.embeddedDapp?.matches(ens)) return false
-    this.syncEmbeddedDapp(true)
-    return true
-  }
-
-  syncEmbeddedDapp(focus = false) {
-    if (!this.embeddedDapp) return
-    if (!this.isSendRoute()) {
-      this.embeddedDapp.destroy()
-      this.embeddedDapp = undefined
-      return
-    }
-    if (!this.lastLayout) return
-    this.embeddedDapp.applyLayout(this.lastLayout.workspace, !!store('windows.dash.showing'), focus)
-  }
-
-  private isSendRoute() {
-    return store('windows.dash.nav', 0, 'view') === 'send'
   }
 
   send(channel: string, ...args: string[]) {
@@ -662,10 +607,6 @@ electronApp.on('web-contents-created', (_e, contents) => {
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
 })
 
-electronApp.on('ready', () => {
-  frameManager.start()
-})
-
 if (isDev) {
   electronApp.once('ready', () => {
     globalShortcut.register('CommandOrControl+R', () => {
@@ -673,8 +614,6 @@ if (isDev) {
         windows[win]?.reload()
       })
       dash?.reload()
-
-      // frameManager.reloadFrames()
     })
   })
 }
@@ -755,7 +694,6 @@ const init = () => {
 
   lifecycleObservers.push(
     store.observer(() => {
-      dash.syncEmbeddedDapp()
       if (store('windows.dash.showing')) {
         dash.show()
       } else {
@@ -840,7 +778,6 @@ const send = (id: string, channel: string, ...args: string[]) => {
 const broadcast = (channel: string, ...args: string[]) => {
   Object.keys(windows).forEach((id) => send(id, channel, ...args))
   dash?.send(channel, ...args)
-  frameManager.broadcast(channel, args)
 }
 
 store.api.feed((_state, actions) => {
@@ -869,23 +806,11 @@ export default {
   showTray() {
     tray.show()
   },
-  refocusFrame(frameId: string) {
-    frameManager.refocus(frameId)
-  },
-  openEmbeddedDapp(view: DappViewDescriptor) {
-    dash.openEmbeddedDapp(view)
-  },
-  focusEmbeddedDapp(ens: string) {
-    return dash.focusEmbeddedDapp(ens)
-  },
   close(e: IpcMainEvent) {
     windowFromWebContents(e.sender).close()
   },
   max(e: IpcMainEvent) {
     windowFromWebContents(e.sender).maximize()
-  },
-  unmax(e: IpcMainEvent) {
-    restoreWindow(windowFromWebContents(e.sender))
   },
   min(e: IpcMainEvent) {
     windowFromWebContents(e.sender).minimize()

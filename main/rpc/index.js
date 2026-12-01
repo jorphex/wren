@@ -174,13 +174,6 @@ const rpc = {
   stopEip7702RevocationMonitoring(req, cb) {
     callbackWhenDone(() => accounts.stopEip7702RevocationMonitoring(req.account, req.handlerId), cb)
   },
-  getFrameId(window, cb) {
-    if (window.frameId) {
-      cb(null, window.frameId)
-    } else {
-      cb(new Error('No frameId set for this window'))
-    }
-  },
   // Review
   // getSigners: signers.getSigners,
   setSigner: (id, cb) => {
@@ -726,11 +719,7 @@ onRendererRpc((event, id, method, ...args) => {
   }
 
   try {
-    if (method === 'getFrameId') {
-      handler(event.sender.getOwnerBrowserWindow(), ...args, respond)
-    } else {
-      handler(...args, respond)
-    }
+    handler(...args, respond)
   } catch (error) {
     respond(error)
   }

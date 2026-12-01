@@ -215,7 +215,7 @@ archive and active-desktop checks below.
 
    Check startup, tray/dashboard placement, restart persistence, dark-native
    rendering, clean shutdown, coupled pane movement, no unexpected updater, and
-   no second instance or port takeover (`1248`, `8421`). On X11, check Glide on
+   no second instance or port takeover (`1248`). On X11, check Glide on
    both selected/unselected edges of every display: only the selected edge reveals
    Wren without focus or a stranded edge window. Native Wayland Glide is not
    qualified.

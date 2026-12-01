@@ -175,14 +175,6 @@ function installTrayRecovery(window: BrowserWindow) {
   })
 }
 
-export function restoreWindow(browserWindow: BrowserWindow) {
-  if (browserWindow.isFullScreen()) {
-    browserWindow.setFullScreen(false)
-  } else {
-    browserWindow.unmaximize()
-  }
-}
-
 export function createRendererView(
   name: string,
   webPreferences: BrowserWindowConstructorOptions['webPreferences'] = {}
@@ -219,36 +211,6 @@ export function createRendererView(
   rendererView.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
 
   return rendererView
-}
-
-export function createViewInstance(
-  ens = '',
-  webPreferences: BrowserWindowConstructorOptions['webPreferences'] = {}
-) {
-  const viewInstance = new WebContentsView({
-    webPreferences: {
-      ...webPreferences,
-      contextIsolation: true,
-      webviewTag: false,
-      sandbox: true,
-      defaultEncoding: 'utf-8',
-      nodeIntegration: false,
-      scrollBounce: true,
-      navigateOnDragDrop: false,
-      disableBlinkFeatures: 'Auxclick',
-      preload: path.resolve(__dirname, 'viewPreload.js'),
-      partition: `persist:${ens}`
-    }
-  })
-  viewInstance.setBackgroundColor('#00000000')
-  denySessionPermissions(viewInstance.webContents.session)
-  denyDeviceSelection(viewInstance.webContents)
-
-  viewInstance.webContents.on('will-navigate', (e) => e.preventDefault())
-  viewInstance.webContents.on('will-attach-webview', (e) => e.preventDefault())
-  viewInstance.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-
-  return viewInstance
 }
 
 const externalWhitelist = [

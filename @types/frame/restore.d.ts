@@ -66,14 +66,6 @@ interface FrameStoreState {
     trezor: {
       derivation: import('../../main/signers/Signer/derive').Derivation
     }
-    frames: Record<string, Frame>
-    focusedFrame: string
-    dapps: Record<
-      string,
-      import('../../main/store/state').Dapp & {
-        colors?: { background?: string }
-      }
-    >
   }
   windows: {
     panel: { nav: import('../../main/windows/nav/breadcrumb').Breadcrumb[] }

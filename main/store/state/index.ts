@@ -34,7 +34,6 @@ export type { AddressBook, AddressBookEntry } from './types/addressBook'
 export type { RecentRecipientUse, RecentRecipientUses } from './types/recentRecipients'
 export type { Balance } from './types/balance'
 export type { WithTokenId, Token } from './types/token'
-export type { Dapp } from './types/dapp'
 export type { DappGuardrail, DappGuardrails } from './types/dappGuardrail'
 export type { ExtensionCredential } from './types/extensionCredential'
 export type { NativeCurrency } from './types/nativeCurrency'
@@ -769,20 +768,7 @@ const mainState = {
         primaryColor: 'accent2' // Testnet
       }
     }
-  }),
-  dapps: main('dapps', {}),
-  ipfs: {},
-  frames: {},
-  openDapps: [],
-  dapp: {
-    details: {},
-    map: {
-      added: [],
-      docked: []
-    },
-    storage: {},
-    removed: []
-  }
+  })
 }
 
 const initial = {
@@ -800,8 +786,7 @@ const initial = {
       footer: {
         height: 40
       }
-    },
-    frames: []
+    }
   },
   panel: {
     // Panel view
@@ -976,15 +961,13 @@ function clearSessionState(state: z.infer<typeof StateSchema>) {
     ])
   )
 
-  state.main.dapps = Object.fromEntries(
-    Object.entries(state.main.dapps).map(([id, dapp]) => [id, { ...dapp, openWhenReady: false }])
-  )
-
   return state
 }
 
 export default function () {
   const migratedState = migrations.apply(initial)
+  // Historical migrations can still produce embedded app records.
+  delete migratedState.main['dapps']
   clearCachedEndpointLatency(migratedState)
   const result = StateSchema.safeParse(migratedState)
 

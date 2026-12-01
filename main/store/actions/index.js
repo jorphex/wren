@@ -876,9 +876,6 @@ module.exports = {
   saveAccount: (u, id) => {
     u('main.save.account', () => id)
   },
-  setIPFS: (u, ipfs) => {
-    u('main.ipfs', () => ipfs)
-  },
   setRates: (u, rates) => {
     u('main.rates', (existingRates = {}) => ({ ...existingRates, ...rates }))
   },
@@ -1174,98 +1171,6 @@ module.exports = {
   completeOnboarding: (u) => {
     u('main.mute.onboardingWindow', () => true)
     u('windows.onboard.showing', () => false)
-  },
-  // Dapp Frame
-  appDapp: (u, dapp) => {
-    u('main.dapps', (dapps) => {
-      if (dapps && !dapps[dapp.id]) {
-        dapps[dapp.id] = dapp
-      }
-      return dapps || {}
-    })
-  },
-  updateDapp: (u, dappId, update) => {
-    u('main.dapps', (dapps) => {
-      if (dapps && dapps[dappId]) {
-        dapps[dappId] = Object.assign({}, dapps[dappId], update)
-      }
-      return dapps || {}
-    })
-  },
-  retryDapp: (u, dappId) => {
-    u('main.dapps', (dapps) => {
-      if (dapps?.[dappId]?.status === 'failed') {
-        dapps[dappId] = Object.assign({}, dapps[dappId], {
-          status: 'initial',
-          openWhenReady: true,
-          checkStatusRetryCount: 0
-        })
-      }
-      return dapps || {}
-    })
-  },
-  addFrame: (u, frame) => {
-    u('main.frames', frame.id, () => frame)
-  },
-  updateFrame: (u, frameId, update) => {
-    u('main.frames', frameId, (frame) => Object.assign({}, frame, update))
-  },
-  removeFrame: (u, frameId) => {
-    u('main.frames', (frames) => {
-      delete frames[frameId]
-      return frames
-    })
-  },
-  focusFrame: (u, frameId) => {
-    u('main.focusedFrame', () => frameId)
-  },
-  addFrameView: (u, frameId, view) => {
-    if (frameId && view) {
-      u('main.frames', frameId, (frame) => {
-        let existing
-        Object.keys(frame.views).some((viewId) => {
-          if (frame.views[viewId].dappId === view.dappId) {
-            existing = viewId
-            return true
-          } else {
-            return false
-          }
-        })
-        if (!existing) {
-          frame.views = frame.views || {}
-          frame.views[view.id] = view
-          frame.currentView = view.id
-        } else {
-          frame.currentView = existing
-        }
-        return frame
-      })
-    }
-  },
-  setCurrentFrameView: (u, frameId, viewId) => {
-    if (frameId) {
-      u('main.frames', frameId, (frame) => {
-        frame.currentView = viewId
-        return frame
-      })
-    }
-  },
-  updateFrameView: (u, frameId, viewId, update) => {
-    u('main.frames', frameId, 'views', (views) => {
-      if ((update.show && views[viewId].ready) || (update.ready && views[viewId].show)) {
-        Object.keys(views).forEach((id) => {
-          if (id !== viewId) views[id].show = false
-        })
-      }
-      views[viewId] = Object.assign({}, views[viewId], update)
-      return views
-    })
-  },
-  removeFrameView: (u, frameId, viewId) => {
-    u('main.frames', frameId, 'views', (views) => {
-      delete views[viewId]
-      return views
-    })
   },
   unsetAccount: (u) => {
     u('selected.open', () => false)

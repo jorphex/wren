@@ -4,8 +4,6 @@ import log from 'electron-log'
 
 import proxyConnection from '../provider/proxy'
 import createEns from './ens'
-import createIpfs from './ipfs'
-import { resolveManifest } from './manifest'
 
 const mainnetProvider = new EthereumProvider(proxyConnection)
 mainnetProvider.setChain(1)
@@ -16,7 +14,6 @@ const isMainnetConnected = (chains: RPC.GetEthereumChains.Chain[]) =>
 export default function (provider = mainnetProvider) {
   let ready = false
   const events = new EventEmitter()
-  const ipfs = createIpfs()
   const ens = createEns(provider)
 
   const readyHandler = (chains: RPC.GetEthereumChains.Chain[]) => {
@@ -34,7 +31,7 @@ export default function (provider = mainnetProvider) {
       })
       readyHandler(activeChains)
     } catch (error) {
-      log.warn('Could not determine decentralized content readiness', error)
+      log.warn('Could not check Ethereum mainnet connectivity for ENS', error)
     }
   }
 
@@ -45,16 +42,6 @@ export default function (provider = mainnetProvider) {
   return {
     once: events.once.bind(events),
     ready: () => ready,
-    ipfs,
-    ens,
-    resolve: async (ensName: string) => {
-      const record = await ens.resolve(ensName)
-      const ethAddress = record.addresses.eth
-      const address = ethAddress && (await ens.verifyAddress(ensName, ethAddress)) ? ethAddress : ''
-      const manifestPath = record.text['manifest']
-      const manifest = manifestPath ? await resolveManifest(ipfs, manifestPath) : {}
-
-      return { name: ensName, address, record, manifest }
-    }
+    ens
   }
 }

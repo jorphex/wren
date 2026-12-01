@@ -3,12 +3,10 @@ import path from 'path'
 
 import {
   createRendererView,
-  createViewInstance,
   createWindow,
   openBlockExplorer,
   openContractVerificationResult,
-  openExternal,
-  restoreWindow
+  openExternal
 } from '../../../main/windows/window'
 import store from '../../../main/store'
 
@@ -23,9 +21,6 @@ const createMockSession = () => ({
 
 const mockWindow = {
   on: jest.fn(),
-  isFullScreen: jest.fn(() => false),
-  setFullScreen: jest.fn(),
-  unmaximize: jest.fn(),
   webContents: {
     on: jest.fn(),
     once: jest.fn(),
@@ -101,8 +96,7 @@ describe('createWindow', () => {
   it.each([
     ['dash', 'dash'],
     ['onboard', 'onboard'],
-    ['tray', 'tray'],
-    ['frameInstance', 'dapp']
+    ['tray', 'tray']
   ])('maps %s windows to the %s renderer role', (windowName, role) => {
     createWindow(windowName, undefined, { additionalArguments: ['--existing'] })
 
@@ -117,52 +111,9 @@ describe('createWindow', () => {
   })
 })
 
-describe('restoreWindow', () => {
-  beforeEach(() => {
-    mockWindow.isFullScreen.mockReturnValue(false)
-    mockWindow.setFullScreen.mockClear()
-    mockWindow.unmaximize.mockClear()
-  })
-
-  it('unmaximizes a regular maximized window', () => {
-    restoreWindow(mockWindow)
-
-    expect(mockWindow.unmaximize).toHaveBeenCalledTimes(1)
-    expect(mockWindow.setFullScreen).not.toHaveBeenCalled()
-  })
-
-  it('exits fullscreen instead of issuing an ineffective unmaximize', () => {
-    mockWindow.isFullScreen.mockReturnValue(true)
-
-    restoreWindow(mockWindow)
-
-    expect(mockWindow.setFullScreen).toHaveBeenCalledWith(false)
-    expect(mockWindow.unmaximize).not.toHaveBeenCalled()
-  })
-})
-
-describe('createViewInstance', () => {
-  it('creates an isolated transparent view with a persistent dapp partition', () => {
-    createViewInstance('app.example')
-
-    expect(WebContentsView).toHaveBeenCalledWith({
-      webPreferences: expect.objectContaining({
-        contextIsolation: true,
-        nodeIntegration: false,
-        partition: 'persist:app.example',
-        preload: path.resolve(__dirname, '../../../main/windows/viewPreload.js'),
-        sandbox: true,
-        webviewTag: false
-      })
-    })
-    expect(mockView.setBackgroundColor).toHaveBeenCalledWith('#00000000')
-    expect(mockView.webContents.on).toHaveBeenCalledWith('will-navigate', expect.any(Function))
-    expect(mockView.webContents.on).toHaveBeenCalledWith('will-attach-webview', expect.any(Function))
-    expect(mockView.webContents.setWindowOpenHandler).toHaveBeenCalledWith(expect.any(Function))
-  })
-
-  it('denies browser and device permissions for embedded dapps', () => {
-    createViewInstance('app.example')
+describe('createRendererView', () => {
+  it('denies browser and device permissions for the dashboard', () => {
+    createRendererView('dash')
 
     const session = mockView.webContents.session
     expect(session.setPermissionCheckHandler.mock.calls[0][0]()).toBe(false)
@@ -187,7 +138,7 @@ describe('createViewInstance', () => {
     ['select-serial-port', ['']],
     ['select-bluetooth-device', ['']]
   ])('cancels %s selection', (eventName, expectedArguments) => {
-    createViewInstance('app.example')
+    createRendererView('dash')
     const emitter =
       eventName === 'select-bluetooth-device' ? mockView.webContents : mockView.webContents.session
     const registration = emitter.on.mock.calls.find(([name]) => name === eventName)
@@ -200,9 +151,6 @@ describe('createViewInstance', () => {
     expect(event.preventDefault).toHaveBeenCalled()
     expect(callback).toHaveBeenCalledWith(...expectedArguments)
   })
-})
-
-describe('createRendererView', () => {
   it('creates a hardened dashboard view with the dashboard renderer role', () => {
     createRendererView('dash', { additionalArguments: ['--existing'] })
 

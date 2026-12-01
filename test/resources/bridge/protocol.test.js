@@ -197,28 +197,22 @@ describe('renderer bridge protocol', () => {
   })
 
   test('parses exactly one known main-process renderer role', () => {
-    for (const role of ['dash', 'dapp', 'onboard', 'tray']) {
+    for (const role of ['dash', 'onboard', 'tray']) {
       expect(getRendererRole(['electron', `--frame-renderer-role=${role}`])).toBe(role)
     }
     expect(getRendererRole(['electron'])).toBeNull()
     expect(getRendererRole(['electron', '--frame-renderer-role=unknown'])).toBeNull()
+    expect(getRendererRole(['electron', '--frame-renderer-role=dapp'])).toBeNull()
     expect(getRendererRole(['--frame-renderer-role=tray', '--frame-renderer-role=dash'])).toBeNull()
   })
 
-  test('limits onboard and dapp request capabilities', () => {
+  test('limits onboard request capabilities', () => {
     const request = (role, method, args, requestId = id) =>
       decodeBridgeMessage(
         encode({ source: LINK_SOURCE, method, ...(method === 'event' ? {} : { id: requestId }), args }),
         LINK_SOURCE,
         role
       )
-
-    expect(request('dapp', 'rpc', ['getFrameId'])).not.toBeNull()
-    expect(request('dapp', 'rpc', ['signTransaction'])).toBeNull()
-    expect(request('dapp', 'event', ['tray:action', 'navDash', {}])).not.toBeNull()
-    expect(request('dapp', 'event', ['tray:action', 'retryDapp', 'installed-dapp'])).not.toBeNull()
-    expect(request('dapp', 'event', ['tray:action', 'removeAccount'])).toBeNull()
-    expect(request('dapp', 'invoke', ['tray:addChain', {}])).toBeNull()
 
     expect(request('onboard', 'event', ['tray:openExternal', 'https://frame.sh'])).not.toBeNull()
     expect(request('onboard', 'event', ['tray:action', 'navReplace', 'dash'])).not.toBeNull()
@@ -252,7 +246,6 @@ describe('renderer bridge protocol', () => {
     ]) {
       expect(request('dash', channel)).not.toBeNull()
       expect(request('tray', channel)).toBeNull()
-      expect(request('dapp', channel)).toBeNull()
       expect(request('onboard', channel)).toBeNull()
     }
   })
@@ -283,7 +276,6 @@ describe('renderer bridge protocol', () => {
     for (const channel of verificationChannels) {
       expect(request('dash', channel)).not.toBeNull()
       expect(request('tray', channel)).toBeNull()
-      expect(request('dapp', channel)).toBeNull()
       expect(request('onboard', channel)).toBeNull()
     }
 
@@ -291,7 +283,6 @@ describe('renderer bridge protocol', () => {
     expect(request('tray', 'contractVerification:unknown')).toBeNull()
     expect(request('tray', 'tray:continueContractVerification')).not.toBeNull()
     expect(request('dash', 'tray:continueContractVerification')).not.toBeNull()
-    expect(request('dapp', 'tray:continueContractVerification')).toBeNull()
     expect(request('onboard', 'tray:continueContractVerification')).toBeNull()
   })
 

@@ -13,22 +13,6 @@ type InventoryCollection = {
 
 type Inventory = Record<string, InventoryCollection>
 
-interface ViewMetadata {
-  id: string
-  ready: boolean
-  dappId: string
-  ens: string
-  url: string
-}
-
-interface Frame {
-  id: string
-  currentView: string
-  views: Record<string, ViewMetadata>
-  fullscreen?: boolean
-  maximized?: boolean
-}
-
 type SignerType = 'ring' | 'seed' | 'trezor' | 'ledger' | 'lattice'
 type AccountSignerType = SignerType | 'address'
 type AccountStatus = 'ok'
