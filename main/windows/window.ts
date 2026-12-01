@@ -12,7 +12,6 @@ import path from 'path'
 import store from '../store'
 import { externalAllowed } from '../externalServices'
 
-import type { ChainId } from '../store/state'
 import { rendererRoleForWindow } from '../../resources/bridge/roles'
 import type { ContractVerificationDestination } from '../../resources/domain/contractVerification'
 import {
@@ -294,39 +293,5 @@ export function openContractVerificationResult(
 export function openExternal(url = '') {
   if (isWhitelistedHost(url) || isValidReleasePage(url)) {
     shell.openExternal(url)
-  }
-}
-
-export function openBlockExplorer({ id, type }: ChainId, hash?: string, account?: string) {
-  const configuredExplorer = store('main.networks', type, id, 'explorer')
-  if (typeof configuredExplorer !== 'string') return
-
-  let explorerUrl: URL
-  try {
-    explorerUrl = new URL(configuredExplorer)
-  } catch {
-    return
-  }
-  if (
-    (explorerUrl.protocol !== 'https:' && explorerUrl.protocol !== 'http:') ||
-    explorerUrl.username ||
-    explorerUrl.password
-  ) {
-    return
-  }
-
-  // Remove trailing slashes while preserving an explicitly configured base path.
-  const explorer = configuredExplorer.replace(/\/+$/, '')
-
-  if (explorer) {
-    if (hash) {
-      const hashPath = hash && `/tx/${hash}`
-      shell.openExternal(`${explorer}${hashPath}`)
-    } else if (account) {
-      const accountPath = account && `/address/${account}`
-      shell.openExternal(`${explorer}${accountPath}`)
-    } else {
-      shell.openExternal(`${explorer}`)
-    }
   }
 }

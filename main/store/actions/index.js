@@ -369,13 +369,15 @@ module.exports = {
   showAccountActivity: (u, account, activityId) => {
     const crumb = {
       view: 'expandedModule',
-      data: { id: 'activity', account, title: 'Activity', activityId }
+      data: { id: 'activity', account, title: 'Activity' }
     }
     u('selected.current', () => account)
     u('selected.minimized', () => false)
     u('selected.open', () => true)
+    u('selected.showAccounts', () => false)
     u('panel.view', () => 'default')
     u('windows.panel.nav', (nav = []) => [
+      { ...crumb, data: { ...crumb.data, title: 'Activity detail', detailActivityId: activityId } },
       crumb,
       ...nav.filter((item) => !(item?.view === 'expandedModule' && item?.data?.id === 'activity'))
     ])

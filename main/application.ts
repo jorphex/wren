@@ -28,7 +28,8 @@ import {
   showUnhandledExceptionDialog
 } from './windows/dialog'
 import { confirmDashboardAction, dashboardDocument } from './windows/dialog/dashboardConsent'
-import { openBlockExplorer, openContractVerificationResult, openExternal } from './windows/window'
+import { openContractVerificationResult, openExternal } from './windows/window'
+import { openBlockExplorer } from './windows/explorer'
 import Erc20Contract from './contracts/erc20'
 import { getErrorCode } from '../resources/utils'
 import walletCallEvidenceRuntime from './provider/walletCallEvidenceRuntime'
@@ -364,7 +365,7 @@ onRenderer('tray:openExternal', (e, url) => {
 })
 
 onRenderer('tray:openExplorer', (e, chain, hash, account) => {
-  openBlockExplorer(chain, hash, account)
+  void openBlockExplorer(chain, hash, account)?.catch(() => undefined)
 })
 
 onRenderer('tray:copyTxHash', (e, hash) => {

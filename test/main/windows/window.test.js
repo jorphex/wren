@@ -4,10 +4,10 @@ import path from 'path'
 import {
   createRendererView,
   createWindow,
-  openBlockExplorer,
   openContractVerificationResult,
   openExternal
 } from '../../../main/windows/window'
+import { openBlockExplorer } from '../../../main/windows/explorer'
 import store from '../../../main/store'
 
 const createMockSession = () => ({

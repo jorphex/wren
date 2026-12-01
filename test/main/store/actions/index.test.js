@@ -161,11 +161,12 @@ describe('#showAccountActivity', () => {
       data: {
         id: 'activity',
         account: owner,
-        title: 'Activity',
-        activityId: '00000000-0000-4000-8000-000000000001'
+        title: 'Activity detail',
+        detailActivityId: '00000000-0000-4000-8000-000000000001'
       }
     })
-    expect(state['windows.panel.nav'].filter(({ data }) => data.id === 'activity')).toHaveLength(1)
+    expect(state['windows.panel.nav'][1].data).toEqual({ id: 'activity', account: owner, title: 'Activity' })
+    expect(state['windows.panel.nav'].filter(({ data }) => data.id === 'activity')).toHaveLength(2)
   })
 })
 
