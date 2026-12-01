@@ -61,7 +61,9 @@ import {
   requestedAccountPermission
 } from './permissions'
 import Erc20Contract from '../contracts/erc20'
-import { reconcileErc1046TokenData, resolveErc1046Metadata } from './erc1046'
+import { MAX_ERC1046_METADATA_BYTES, reconcileErc1046TokenData, resolveErc1046Metadata } from './erc1046'
+import createIpfs from '../nebula/ipfs'
+import { externalAllowed, externalFetch, externalRequestSignal } from '../externalServices'
 import { getOriginAccess, hasOriginCapability, requestOriginAccess } from '../api/origins'
 import { parseCallsStatus, parseGetCapabilities, parseSendCalls, parseShowCallsStatus } from './walletCalls'
 import { WalletCallLifecycleController } from './walletCallLifecycle'
@@ -181,6 +183,7 @@ const getAccounts = () => accounts
 const MAX_TOKEN_NAME_LENGTH = 128
 const MAX_TOKEN_SYMBOL_LENGTH = 32
 const TOKEN_METADATA_TIMEOUT_MS = 15_000
+const tokenMetadataIpfs = createIpfs(MAX_ERC1046_METADATA_BYTES, { fetch: externalFetch('ipfs') })
 const TRANSACTION_HASH = /^0x[0-9a-fA-F]{64}$/
 const BROADCAST_CALLBACK_TIMEOUT_MS = 15_000
 const SUBMISSION_UNCONFIRMED = 'submission-unconfirmed'
@@ -679,7 +682,11 @@ export class Provider extends EventEmitter {
     return estimateL1GasCost(createRpcProvider(connectedProvider), txRequest)
   }
 
-  signAndSend(req: TransactionRequest, cb: Callback<string>) {
+  signAndSend(
+    req: TransactionRequest,
+    cb: Callback<string>,
+    earnSignal = req.yearnRequiresVaultData ? externalRequestSignal('earn') : undefined
+  ) {
     const handlerId = req.handlerId
     const accountId = req.account
     const activityId = req.activityId
@@ -733,6 +740,12 @@ export class Provider extends EventEmitter {
             try {
               assertActiveRequest()
             } catch (error) {
+              return cb(error as Error)
+            }
+            try {
+              this.assertYearnReviewAllowed(req, earnSignal)
+            } catch (error) {
+              resError(error as Error, payload, res)
               return cb(error as Error)
             }
             let verifiedBytes: string
@@ -901,6 +914,7 @@ export class Provider extends EventEmitter {
           }
         },
         (signerTransaction) => {
+          this.assertYearnReviewAllowed(req, earnSignal)
           this.assertManagedSendRuntimeAuthorization(req)
           this.assertDappGuardrailReview(req)
           assertActiveRequest()
@@ -1005,6 +1019,12 @@ export class Provider extends EventEmitter {
     return assertTransactionFunding(req.data, available, l1Fee)
   }
 
+  assertYearnReviewAllowed(request: TransactionRequest, signal?: AbortSignal) {
+    if (!request.yearnRequiresVaultData) return
+    if (!externalAllowed('earn')) throw new Error('Earn vault data is off.')
+    if (signal?.aborted) throw new Error('Earn vault data was turned off. Review the request again.')
+  }
+
   approveTransactionRequest(req: TransactionRequest, cb: Callback<string>) {
     const failBeforeBroadcast = (request: TransactionRequest, error: Error) => {
       if (request.payload) {
@@ -1036,6 +1056,12 @@ export class Provider extends EventEmitter {
       return failBeforeBroadcast(req, new Error('Transaction request is no longer available'))
     }
     const transactionRequest = storedRequest as TransactionRequest
+    const earnSignal = transactionRequest.yearnRequiresVaultData ? externalRequestSignal('earn') : undefined
+    try {
+      this.assertYearnReviewAllowed(transactionRequest)
+    } catch (error) {
+      return failBeforeBroadcast(transactionRequest, error as Error)
+    }
     const approvedStatus = transactionRequest.status
     if (reviewPending(transactionRequest)) {
       return failBeforeBroadcast(transactionRequest, new Error('Transaction safety checks are still pending'))
@@ -1091,7 +1117,8 @@ export class Provider extends EventEmitter {
             ) {
               throw new SignerUserRejectedError('Transaction request was cancelled')
             }
-            this.signAndSend(requestToSign, cb)
+            if (earnSignal) this.signAndSend(requestToSign, cb, earnSignal)
+            else this.signAndSend(requestToSign, cb)
           } catch (error) {
             cb(error as Error)
           }
@@ -2168,7 +2195,12 @@ export class Provider extends EventEmitter {
     onQueued?: (handlerId: string) => void,
     trustedMetadata?: Pick<
       TransactionRequest,
-      'replacement' | 'nativeMax' | 'recentRecipient' | 'deployment' | 'approvalRevocation'
+      | 'replacement'
+      | 'nativeMax'
+      | 'recentRecipient'
+      | 'deployment'
+      | 'approvalRevocation'
+      | 'yearnRequiresVaultData'
     >
   ) {
     try {
@@ -2349,6 +2381,7 @@ export class Provider extends EventEmitter {
               : {}),
             ...(recentRecipientMetadata ? { recentRecipient: recentRecipientMetadata } : {}),
             ...(deploymentMetadata ? { deployment: deploymentMetadata } : {}),
+            ...(trustedMetadata?.yearnRequiresVaultData && { yearnRequiresVaultData: true }),
             ...(approvalRevocation && { approvalRevocation: Object.freeze({ ...approvalRevocation }) })
           } as Omit<TransactionRequest, 'classification'>
 
@@ -2837,7 +2870,7 @@ export class Provider extends EventEmitter {
     const contract = new Erc20Contract(address, chainId)
     const tokenUri = await contract.getTokenUri()
     const [metadata, tokenData] = await Promise.all([
-      resolveErc1046Metadata(tokenUri),
+      resolveErc1046Metadata(tokenUri, tokenMetadataIpfs),
       contract.getTokenData()
     ])
     const token = customToken(address, chainId, reconcileErc1046TokenData(metadata, tokenData))

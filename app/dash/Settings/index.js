@@ -2,7 +2,7 @@ import { Component, createRef } from 'react'
 import Restore from 'react-restore'
 import { createPortal } from 'react-dom'
 
-import { WREN_LICENSE_URL } from '../../../resources/constants'
+import { WREN_LICENSE_URL, WREN_RELEASES_URL } from '../../../resources/constants'
 import link from '../../../resources/link'
 import Dropdown from '../../../resources/Components/Dropdown'
 import KeyboardShortcutConfigurator from '../../../resources/Components/KeyboardShortcutConfigurator'
@@ -12,6 +12,7 @@ import Recovery from './Recovery'
 import SignerProtection from './SignerProtection'
 import ContractVerificationCredential from './ContractVerificationCredential'
 import AlchemyKey from '../Tokens/FindTokens/AlchemyKey'
+import ExternalServices from './ExternalServices'
 
 import styled from 'styled-components'
 
@@ -273,6 +274,13 @@ export class Settings extends Component {
         >
           View License
         </button>
+        <button
+          type='button'
+          className='appInfoViewLicense'
+          onClick={() => link.send('tray:openExternal', WREN_RELEASES_URL)}
+        >
+          View releases
+        </button>
         <div className='appInfoLine appInfoLineReset'>
           {this.state.resetConfirm ? (
             <DialogSurface
@@ -421,6 +429,8 @@ export class Settings extends Component {
   }
 
   render() {
+    const updateBadge = this.store('view.badge')
+    const deferredUpdate = updateBadge?.type === 'updateDeferred' ? updateBadge.version : ''
     const summonShortcut = this.store('main.shortcuts.summon')
     const platform = this.store('platform')
     const requestedInterfaceScale = this.store('main.interfaceScale') || 1
@@ -817,6 +827,7 @@ export class Settings extends Component {
             <h2 id='wren-settings-privacy' className='wrenSettingsSectionTitle'>
               Privacy
             </h2>
+            <ExternalServices settings={this.store('main.externalServices')} />
             <div className='signerPermission localSetting localSettingExplained recentRecipientsSetting'>
               <div className='signerPermissionControls'>
                 <div className='signerPermissionSetting'>Recent recipients</div>
@@ -1166,6 +1177,20 @@ export class Settings extends Component {
               About
             </h2>
             {this.appInfo()}
+            {deferredUpdate ? (
+              <div className='localSetting'>
+                <div className='signerPermissionControls'>
+                  <span className='signerPermissionSetting'>Wren {deferredUpdate} is ready</span>
+                  <button
+                    type='button'
+                    className='wrenControl wrenControlSecondary wrenControlLarge'
+                    onClick={() => link.send('tray:updateRestart', deferredUpdate)}
+                  >
+                    Restart and install
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </section>
         </div>
       </div>

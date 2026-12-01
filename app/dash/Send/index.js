@@ -1,3 +1,4 @@
+import { externalServiceEnabled } from '../../../resources/domain/externalServices'
 import { toTokenId } from '../../../resources/domain/balance'
 import { tokenAmountPresentation } from '../../../resources/domain/token/display'
 import React from 'react'
@@ -138,7 +139,7 @@ const quoteExpired = (quote) => {
 }
 
 const assetKey = (asset) => `${asset.chainId}:${asset.address.toLowerCase()}`
-const displayedAsset = (rawBalance, networks, metadata, rates) => {
+const displayedAsset = (rawBalance, networks, metadata, rates, pricesEnabled) => {
   const network = networks[rawBalance.chainId]
   const chainMeta = metadata[rawBalance.chainId] || {}
   const native = isNativeCurrency(rawBalance.address)
@@ -153,7 +154,7 @@ const displayedAsset = (rawBalance, networks, metadata, rates) => {
       name: native ? nativeCurrency.name || network.name : rawBalance.name,
       symbol: native ? nativeCurrency.symbol || rawBalance.symbol : rawBalance.symbol
     },
-    network.isTestnet ? { price: 0 } : rate
+    pricesEnabled ? (network.isTestnet ? { price: 0 } : rate) : undefined
   )
 
   return {
@@ -409,13 +410,14 @@ export class Send extends React.Component {
     const networks = this.store('main.networks.ethereum') || {}
     const metadata = this.store('main.networksMeta.ethereum') || {}
     const rates = this.store('main.rates') || {}
+    const pricesEnabled = externalServiceEnabled(this.store('main.externalServices'), 'prices')
     const rawBalances = account?.address ? this.store('main.balances', account.address) || [] : []
     const positiveRawBalances = rawBalances.filter(
       (balance) => (parseTokenBaseUnitAmount(balance.balance) || 0n) > 0n
     )
     const assets = positiveRawBalances
       .filter((balance) => networks[balance.chainId] && isNetworkConnected(networks[balance.chainId]))
-      .map((balance) => displayedAsset(balance, networks, metadata, rates))
+      .map((balance) => displayedAsset(balance, networks, metadata, rates, pricesEnabled))
       .filter((asset) => parseTokenBaseUnitAmount(asset.balance) > 0n)
       .sort(sortByTotalValue)
     const selected = this.state.selectedAsset

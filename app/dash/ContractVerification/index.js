@@ -1,3 +1,5 @@
+import ExternalServicesContext from '../../../resources/Components/ExternalServicesContext'
+import { externalServiceEnabled } from '../../../resources/domain/externalServices'
 import React from 'react'
 
 import Icon from '../../../resources/Components/Icon'
@@ -22,6 +24,7 @@ const STALE_MESSAGE = 'Choose the artifact again, then check source.'
 export const ACTIVE_JOB_REFRESH_MS = 2_000
 
 const ERROR_COPY = Object.freeze({
+  'verification-disabled': 'Publishing and status checks are off in Privacy.',
   'address-has-no-code': 'No deployed contract code was found at this address.',
   'api-key-required': 'Add an Etherscan API key in Settings before submitting directly.',
   'artifact-bundle-too-large': 'The selected artifact files are too large.',
@@ -237,6 +240,8 @@ const ArtifactSummary = ({ artifact, busy, buttonRef, frozen = false, onReplace 
 }
 
 export class ContractVerification extends React.Component {
+  static contextType = ExternalServicesContext
+
   constructor(props) {
     super(props)
     const networks = verificationNetworks(props.networks)
@@ -312,7 +317,13 @@ export class ContractVerification extends React.Component {
   scheduleJobObservation() {
     clearTimeout(this.jobObservationTimer)
     this.jobObservationTimer = undefined
-    if (!this.mounted || this.props.active === false || !hasActiveJobObservation(this.state.job)) return
+    if (
+      !externalServiceEnabled(this.context, 'verification') ||
+      !this.mounted ||
+      this.props.active === false ||
+      !hasActiveJobObservation(this.state.job)
+    )
+      return
     this.jobObservationTimer = setTimeout(() => this.observeJob(), ACTIVE_JOB_REFRESH_MS)
   }
 
@@ -911,6 +922,7 @@ export class ContractVerification extends React.Component {
     const direct = job.destinations?.find(({ destination }) => destination === 'etherscan-direct')
     const directPollNeedsKey = direct?.status === 'needs-api-key' && Boolean(direct.remoteId)
     const directNeedsSettings = this.state.keyMissing || direct?.status === 'needs-api-key'
+    const verificationEnabled = externalServiceEnabled(this.context, 'verification')
     const constructorArgumentsValid = /^(?:[0-9a-fA-F]{2})+$/u.test(this.state.constructorArguments)
     const constructorArgumentsHelp = this.state.noConstructorArguments
       ? ''
@@ -942,7 +954,7 @@ export class ContractVerification extends React.Component {
             <button
               type='button'
               className='wrenControl wrenControlGhost wrenCommandLabel'
-              disabled={Boolean(this.state.busy)}
+              disabled={Boolean(this.state.busy) || !verificationEnabled}
               onClick={() => this.refresh()}
             >
               {this.state.busy === 'refreshing' ? 'Refreshing…' : 'Refresh status'}
@@ -975,7 +987,7 @@ export class ContractVerification extends React.Component {
             )
           })}
         </dl>
-        {this.directEligible(job) ? (
+        {verificationEnabled && this.directEligible(job) ? (
           <details className='contractVerificationDirect'>
             <summary>Submit directly to Etherscan</summary>
             <label
@@ -1117,7 +1129,10 @@ export class ContractVerification extends React.Component {
   }
 
   renderFeedback() {
-    const checking = this.state.job?.destinations?.filter(({ status }) => status === 'checking') || []
+    const verificationEnabled = externalServiceEnabled(this.context, 'verification')
+    const checking = verificationEnabled
+      ? this.state.job?.destinations?.filter(({ status }) => status === 'checking') || []
+      : []
     const checkingStatus = checking.length
       ? `${checking.length} verification destination${checking.length === 1 ? '' : 's'} checking.`
       : ''
@@ -1152,7 +1167,9 @@ export class ContractVerification extends React.Component {
       networks.some(({ id }) => id === Number(this.state.chainId)) &&
       validTarget(this.state.chainId, this.state.address) &&
       this.artifactSelectionValid()
-    const canPublish = !busy && preparedEvidenceReady(prepared) && this.state.acknowledged
+    const verificationEnabled = externalServiceEnabled(this.context, 'verification')
+    const canPublish =
+      verificationEnabled && !busy && preparedEvidenceReady(prepared) && this.state.acknowledged
 
     const Root = this.props.embedded ? 'div' : 'main'
     return (
@@ -1190,7 +1207,7 @@ export class ContractVerification extends React.Component {
                   <input
                     type='checkbox'
                     checked={this.state.acknowledged}
-                    disabled={busy || !preparedEvidenceReady(prepared)}
+                    disabled={busy || !verificationEnabled || !preparedEvidenceReady(prepared)}
                     onChange={(event) => this.setState({ acknowledged: event.target.checked })}
                   />
                   <span>I consent to this submission and possible forwarding.</span>

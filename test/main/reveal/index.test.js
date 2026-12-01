@@ -60,7 +60,7 @@ it('decodes an authority call with ABI source from its reviewed delegate', async
     confidence: 'verified-abi',
     method: 'execute'
   })
-  expect(fetchContract).toHaveBeenCalledWith(delegate, 1)
+  expect(fetchContract).toHaveBeenCalledWith(delegate, 1, undefined, expect.any(AbortSignal))
 })
 
 it('binds verified ABI lookup to the reviewed code identity', async () => {
@@ -74,7 +74,7 @@ it('binds verified ABI lookup to the reviewed code identity', async () => {
 
   await reveal.decode(token, 1, calldata, token, 'reviewed-code-fingerprint')
 
-  expect(fetchContract).toHaveBeenCalledWith(token, 1, 'reviewed-code-fingerprint')
+  expect(fetchContract).toHaveBeenCalledWith(token, 1, 'reviewed-code-fingerprint', expect.any(AbortSignal))
 })
 
 it('uses the bundled ERC-20 ABI only after a verified ABI is unavailable', async () => {
@@ -87,7 +87,7 @@ it('uses the bundled ERC-20 ABI only after a verified ABI is unavailable', async
     confidence: 'standard-abi',
     method: 'transfer'
   })
-  expect(fetchContract).toHaveBeenCalledWith(token, 1)
+  expect(fetchContract).toHaveBeenCalledWith(token, 1, undefined, expect.any(AbortSignal))
 })
 
 it('prefers a verified contract identity over a generic standard signature match', async () => {

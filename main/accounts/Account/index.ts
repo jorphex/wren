@@ -2313,9 +2313,10 @@ class FrameAccount {
               signerIdentity
             )
           }
-          beforeSign?.(transactionForSigner(rawTx, signerSummary))
+          const checkBeforeSign = () => beforeSign?.(transactionForSigner(rawTx, signerSummary))
+          checkBeforeSign()
           setPhase('sending-to-signer')
-          if (s.type !== 'trezor') setPhase('waiting-for-signer')
+          if (!['trezor', 'ledger', 'lattice'].includes(s.type)) setPhase('waiting-for-signer')
           s.signTransaction(
             index,
             rawTx,
@@ -2323,7 +2324,11 @@ class FrameAccount {
               if (!signError) setPhase('signed')
               cb(signError, signedTransaction)
             },
-            (phase) => setPhase(phase === 'waiting' ? 'waiting-for-signer' : 'sending-to-signer')
+            (phase) => {
+              // A hardware signer can queue the request after the initial check.
+              if (phase === 'waiting' && reviewed?.request?.yearnRequiresVaultData) checkBeforeSign()
+              setPhase(phase === 'waiting' ? 'waiting-for-signer' : 'sending-to-signer')
+            }
           )
         })
         .catch((error) => {

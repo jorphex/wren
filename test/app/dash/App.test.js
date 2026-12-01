@@ -1,14 +1,48 @@
 import { Dash } from '../../../app/dash/App'
+import ControlNavigation from '../../../app/dash/ControlNavigation'
 import Dapps from '../../../app/dash/Dapps'
 import Contracts from '../../../app/dash/Contracts'
 import link from '../../../resources/link'
 import { RECENT_ORIGIN_TTL } from '../../../resources/domain/connectedApps'
+import { Children } from 'react'
+import { render, screen } from '../../componentSetup'
 
-jest.mock('../../../resources/link', () => ({ send: jest.fn() }))
+jest.mock('../../../resources/link', () => ({ send: jest.fn(), invoke: jest.fn().mockResolvedValue(false) }))
 jest.mock('../../../app/dash/Notify', () => () => null)
 jest.mock('../../../app/dash/Settings', () => () => null)
 
 beforeEach(() => link.send.mockReset())
+
+it('keeps approval cleanup reachable when Earn is off and the saved owner is checksummed', () => {
+  const address = '0x8ba1f109551bd432803012645ac136ddd64dba72'
+  const values = {
+    'windows.dash.nav': [],
+    'windows.dash.showing': true,
+    'selected.current': address,
+    'main.externalServices': { enabled: true, choices: { earn: false } },
+    'main.yearn.workflows': {
+      pending: {
+        account: '0x8ba1f109551bD432803012645Ac136ddd64DBA72',
+        chainId: 1,
+        status: 'canceled',
+        steps: [{ kind: 'approve', status: 'confirmed' }]
+      }
+    }
+  }
+  const dash = new Dash({})
+  dash.store = (key) => values[key]
+  const findNavigation = (children) => {
+    for (const child of Children.toArray(children)) {
+      if (child.type === ControlNavigation) return child
+      const navigation = findNavigation(child.props?.children)
+      if (navigation) return navigation
+    }
+  }
+
+  render(findNavigation(dash.render()))
+  expect(screen.getByRole('button', { name: 'Earn' }).disabled).toBe(false)
+  expect(link.invoke).not.toHaveBeenCalled()
+})
 
 it('renders the connected-app destination instead of falling through to the control center', () => {
   const dash = new Dash({})

@@ -344,6 +344,7 @@ module.exports = {
     u('main.rememberRecentRecipients', () => Boolean(value))
     if (!value) u('main.recentRecipientUses', () => [])
   },
+  setExternalServices: (u, settings) => u('main.externalServices', () => settings),
   clearRecentRecipients: (u) => {
     u('main.recentRecipientUses', () => [])
   },

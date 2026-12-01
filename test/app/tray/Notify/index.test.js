@@ -59,29 +59,33 @@ test('keeps approval pending until RPC success and permits a truthful retry afte
   expect(store.notify).toHaveBeenCalledTimes(1)
 })
 
-test('routes direct signer compatibility approval through the guarded request path', () => {
-  const req = { data: { gasLimit: '0x5208', gasPrice: '0x3b9aca00' } }
-  const notify = new Notify({})
-  notify.approveRequest = jest.fn()
-  notify.store = (...path) => {
-    const key = path.join('.')
-    if (key === 'main.networksMeta.ethereum.1') {
-      return { nativeCurrency: { symbol: 'ETH', usd: { price: 1 } } }
+test.each([true, false])(
+  'keeps signer compatibility approval available with the fee warning suppressed (muted: %s)',
+  (muted) => {
+    const req = { data: { gasLimit: '0x5208', gasPrice: '0x3b9aca00' } }
+    const notify = new Notify({})
+    notify.approveRequest = jest.fn()
+    notify.store = (...path) => {
+      const key = path.join('.')
+      if (key === 'main.networksMeta.ethereum.1') {
+        return { nativeCurrency: { symbol: 'ETH', usd: { price: 1 } } }
+      }
+      if (key === 'main.mute.gasFeeWarning') return muted
+      if (key === 'main.externalServices') return { enabled: true, choices: { prices: muted } }
+      return false
     }
-    if (key === 'main.mute.gasFeeWarning') return true
-    return false
-  }
-  render(
-    notify.signerCompatibilityWarning({
-      req,
-      compatibility: { signer: 'ledger', tx: 'legacy' },
-      chain: { type: 'ethereum', id: '1' }
-    })
-  )
+    render(
+      notify.signerCompatibilityWarning({
+        req,
+        compatibility: { signer: 'ledger', tx: 'legacy' },
+        chain: { type: 'ethereum', id: '1' }
+      })
+    )
 
-  fireEvent.click(screen.getByRole('button', { name: 'Approve request' }))
-  expect(notify.approveRequest).toHaveBeenCalledWith(req, expect.any(Function))
-})
+    fireEvent.click(screen.getByRole('button', { name: 'Approve request' }))
+    expect(notify.approveRequest).toHaveBeenCalledWith(req, expect.any(Function))
+  }
+)
 
 test('exposes dismissible warnings as labelled modal dialogs', () => {
   const notify = new Notify({})

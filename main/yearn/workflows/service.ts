@@ -60,6 +60,7 @@ export interface YearnQueuedTransaction {
   account: string
   target: string
   data: string
+  yearnRequiresVaultData?: true
 }
 
 export interface YearnQueuedResult {
@@ -68,6 +69,7 @@ export interface YearnQueuedResult {
 }
 
 interface YearnWorkflowServiceDependencies {
+  depositsAllowed?: () => boolean
   getCatalog: () => Promise<YearnCatalogResult>
   getCurrentAccount: () => YearnWorkflowAccount | null
   getNetworkStatus: (chainId: number) => { on: boolean; connected: boolean } | null
@@ -256,6 +258,7 @@ const receiptTransferEvidence = (
 
 export function createYearnWorkflowService({
   getCatalog,
+  depositsAllowed = () => true,
   getCurrentAccount,
   getNetworkStatus,
   readContract,
@@ -516,6 +519,17 @@ export function createYearnWorkflowService({
         }
       }
     }
+    if (
+      request.action === 'withdraw' &&
+      request.max &&
+      vault.kind === 'yBOLD' &&
+      request.variant === 'direct'
+    ) {
+      const amount = await readUint(vault.chainId, variant.address, 'maxWithdraw', [account])
+      if (amount <= 0n) throw new Error('No BOLD is currently available to withdraw')
+      return { amount, displayAmount: formatUnits(amount, vault.asset.decimals) }
+    }
+
     if (request.action === 'withdraw' && request.max && ['direct', 'unlocked'].includes(request.variant)) {
       const balance = await readUint(vault.chainId, variant.address, 'balanceOf', [account])
       if (balance <= 0n) throw new Error(`No ${variant.symbol} is currently available to withdraw`)
@@ -756,6 +770,8 @@ export function createYearnWorkflowService({
 
   const queueLocked = async (id: string) => {
     let workflow = requireWorkflow(id)
+    const requiresLiveCatalog = ['deposit', 'stake'].includes(workflow.action)
+    if (requiresLiveCatalog && !depositsAllowed()) throw new Error('Earn vault data is off')
     if (workflow.status === 'error') workflow = save(retryYearnStep(workflow, now()))
     const current = workflow.steps[workflow.currentStep]
     if (!current) throw new Error('Yearn workflow has no current step')
@@ -795,6 +811,7 @@ export function createYearnWorkflowService({
       }
     }
 
+    if (requiresLiveCatalog && !depositsAllowed()) throw new Error('Earn vault data is off')
     workflow = save(queueYearnStep(workflow, now()))
     try {
       await queueTransaction(
@@ -802,7 +819,8 @@ export function createYearnWorkflowService({
           chainId: workflow.chainId,
           account: workflow.account,
           target: current.target,
-          data: current.data
+          data: current.data,
+          ...(requiresLiveCatalog && { yearnRequiresVaultData: true })
         },
         (result) => handleQueuedResult(id, result)
       )

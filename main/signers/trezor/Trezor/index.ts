@@ -477,8 +477,8 @@ export default class Trezor extends Signer {
               const signature = await TrezorBridge.signTransaction(this.device!, path, trezorTx, () => {
                 if (signing.cancelled)
                   throw new DeviceError('Transaction signing cancelled', 'Method_Interrupted')
-                signing.dispatched = true
                 onPhase?.('waiting')
+                signing.dispatched = true
               })
               if (signing.cancelled) throw new SignerUserRejectedError()
               return signature

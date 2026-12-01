@@ -13,6 +13,7 @@ import contractVerificationJobLedger from '.'
 import { createContractVerificationService } from './service'
 import { createSourcifyClient } from './sourcify'
 import { ContractVerificationPollingRuntime } from './pollingRuntime'
+import { externalFetch, externalRequestSignal } from '../externalServices'
 
 const unavailableSafeStorage: SafeStorageLike = {
   decryptString: () => {
@@ -59,12 +60,13 @@ export const contractVerification = createContractVerificationService({
   artifactIntake: contractVerificationArtifactIntake,
   commitState: () => commitMainState(store('main')),
   credentialStore: contractVerificationCredentialStore,
-  etherscan: createEtherscanV2Client(),
+  etherscan: createEtherscanV2Client(externalFetch('verification')),
+  requestSignal: () => externalRequestSignal('verification'),
   getNetwork: networkContext,
   jobs: contractVerificationJobLedger,
   operations: operationLifecycleLedger,
   rpc: operationLifecycleRpc,
-  sourcify: createSourcifyClient({})
+  sourcify: createSourcifyClient({ fetchImpl: externalFetch('verification') })
 })
 export const contractVerificationPollingRuntime = new ContractVerificationPollingRuntime(contractVerification)
 

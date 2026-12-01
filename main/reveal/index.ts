@@ -10,7 +10,8 @@ import proxyConnection from '../provider/proxy'
 import nebulaApi from '../nebula'
 
 import Erc20Contract from '../contracts/erc20'
-import { decodeCallData, fetchContract, ContractSource } from '../contracts'
+import { decodeCallData, fetchContract as readVerifiedContract, ContractSource } from '../contracts'
+import { externalRequestSignal } from '../externalServices'
 import ensContracts from '../contracts/deployments/ens'
 import erc20 from '../externalData/balances/erc-20-abi'
 
@@ -26,6 +27,8 @@ import { YearnCatalogCacheSchema } from '../../resources/domain/yearn'
 import store from '../store'
 
 const knownContracts: DecodableContract[] = [...ensContracts]
+const fetchContract = (address: Address, chainId: number, codeIdentity?: string) =>
+  readVerifiedContract(address, chainId, codeIdentity, externalRequestSignal('contractLookups'))
 
 const erc20Abi = JSON.stringify(erc20)
 

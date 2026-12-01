@@ -42,9 +42,12 @@ async function parseResponse<T>(response: Response): Promise<T | undefined> {
   return undefined
 }
 
-async function fetchSourceCode(endpointUrl: string): Promise<ContractSourceCodeResult[] | undefined> {
+async function fetchSourceCode(
+  endpointUrl: string,
+  signal?: AbortSignal
+): Promise<ContractSourceCodeResult[] | undefined> {
   try {
-    const res = await fetchWithTimeout(endpointUrl, {}, 4000)
+    const res = await fetchWithTimeout(endpointUrl, { signal: signal ?? null }, 4000)
     const parsedResponse = await parseResponse<EtherscanSourceCodeResponse>(res)
 
     return parsedResponse?.status === '1' &&
@@ -53,6 +56,7 @@ async function fetchSourceCode(endpointUrl: string): Promise<ContractSourceCodeR
       ? (parsedResponse.result as ContractSourceCodeResult[])
       : undefined
   } catch (e) {
+    if (signal?.aborted) return
     log.warn(
       (e as Error).name === 'AbortError'
         ? 'Etherscan request timed out'
@@ -79,8 +83,10 @@ function verifiedAbi(value: unknown): value is string {
 async function fetchEtherscanContractAt(
   contractAddress: Address,
   chainId: keyof typeof sourceByChain,
-  visited: Set<string>
+  visited: Set<string>,
+  signal?: AbortSignal
 ): Promise<ContractSource | undefined> {
+  if (signal?.aborted) return
   const normalizedAddress = contractAddress.toLowerCase()
   if (visited.has(normalizedAddress) || visited.size >= MAX_PROXY_DEPTH) {
     log.warn(`Etherscan proxy resolution exceeded its safe bound on chain ${chainId}`)
@@ -90,7 +96,7 @@ async function fetchEtherscanContractAt(
 
   try {
     const endpoint = getEndpoint(chainId, contractAddress)
-    const result = await fetchSourceCode(endpoint)
+    const result = await fetchSourceCode(endpoint, signal)
 
     if (result?.length) {
       const source = result[0]
@@ -102,7 +108,7 @@ async function fetchEtherscanContractAt(
           log.warn(`Etherscan returned an invalid proxy implementation on chain ${chainId}`)
           return
         }
-        return fetchEtherscanContractAt(implementation, chainId, visited)
+        return fetchEtherscanContractAt(implementation, chainId, visited, signal)
       }
 
       if (!verifiedAbi(source.ABI)) {
@@ -128,9 +134,10 @@ async function fetchEtherscanContractAt(
 
 export async function fetchEtherscanContract(
   contractAddress: Address,
-  chainId: number
+  chainId: number,
+  signal?: AbortSignal
 ): Promise<ContractSource | undefined> {
   if (!ADDRESS.test(contractAddress) || !Object.prototype.hasOwnProperty.call(sourceByChain, chainId)) return
 
-  return fetchEtherscanContractAt(contractAddress, chainId as keyof typeof sourceByChain, new Set())
+  return fetchEtherscanContractAt(contractAddress, chainId as keyof typeof sourceByChain, new Set(), signal)
 }

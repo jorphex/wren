@@ -185,16 +185,22 @@ For packaging and qualification, follow the
 
 Wren has no hosted wallet backend. Common network requests use these services:
 
-| Purpose                 | Service                  | Shared data                                                        |
-| ----------------------- | ------------------------ | ------------------------------------------------------------------ |
-| EVM RPC                 | PublicNode               | IP address, queries, calldata, and submitted transactions          |
-| USD prices              | DefiLlama; GeckoTerminal | IP address, network and token IDs; no wallet address               |
-| App content             | IPFS.io                  | IP address and the requested content ID and path                   |
-| Earn catalog            | Yearn Kong               | A fixed catalog request; no account data                           |
-| Token artwork           | Reviewed CoinGecko host  | Recognized artwork requests only                                   |
-| Contract names and ABIs | Sourcify; Etherscan      | IP address, network and contract address                           |
-| Optional token lookup   | Alchemy                  | IP address, selected wallet address, network, and API key          |
-| Trezor                  | Suite Desktop, local     | Selected device, address paths, messages and proposed transactions |
+Use **Settings → Privacy → External services** to pause optional requests or
+turn off one feature. The main switch keeps your individual choices for later.
+Configured RPCs and signer connections stay available.
+
+| Purpose                 | Service                   | Shared data                                                        |
+| ----------------------- | ------------------------- | ------------------------------------------------------------------ |
+| EVM RPC                 | PublicNode                | IP address, queries, calldata, and submitted transactions          |
+| USD prices              | DefiLlama; GeckoTerminal  | IP address, network and token IDs; no wallet address               |
+| IPFS token metadata     | IPFS.io or custom gateway | IP address and the requested content ID and path                   |
+| Earn catalog            | Yearn Kong                | A fixed catalog request; no account data                           |
+| Token artwork           | Reviewed CoinGecko host   | Recognized artwork requests only                                   |
+| Contract names and ABIs | Sourcify; Etherscan       | IP address, network and contract address                           |
+| Optional token lookup   | Alchemy                   | IP address, selected wallet address, network, and API key          |
+| Off-chain ENS           | Resolver's gateway        | IP address and name or address lookup                              |
+| Desktop updates         | GitHub                    | IP address and release requests                                    |
+| Trezor                  | Suite Desktop, local      | Selected device, address paths, messages and proposed transactions |
 
 GeckoTerminal supplies Robinhood Chain prices and fills missing quotes on supported
 networks. Lookups run from the desktop and resume after rate limits. Previous

@@ -10,6 +10,7 @@ import log from 'electron-log'
 import path from 'path'
 
 import store from '../store'
+import { externalAllowed } from '../externalServices'
 
 import type { ChainId } from '../store/state'
 import { rendererRoleForWindow } from '../../resources/bridge/roles'
@@ -17,6 +18,7 @@ import type { ContractVerificationDestination } from '../../resources/domain/con
 import {
   WREN_COMPANION_RELEASES_URL,
   WREN_LICENSE_URL,
+  WREN_RELEASES_URL,
   WREN_SUPPORT_URL,
   LEDGER_SHOP_URL,
   TREZOR_SHOP_URL
@@ -36,6 +38,9 @@ const hardenedSessions = new WeakSet<Session>()
 function denySessionPermissions(session: Session) {
   if (hardenedSessions.has(session)) return
   hardenedSessions.add(session)
+  session.webRequest.onBeforeRequest({ urls: ['https://assets.coingecko.com/*'] }, (_details, callback) => {
+    callback({ cancel: !externalAllowed('artwork') })
+  })
   session.setPermissionCheckHandler(() => false)
   session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
   session.setDevicePermissionHandler(() => false)
@@ -217,6 +222,7 @@ const externalWhitelist = [
   'https://yearn.fi',
   WREN_COMPANION_RELEASES_URL,
   WREN_LICENSE_URL,
+  WREN_RELEASES_URL,
   WREN_SUPPORT_URL,
   LEDGER_SHOP_URL,
   TREZOR_SHOP_URL,

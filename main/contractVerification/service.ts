@@ -41,6 +41,7 @@ export const CONTRACT_VERIFICATION_PUBLICATION_SESSION_TTL_MS = 10 * 60 * 1000
 export const MAX_CONTRACT_VERIFICATION_PUBLICATION_SESSIONS = 2
 
 export const CONTRACT_VERIFICATION_SERVICE_ERROR_CODES = Object.freeze([
+  'verification-disabled',
   'invalid-request',
   'invalid-artifact',
   'invalid-artifact-session',
@@ -115,6 +116,7 @@ export interface ContractVerificationServiceDependencies {
   readonly commitState: () => void
   readonly credentialStore: EtherscanApiKeyStore
   readonly etherscan: ContractVerificationEtherscanClient
+  readonly requestSignal?: () => AbortSignal
   readonly getNetwork: (chainId: number) => ContractVerificationNetworkContext | undefined
   readonly jobs: ContractVerificationJobLedger
   readonly operations: ContractVerificationOperationLedger
@@ -877,7 +879,9 @@ export function createContractVerificationService(
     let job: ContractVerificationJobRecord | undefined
     let publicationFenceKey: string | undefined
     let acquiredPublicationFence = false
+    const signal = dependencies.requestSignal?.()
     try {
+      if (signal?.aborted) return fail('verification-disabled')
       if (!strictRequest(input, ['acknowledgementToken', 'confirmation'])) return fail('invalid-request')
       const timestamp = now()
       prune(timestamp)
@@ -890,6 +894,7 @@ export function createContractVerificationService(
       const submission = session.submission
       session.submission = undefined
       await revalidateTarget(session.target, Boolean(session.target.creationEvidence))
+      if (signal?.aborted) return fail('verification-disabled')
 
       const publicationHash = sourcifyPublicationHash(session.target, submission.submissionHash)
       publicationFenceKey = publicationHash
@@ -1050,7 +1055,9 @@ export function createContractVerificationService(
   ): Promise<ContractVerificationServiceResult<{ readonly job: ContractVerificationJobRecord }>> => {
     let job: ContractVerificationJobRecord | undefined
     let acquired = false
+    const signal = dependencies.requestSignal?.()
     try {
+      if (signal?.aborted) return fail('verification-disabled')
       const jobId = uuid(input, 'job-unavailable')
       if (busyJobs.has(jobId)) return fail('already-submitted')
       busyJobs.add(jobId)
@@ -1073,6 +1080,7 @@ export function createContractVerificationService(
           chainId: job.target.chainId,
           address: job.target.address
         })
+        if (signal?.aborted) return failure('verification-disabled', job)
         const projected = projectSourcifyStatus(job, polled)
         if (!projected && polled.status !== 'pending') return failure('refresh-unavailable', job)
         if (projected) job = projected
@@ -1093,10 +1101,12 @@ export function createContractVerificationService(
           )
         }
         if (!apiKey) return failure('api-key-required', job)
+        if (signal?.aborted) return failure('verification-disabled', job)
         if (credentialRevision !== dependencies.credentialStore.getRevision())
           return failure('credential-changed', job)
         const polled = await dependencies.etherscan.status(job.target.chainId, direct.remoteId, apiKey)
         apiKey = undefined
+        if (signal?.aborted) return failure('verification-disabled', job)
         if (polled.status === 'pending' && direct.status === 'needs-api-key') {
           job = updateJob(job, {
             status: jobStatusAfterDirect(job),
@@ -1185,7 +1195,9 @@ export function createContractVerificationService(
     let acquired = false
     let publicationFenceKey: string | undefined
     let acquiredPublicationFence = false
+    const signal = dependencies.requestSignal?.()
     try {
+      if (signal?.aborted) return fail('verification-disabled')
       if (
         !strictRequest(input, ['jobId', 'confirmation', 'constructorArguments', 'noConstructorArguments'])
       ) {
@@ -1269,6 +1281,7 @@ export function createContractVerificationService(
       }
       if (!apiKey) return fail('api-key-required')
       await revalidateTarget(job.target, Boolean(job.target.creationEvidence))
+      if (signal?.aborted) return fail('verification-disabled')
       if (source.expiresAt <= now() || cached.get(jobId) !== source)
         return fail('source-reselection-required')
       if (credentialRevision !== dependencies.credentialStore.getRevision()) return fail('credential-changed')

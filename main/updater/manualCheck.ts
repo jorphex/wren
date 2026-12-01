@@ -23,6 +23,7 @@ interface GithubRelease {
 
 interface CheckOptions {
   prereleaseTrack?: boolean
+  signal?: AbortSignal
 }
 
 function parseResponse(rawData: string) {
@@ -68,7 +69,7 @@ export default function (opts?: CheckOptions) {
 
   return new Promise<VersionUpdate | undefined>((resolve, reject) => {
     https
-      .get(httpOptions, (res) => {
+      .get({ ...httpOptions, signal: opts?.signal }, (res) => {
         let rawData = ''
 
         res.on('error', (e) => {

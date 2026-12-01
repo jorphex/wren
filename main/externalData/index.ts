@@ -1,7 +1,10 @@
 import log from 'electron-log'
 
 import store from '../store'
+import { externalAllowed, externalFetch } from '../externalServices'
 import Rates from './assets'
+import { loadDefiLlamaPrices } from './assets/provider'
+import { createGeckoTerminalPrices } from './assets/geckoTerminal'
 import Balances from './balances'
 import { arraysMatch, debounce } from '../../resources/utils'
 
@@ -21,16 +24,31 @@ const storeApi = {
   }
 }
 
+const priceFetch = externalFetch('prices')
+const loadPoolPrices = createGeckoTerminalPrices(priceFetch)
+
 export default function () {
-  const rates = Rates(store)
+  const rates = Rates(
+    store,
+    (ids, signal) => loadDefiLlamaPrices(ids, priceFetch, Date.now, signal),
+    loadPoolPrices
+  )
   const balances = Balances(store)
 
   let connectedChains: number[] = [],
     activeAccount: Address = ''
   let pauseScanningDelay: NodeJS.Timeout | undefined
 
-  rates.start()
   balances.start()
+
+  let pricesEnabled: boolean | undefined
+  const pricePreference = store.observer(() => {
+    const enabled = externalAllowed('prices')
+    if (pricesEnabled === enabled) return
+    pricesEnabled = enabled
+    if (enabled) rates.start()
+    else rates.stop()
+  }, 'externalData:pricePreference')
 
   const handleNetworkUpdate = debounce((newlyConnected: number[]) => {
     log.verbose('updating external data due to network update(s)', { connectedChains, newlyConnected })
@@ -114,6 +132,7 @@ export default function () {
       activeAddressObserver.remove()
       customTokensObserver.remove()
       trayObserver.remove()
+      pricePreference.remove()
 
       rates.stop()
       balances.stop()

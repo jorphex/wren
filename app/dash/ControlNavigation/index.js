@@ -45,6 +45,36 @@ export const primaryDashboardItems = [
 ]
 
 export class ControlNavigation extends React.Component {
+  state = { positionKey: '', canManagePositions: false }
+
+  componentDidMount() {
+    this.readEarnPositions()
+  }
+
+  componentDidUpdate(previous) {
+    if (previous.earnPositionKey !== this.props.earnPositionKey) this.readEarnPositions()
+  }
+
+  componentWillUnmount() {
+    this.positionRequest = null
+  }
+
+  async readEarnPositions() {
+    const key = this.props.earnPositionKey
+    if (!key) return
+    const request = Symbol()
+    this.positionRequest = request
+    let canManagePositions = true
+    try {
+      canManagePositions = (await link.invoke('yearn:hasPositions')) !== false
+    } catch {
+      // An unavailable read cannot rule out an existing position.
+    }
+    if (this.positionRequest === request && this.props.earnPositionKey === key) {
+      this.setState({ positionKey: key, canManagePositions })
+    }
+  }
+
   openDestination = (view) => {
     if ((view || 'overview') === this.props.current) return
     if (this.props.replace) {
@@ -60,11 +90,19 @@ export class ControlNavigation extends React.Component {
       <nav className='dashModules dashControlNavigation' aria-label='Control destinations'>
         {primaryDashboardItems.map((item) => {
           const current = (item.view || 'overview') === this.props.current
+          const disabled =
+            item.view === 'earn' &&
+            !current &&
+            this.props.earnEnabled === false &&
+            !this.props.earnAvailable &&
+            !(this.state.positionKey === this.props.earnPositionKey && this.state.canManagePositions)
           return (
             <button
               type='button'
               aria-current={current ? 'page' : undefined}
               aria-label={item.title}
+              disabled={disabled}
+              title={disabled ? 'Earn vault data is off' : undefined}
               className={`dashModule wrenControl ${current ? 'dashModuleCurrent' : 'wrenControlGhost'}`}
               key={item.view || item.title}
               onClick={() => this.openDestination(item.view)}

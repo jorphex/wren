@@ -7,12 +7,18 @@ import chains from '../chains'
 import provider from '../provider'
 import store from '../store'
 import { requireStoreAction } from '../store/action'
-import { createYearnPositionsService } from './positions'
+import { externalAllowed, externalRequestSignal } from '../externalServices'
+import { createYearnPositionsService, hasYearnPositions } from './positions'
 import { preserveEarnReviewWindow } from './review'
 import { createYearnCatalogService } from './service'
-import { createYearnWorkflowService, type YearnQueuedResult } from './workflows/service'
+import {
+  createYearnWorkflowService,
+  type YearnQueuedResult,
+  type YearnQueuedTransaction
+} from './workflows/service'
 
 const catalogService = createYearnCatalogService({
+  requestSignal: () => externalRequestSignal('earn'),
   readCache: () => store('main.yearn.catalogCache'),
   writeCache: (cache) => requireStoreAction('setYearnCatalogCache')(cache),
   onError: (reason) => log.warn('Could not refresh Yearn catalog', { reason })
@@ -55,10 +61,9 @@ const simulateContract = async (chainId: number, address: string, data: string, 
   return result
 }
 
-const getPositions = createYearnPositionsService({
-  getCatalog: () => catalogService.getCatalog(),
+const positionsDependencies = {
   getCurrentAccount: () => accounts.current() || null,
-  getNetworkStatus: (chainId) => {
+  getNetworkStatus: (chainId: number) => {
     const network = store('main.networks.ethereum', chainId)
     if (!network) return null
     return {
@@ -67,11 +72,15 @@ const getPositions = createYearnPositionsService({
     }
   },
   readContract
+}
+const getPositions = createYearnPositionsService({
+  ...positionsDependencies,
+  getCatalog: () => catalogService.getCatalog()
 })
 
 const internalOriginId = uuid('frame-internal', uuid.DNS)
 const queueTransaction = (
-  transaction: { chainId: number; account: string; target: string; data: string },
+  transaction: YearnQueuedTransaction,
   onResult: (result: YearnQueuedResult) => void
 ) =>
   new Promise<void>((resolve, reject) => {
@@ -120,11 +129,13 @@ const queueTransaction = (
         preserveEarnReviewWindow(requireStoreAction('setDash'))
         resolve()
         if (pendingResult) onResult(pendingResult)
-      }
+      },
+      transaction.yearnRequiresVaultData ? { yearnRequiresVaultData: true } : undefined
     )
   })
 
 const workflowService = createYearnWorkflowService({
+  depositsAllowed: () => externalAllowed('earn'),
   getCatalog: () => catalogService.getCatalog(),
   getCurrentAccount: () => accounts.current() || null,
   getNetworkStatus: (chainId) => {
@@ -161,7 +172,12 @@ const workflowService = createYearnWorkflowService({
   writeWorkflows: (workflows) => requireStoreAction('setYearnWorkflows')(workflows)
 })
 
-export default { ...catalogService, getPositions, ...workflowService }
+export default {
+  ...catalogService,
+  getPositions,
+  hasPositions: () => hasYearnPositions(positionsDependencies),
+  ...workflowService
+}
 export * from './positions'
 export * from './service'
 export * from './workflows/service'

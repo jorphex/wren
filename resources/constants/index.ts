@@ -13,6 +13,7 @@ export enum ApprovalType {
 
 export const WREN_REPOSITORY_URL = 'https://github.com/jorphex/wren'
 export const WREN_LICENSE_URL = `${WREN_REPOSITORY_URL}/blob/main/LICENSE`
+export const WREN_RELEASES_URL = `${WREN_REPOSITORY_URL}/releases`
 export const WREN_SUPPORT_URL = `${WREN_REPOSITORY_URL}/issues`
 export const WREN_SUPPORT_ADDRESS = '0x6ac7F5A89E2eC6c30Aa687F9f2117bA1E31D0D97'
 export const WREN_COMPANION_CHROME_WEB_STORE_URL =

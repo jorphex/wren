@@ -14,11 +14,7 @@ export class Bridge extends React.Component {
   }
 
   dismiss(badge) {
-    if (badge.type === 'updateAvailable') {
-      link.send('tray:dismissUpdate', badge.version, true)
-    } else {
-      link.send('tray:action', 'updateBadge', '')
-    }
+    link.send('tray:dismissUpdate', badge.version, true)
   }
 
   render() {
@@ -52,7 +48,9 @@ export class Bridge extends React.Component {
             <button
               className='wrenControl wrenControlPrimary wrenControlLarge wrenHeroPrimary'
               onClick={() =>
-                available ? link.send('tray:installAvailableUpdate') : link.send('tray:updateRestart')
+                available
+                  ? link.send('tray:installAvailableUpdate', badge.version)
+                  : link.send('tray:updateRestart', badge.version)
               }
               ref={this.primaryRef}
               type='button'

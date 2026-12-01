@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import type { BridgeMethod } from '../../resources/bridge/roles'
+import { ExternalServiceSchema } from '../store/state/types/externalServices'
 import { ShortcutSchema as StoredShortcutSchema } from '../store/state/types/shortcuts'
 import {
   YearnCatalogResultSchema,
@@ -775,7 +776,6 @@ const actionSchemas = {
     ]),
     z.object({ height: z.number().finite().min(0).max(4096) }).strict()
   ]),
-  updateBadge: z.tuple([z.string().max(64), z.string().max(128).optional()]),
   updateNetwork: z.tuple([ExistingNetworkSchema, UpdatedNetworkSchema])
 } satisfies Record<string, z.ZodType>
 
@@ -820,7 +820,7 @@ const eventSchemas: Record<string, z.ZodType> = {
   'tray:copyTxHash': z.tuple([HashSchema]),
   'tray:dismissUpdate': z.tuple([z.string().min(1).max(128), z.boolean()]),
   'tray:giveAccess': z.tuple([AccessReferenceSchema, z.boolean()]),
-  'tray:installAvailableUpdate': noArgs,
+  'tray:installAvailableUpdate': z.tuple([z.string().min(1).max(128)]),
   'tray:mouseout': noArgs,
   'tray:openExplorer': z.tuple([
     NetworkReferenceSchema,
@@ -837,7 +837,7 @@ const eventSchemas: Record<string, z.ZodType> = {
   'tray:renameAccount': z.tuple([AddressSchema, z.string().trim().min(1).max(128)]),
   'tray:resetAllSettings': noArgs,
   'tray:resetNonce': z.tuple([AccountRequestReferenceSchema]),
-  'tray:updateRestart': noArgs
+  'tray:updateRestart': z.tuple([z.string().min(1).max(128)])
 }
 
 const invokeSchemas = {
@@ -850,6 +850,7 @@ const invokeSchemas = {
   'addressBook:remove': z.tuple([AddressBookAddressInputSchema]),
   'addressBook:save': z.tuple([AddressBookSaveRequestSchema]),
   'settings:clearRecentRecipients': z.tuple([z.enum(['disable', 'clear'])]),
+  'settings:setExternalService': z.tuple([z.union([z.literal('all'), ExternalServiceSchema]), z.boolean()]),
   'contractVerification:credentialStatus': z.tuple([]),
   'contractVerification:get': z.tuple([z.uuid()]),
   'contractVerification:inspectArtifact': z.tuple([]),
@@ -950,6 +951,7 @@ const invokeSchemas = {
   'tokens:save': z.tuple([TokenSchema, AssetSuggestionReferenceSchema.optional()]),
   'yearn:getCatalog': z.tuple([z.object({ force: z.boolean(), cacheOnly: z.boolean().optional() }).strict()]),
   'yearn:getPositions': z.tuple([]),
+  'yearn:hasPositions': z.tuple([]),
   'yearn:getWorkflows': z.tuple([]),
   'yearn:startWorkflow': z.tuple([YearnWorkflowRequestSchema]),
   'yearn:resumeWorkflow': z.tuple([YearnWorkflowIdRequestSchema]),
@@ -1006,6 +1008,7 @@ const invokeResultSchemas = {
     z.object({ success: z.literal(false), error: z.string().min(1).max(240) }).strict()
   ]),
   'settings:clearRecentRecipients': PrivacyClearResultSchema,
+  'settings:setExternalService': z.object({ success: z.boolean() }).strict(),
   'contractVerification:credentialStatus': z.union([
     z.object({ success: z.literal(true), credential: ContractVerificationCredentialSchema }).strict(),
     ContractVerificationServiceFailureSchema
@@ -1194,6 +1197,7 @@ const invokeResultSchemas = {
   ]),
   'yearn:getCatalog': YearnCatalogResultSchema,
   'yearn:getPositions': YearnPositionsResultSchema,
+  'yearn:hasPositions': z.boolean(),
   'yearn:getWorkflows': YearnWorkflowListResultSchema,
   'yearn:startWorkflow': YearnWorkflowMutationResultSchema,
   'yearn:resumeWorkflow': YearnWorkflowMutationResultSchema,

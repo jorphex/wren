@@ -11,6 +11,7 @@ import {
 import store from '../../../main/store'
 
 const createMockSession = () => ({
+  webRequest: { onBeforeRequest: jest.fn() },
   on: jest.fn(),
   setBluetoothPairingHandler: jest.fn(),
   setDevicePermissionHandler: jest.fn(),

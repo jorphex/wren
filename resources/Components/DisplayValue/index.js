@@ -1,5 +1,8 @@
 import { displayValueData } from '../../utils/displayValue'
 import { MAX_HEX } from '../../constants'
+import { useContext } from 'react'
+import ExternalServicesContext from '../ExternalServicesContext'
+import { externalServiceEnabled } from '../../domain/externalServices'
 
 import BigNumber from 'bignumber.js'
 
@@ -49,6 +52,9 @@ export const DisplayValue = (props) => {
     displayDecimals = true,
     currencySymbolPosition = 'first'
   } = props
+
+  const pricesEnabled = externalServiceEnabled(useContext(ExternalServicesContext), 'prices')
+  if (type === 'fiat' && !pricesEnabled) return null
 
   const data = isDisplayValueData(value) ? value : displayValueData(value, valueDataParams)
 

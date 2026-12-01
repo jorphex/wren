@@ -1,7 +1,8 @@
 import { Interface } from 'ethers'
 
 import { normalizeKongCatalog } from '../../../main/yearn/kong'
-import { createYearnPositionsService } from '../../../main/yearn/positions'
+import { createYearnPositionsService, hasYearnPositions } from '../../../main/yearn/positions'
+import { abi } from '../../../main/multicall/constants'
 import { makeKongVaultList } from './fixtures'
 
 const account = '0x0000000000000000000000000000000000000001'
@@ -12,6 +13,33 @@ const yvUsdLocked = new Interface([
   'function withdrawalWindow() view returns (uint256)',
   'function getCooldownStatus(address user) view returns (uint256 cooldownEnd,uint256 windowEnd,uint256 shares)'
 ])
+
+it.each([0n, 1n])(
+  'uses one RPC call per connected chain and detects cooldown shares (%s)',
+  async (shares) => {
+    const aggregate = new Interface(abi)
+    const readContract = jest.fn(async (chainId: number, _address: string, data: string) => {
+      const [, calls] = aggregate.decodeFunctionData('tryAggregate', data)
+      const results = calls.map(([, calldata]: [string, string]) => {
+        if (calldata === erc20.encodeFunctionData('balanceOf', [account])) {
+          return [true, erc20.encodeFunctionResult('balanceOf', [0n])]
+        }
+        expect(chainId).toBe(1)
+        expect(calldata).toBe(yvUsdLocked.encodeFunctionData('getCooldownStatus', [account]))
+        return [true, yvUsdLocked.encodeFunctionResult('getCooldownStatus', [1n, 2n, shares])]
+      })
+      return aggregate.encodeFunctionResult('tryAggregate', [results])
+    })
+    await expect(
+      hasYearnPositions({
+        getCurrentAccount: () => ({ address: account }),
+        getNetworkStatus: () => ({ on: true, connected: true }),
+        readContract
+      })
+    ).resolves.toBe(shares > 0n)
+    expect(readContract.mock.calls.map(([chainId]) => chainId)).toEqual([1, 8453])
+  }
+)
 
 const catalog = () => {
   const normalized = normalizeKongCatalog(makeKongVaultList(), 1234)

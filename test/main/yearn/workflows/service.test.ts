@@ -370,7 +370,7 @@ function setupLocked() {
   }
 }
 
-function setupYBold() {
+function setupYBold(catalogStatus: YearnCatalogResult['status'] = 'fresh') {
   let workflows: YearnWorkflows = {}
   let allowance = 0n
   let capacity = 10n ** 20n
@@ -396,10 +396,14 @@ function setupYBold() {
     if (data.startsWith(selector(erc4626, 'maxDeposit'))) {
       return erc4626.encodeFunctionResult('maxDeposit', [capacity])
     }
+    if (root && data.startsWith(selector(erc4626, 'maxWithdraw'))) {
+      return erc4626.encodeFunctionResult('maxWithdraw', [capacity])
+    }
     throw new Error('Unexpected contract call')
   })
   const service = createYearnWorkflowService({
-    getCatalog: async () => ({ status: 'fresh', fetchedAt: 1, vaults: [yBoldVault], errors: [] }),
+    depositsAllowed: () => catalogStatus === 'fresh',
+    getCatalog: async () => ({ status: catalogStatus, fetchedAt: 1, vaults: [yBoldVault], errors: [] }),
     getCurrentAccount: () => ({ id: account, lastSignerType: 'ring' }),
     getNetworkStatus: () => ({ on: true, connected: true }),
     readContract,
@@ -418,6 +422,26 @@ function setupYBold() {
     setCapacity: (value: bigint) => (capacity = value)
   }
 }
+
+it.each([false, true])('queues an unstaked yBOLD exit with Earn off (Max: %s)', async (max) => {
+  const { service, queued, setCapacity } = setupYBold('unavailable')
+  setCapacity(3n * 10n ** 18n)
+  const workflow = await service.start({
+    vaultId: yBoldVault.id,
+    action: 'withdraw',
+    variant: 'direct',
+    amount: '1.5',
+    max
+  })
+
+  expect(workflow.steps.map(({ kind }) => kind)).toEqual(['withdraw'])
+  expect(queued[0].transaction.target).toBe(getAddress(yBoldDefinition.address))
+  expect(erc4626Writes.decodeFunctionData('withdraw', queued[0].transaction.data)).toEqual([
+    max ? 3n * 10n ** 18n : 15n * 10n ** 17n,
+    getAddress(account),
+    getAddress(account)
+  ])
+})
 
 const depositRequest = {
   vaultId: vault.id,

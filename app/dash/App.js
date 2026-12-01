@@ -1,5 +1,6 @@
 import React from 'react'
 import Restore from 'react-restore'
+import ExternalServicesContext from '../../resources/Components/ExternalServicesContext'
 
 import Command from './Command'
 import Main from './Main'
@@ -19,6 +20,9 @@ import ControlNavigation from './ControlNavigation'
 import link from '../../resources/link'
 import { MAX_TIMER_DELAY, selectConnectedAppSummary } from '../../resources/domain/connectedApps'
 import { requestDashNavigation } from './navigationGuard'
+import { externalServiceEnabled } from '../../resources/domain/externalServices'
+import { YEARN_CHAIN_IDS, yearnWorkflowNeedsAttention } from '../../resources/domain/yearn/availability'
+import { isYearnShareToken } from '../../main/yearn/catalog'
 
 export class Dash extends React.Component {
   constructor(props, context) {
@@ -101,7 +105,10 @@ export class Dash extends React.Component {
 
   renderPanel(view, data, hardwarePrompt) {
     if (view === 'accounts') return <Accounts data={data} />
-    if (view === 'earn') return <Earn data={data} />
+    if (view === 'earn') {
+      const enabled = externalServiceEnabled(this.store('main.externalServices'), 'earn')
+      return <Earn key={String(enabled)} data={data} />
+    }
     if (view === 'addressBook') return <AddressBook data={data} />
     if (view === 'dapps') return <Dapps data={data} />
     if (view === 'inspector') return <Inspector />
@@ -157,33 +164,88 @@ export class Dash extends React.Component {
         (!data || Object.keys(data).length === 0))
     const controlCounts = this.controlCounts()
     const controlCurrent = view === 'default' || !view ? 'overview' : view
+    const externalServices = this.store('main.externalServices')
+    const earnEnabled = externalServiceEnabled(externalServices, 'earn')
+    const earnAccount =
+      !earnEnabled && this.store('windows.dash.showing')
+        ? (this.store('selected.current') || '').toLowerCase()
+        : ''
+    const earnNetworks = earnAccount
+      ? YEARN_CHAIN_IDS.map((chainId) => {
+          const network = this.store('main.networks.ethereum', chainId)
+          return [
+            network?.on,
+            network?.connection?.endpoints.map(({ on, connected, current, custom }) => [
+              on,
+              connected,
+              current,
+              custom
+            ])
+          ]
+        })
+      : []
+    const earnWork =
+      earnAccount &&
+      Object.values(this.store('main.yearn.workflows') || {}).some(
+        (workflow) =>
+          YEARN_CHAIN_IDS.includes(workflow.chainId) &&
+          workflow.account.toLowerCase() === earnAccount &&
+          yearnWorkflowNeedsAttention(workflow)
+      )
+    const earnShares =
+      earnAccount &&
+      (this.store('main.balances', earnAccount) || []).some(
+        ({ chainId, address, balance }) => isYearnShareToken(chainId, address) && Number(balance) > 0
+      )
+    const needsEarnPositionCheck = earnAccount && !earnShares && !earnWork && controlCurrent !== 'earn'
+    const earnPositionKey = needsEarnPositionCheck
+      ? JSON.stringify([
+          earnAccount,
+          earnNetworks,
+          YEARN_CHAIN_IDS.map(
+            (chainId) =>
+              (this.store('main.accountActivityCursors', chainId, 'incomingTokens') || []).findLast(
+                ({ account, token }) => account === earnAccount && isYearnShareToken(chainId, token)
+              )?.blockHash
+          )
+        ])
+      : ''
 
     return (
-      <div className='dash'>
-        <Command navigation={panelNav} />
-        <div className='dashMain'>
-          <div className='dashMainOverlay' />
-          <div className='dashMainScroll'>
-            {topLevelControlView ? (
-              <div className='dashControlShell'>
-                <ControlNavigation counts={controlCounts} current={controlCurrent} replace />
-                <div className='dashControlContent'>{this.renderPanel(view, data, hardwarePrompt)}</div>
-              </div>
-            ) : (
-              this.renderPanel(view, data, hardwarePrompt)
-            )}
+      <ExternalServicesContext.Provider value={externalServices}>
+        <div className='dash'>
+          <Command navigation={panelNav} />
+          <div className='dashMain'>
+            <div className='dashMainOverlay' />
+            <div className='dashMainScroll'>
+              {topLevelControlView ? (
+                <div className='dashControlShell'>
+                  <ControlNavigation
+                    counts={controlCounts}
+                    current={controlCurrent}
+                    earnEnabled={earnEnabled}
+                    earnPositionKey={earnPositionKey}
+                    earnAvailable={Boolean(earnWork || earnShares)}
+                    replace
+                  />
+                  <div className='dashControlContent'>{this.renderPanel(view, data, hardwarePrompt)}</div>
+                </div>
+              ) : (
+                this.renderPanel(view, data, hardwarePrompt)
+              )}
+            </div>
           </div>
+          {notification ? <Notify data={notification.data} /> : null}
+          {promptSigner ? (
+            <Signer
+              key={`hardware-prompt-${promptSigner.id}`}
+              promptOnly
+              promptDismissible={hardwarePrompt.dismissible}
+              {...promptSigner}
+            />
+          ) : null}
         </div>
-        {notification ? <Notify data={notification.data} /> : null}
-        {promptSigner ? (
-          <Signer
-            key={`hardware-prompt-${promptSigner.id}`}
-            promptOnly
-            promptDismissible={hardwarePrompt.dismissible}
-            {...promptSigner}
-          />
-        ) : null}
-      </div>
+      </ExternalServicesContext.Provider>
     )
   }
 }

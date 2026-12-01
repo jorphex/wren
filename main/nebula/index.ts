@@ -4,6 +4,7 @@ import log from 'electron-log'
 
 import proxyConnection from '../provider/proxy'
 import createEns from './ens'
+import { externalRequestSignal } from '../externalServices'
 
 const mainnetProvider = new EthereumProvider(proxyConnection)
 mainnetProvider.setChain(1)
@@ -14,7 +15,7 @@ const isMainnetConnected = (chains: RPC.GetEthereumChains.Chain[]) =>
 export default function (provider = mainnetProvider) {
   let ready = false
   const events = new EventEmitter()
-  const ens = createEns(provider)
+  const ens = createEns(provider, undefined, () => externalRequestSignal('offchainEns'))
 
   const readyHandler = (chains: RPC.GetEthereumChains.Chain[]) => {
     if (!isMainnetConnected(chains)) return

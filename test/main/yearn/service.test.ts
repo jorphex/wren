@@ -6,6 +6,27 @@ import { makeKongVaultList } from './fixtures'
 const cachedCatalog = (fetchedAt: number) => normalizeKongCatalog(makeKongVaultList(), fetchedAt).cache
 
 describe('Yearn catalog service', () => {
+  it('ignores fresh remote data when switched off and keeps the bundled exit routes', async () => {
+    const cache = cachedCatalog(10_000)
+    const fetchImpl = jest.fn()
+    const service = createYearnCatalogService({
+      readCache: () => cache,
+      writeCache: jest.fn(),
+      fetchImpl,
+      requestSignal: () => AbortSignal.abort(),
+      now: () => 10_001
+    })
+
+    const catalog = await service.getCatalog({ force: true })
+    expect(catalog).toMatchObject({ status: 'unavailable', fetchedAt: null })
+    expect(catalog.vaults).toHaveLength(5)
+    expect(catalog.vaults.find(({ kind }) => kind === 'yvUSD')?.variants.map(({ id }) => id)).toEqual([
+      'unlocked',
+      'locked'
+    ])
+    expect(catalog.vaults.every(({ apy }) => apy.value === null)).toBe(true)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
   it('omits retired Katana vaults even from an upgraded offline cache', async () => {
     const { vaults: retained, ...cache } = cachedCatalog(10_000)
     const retired = {

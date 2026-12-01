@@ -36,14 +36,16 @@ async function parseResponse<T>(response: Response): Promise<T | undefined> {
 
 async function fetchContractMetadata(
   contractAddress: Address,
-  chainId: number
+  chainId: number,
+  signal?: AbortSignal
 ): Promise<SourcifyContractResponse | undefined> {
   const endpointUrl = getEndpointUrl(contractAddress, chainId)
 
   try {
-    const res = await fetchWithTimeout(endpointUrl, {}, 4000)
+    const res = await fetchWithTimeout(endpointUrl, { signal: signal ?? null }, 4000)
     return await parseResponse<SourcifyContractResponse>(res)
   } catch (e) {
+    if (signal?.aborted) return
     log.warn(
       (e as Error).name === 'AbortError' ? 'Sourcify request timed out' : 'Unable to parse Sourcify response',
       e
@@ -67,11 +69,12 @@ function contractName(result: SourcifyContractResponse) {
 
 export async function fetchSourcifyContract(
   contractAddress: Address,
-  chainId: number
+  chainId: number,
+  signal?: AbortSignal
 ): Promise<ContractSource | undefined> {
   if (!ADDRESS.test(contractAddress) || !Number.isSafeInteger(chainId) || chainId <= 0) return
 
-  const result = await fetchContractMetadata(contractAddress, chainId)
+  const result = await fetchContractMetadata(contractAddress, chainId, signal)
   const name = result && contractName(result)
 
   if (

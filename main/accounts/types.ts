@@ -167,6 +167,7 @@ export interface TransactionRequest extends AccountRequest<'transaction'> {
   recentRecipient?: RecentRecipientTrustedMetadata
   deployment?: DeploymentTrustedMetadata
   approvalRevocation?: import('../tokenApprovals/authority').ApprovalRevocation
+  yearnRequiresVaultData?: true
   submission?: Readonly<{
     status: 'unconfirmed'
     detail: string

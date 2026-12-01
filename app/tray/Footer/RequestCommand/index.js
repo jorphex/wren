@@ -20,6 +20,8 @@ import {
 import { WATCH_ONLY_SIGNING_ERROR } from '../../../../resources/domain/signer'
 import { WREN_DEPLOY_ORIGIN, originIdForName } from '../../../../resources/domain/origin'
 import { requestReference } from '../../../../resources/store/notifications'
+import { DisplayCoinBalance } from '../../../../resources/Components/DisplayValue'
+import { externalServiceEnabled } from '../../../../resources/domain/externalServices'
 
 const FEE_WARNING_THRESHOLD_USD = 50
 
@@ -43,18 +45,21 @@ export function canApproveTransaction(allowInput, simulation, feeDraftSafe = tru
   )
 }
 
-export function getReceiptFeeUsd(receipt, transactionData, nativeUSD) {
-  if (!receipt || !nativeUSD) return null
+function getReceiptExecutionFee(receipt, transactionData) {
+  if (!receipt) return null
 
   const paidGas =
     receipt.effectiveGasPrice || (parseInt(transactionData.type) < 2 ? transactionData.gasPrice : null)
   if (!paidGas) return null
 
-  return BigNumber(receipt.gasUsed, 16)
-    .multipliedBy(BigNumber(paidGas, 16))
-    .shiftedBy(-18)
-    .multipliedBy(nativeUSD)
-    .toFixed(2, BigNumber.ROUND_HALF_UP)
+  const fee = BigNumber(receipt.gasUsed, 16).multipliedBy(BigNumber(paidGas, 16))
+  return fee.isFinite() ? fee : null
+}
+
+export function getReceiptFeeUsd(receipt, transactionData, nativeUSD) {
+  if (!nativeUSD) return null
+  const fee = getReceiptExecutionFee(receipt, transactionData)
+  return fee ? fee.shiftedBy(-18).multipliedBy(nativeUSD).toFixed(2, BigNumber.ROUND_HALF_UP) : null
 }
 
 export function getRequiredRequestApproval(req) {
@@ -376,6 +381,8 @@ export class RequestCommand extends React.Component {
 
     const hash = req.tx?.hash
     const receipt = req.tx?.receipt
+    const pricesEnabled = externalServiceEnabled(this.store('main.externalServices'), 'prices')
+    const nativeFee = pricesEnabled ? null : getReceiptExecutionFee(receipt, req.data)
     const unconfirmedSubmission = isUnconfirmedSubmission(req)
     const replaceable = Boolean(
       hash && !receipt && !unconfirmedSubmission && ['verifying', 'sent'].includes(status)
@@ -412,7 +419,23 @@ export class RequestCommand extends React.Component {
                 </div>
                 <div>
                   <dt>Network fee</dt>
-                  <dd>{feeAtTime ? `$${feeAtTime}` : 'Unavailable'}</dd>
+                  <dd>
+                    {pricesEnabled ? (
+                      feeAtTime ? (
+                        `$${feeAtTime}`
+                      ) : (
+                        'Unavailable'
+                      )
+                    ) : nativeFee && nativeCurrency?.symbol ? (
+                      <DisplayCoinBalance
+                        amount={nativeFee}
+                        symbol={nativeCurrency.symbol}
+                        decimals={nativeCurrency.decimals ?? 18}
+                      />
+                    ) : (
+                      'Unavailable'
+                    )}
+                  </dd>
                 </div>
               </>
             )}
@@ -509,7 +532,10 @@ export class RequestCommand extends React.Component {
 
   signOrDecline() {
     const { req } = this.props
+    const earnPaused =
+      req.yearnRequiresVaultData && !externalServiceEnabled(this.store('main.externalServices'), 'earn')
     const allowApproval =
+      !earnPaused &&
       !getRequiredRequestApproval(req) &&
       !this.state.requestActionPending &&
       canApproveTransaction(this.state.allowInput, req.simulation, this.state.feeDraftSafe)
@@ -543,13 +569,15 @@ export class RequestCommand extends React.Component {
         <div className='requestActionContext'>
           <span className='requestActionContextCopy'>
             <strong>
-              {this.state.requestActionPending
-                ? 'Preparing to sign'
-                : reviewPending
-                  ? 'Checking transaction'
-                  : advancedPending
-                    ? 'Final checks'
-                    : ''}
+              {earnPaused
+                ? 'Earn vault data is off'
+                : this.state.requestActionPending
+                  ? 'Preparing to sign'
+                  : reviewPending
+                    ? 'Checking transaction'
+                    : advancedPending
+                      ? 'Final checks'
+                      : ''}
             </strong>
 
             {this.state.requestActionError ? (
@@ -582,6 +610,7 @@ export class RequestCommand extends React.Component {
                   if (!compatibility.compatible && !this.store('main.mute.signerCompatibilityWarning')) {
                     this.store.notify('signerCompatibilityWarning', { req, compatibility, chain: chain })
                   } else if (
+                    externalServiceEnabled(this.store('main.externalServices'), 'prices') &&
                     (maxFeeUSD.toNumber() > FEE_WARNING_THRESHOLD_USD ||
                       this.toDisplayUSD(maxFeeUSD) === '0.00') &&
                     !this.store('main.mute.gasFeeWarning')

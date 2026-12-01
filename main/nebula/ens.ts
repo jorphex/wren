@@ -1,4 +1,4 @@
-import { BrowserProvider } from 'ethers'
+import { BrowserProvider, FetchRequest, makeError } from 'ethers'
 
 import type { Eip1193Provider } from 'ethers'
 
@@ -45,14 +45,85 @@ async function withTimeout<T>(operation: Promise<T>, milliseconds: number) {
   }
 }
 
+export function createEnsRpcProvider(provider: Eip1193Provider, requestSignal?: () => AbortSignal) {
+  const rpcProvider = new BrowserProvider(provider as Eip1193Provider, 'any')
+  if (requestSignal)
+    rpcProvider.ccipReadFetch = async (transaction, data, urls) => {
+      const signal = requestSignal()
+      if (signal.aborted || !transaction.to || !urls.length) return null
+      const sender = transaction.to.toLowerCase()
+      data = data.toLowerCase()
+
+      for (const url of urls) {
+        if (signal.aborted) return null
+        const request = new FetchRequest(url.replace('{sender}', sender).replace('{data}', data))
+        if (!url.includes('{data}')) request.body = { sender, data }
+        // Use a transport that can close the actual socket, including after a redirect.
+        const transportSignal = AbortSignal.any([signal, AbortSignal.timeout(request.timeout)])
+        request.getUrlFunc = async (outbound) => {
+          for (let redirects = 0; redirects <= 5; redirects++) {
+            const response = await fetch(outbound.url, {
+              method: outbound.method,
+              headers: outbound.headers,
+              ...(outbound.hasBody() && { body: Buffer.from(outbound.body) }),
+              redirect: 'manual',
+              signal: transportSignal
+            })
+            const location = response.headers.get('location')
+            if (location && [301, 302, 307, 308].includes(response.status)) {
+              await response.body?.cancel()
+              outbound = outbound.redirect(location)
+              continue
+            }
+            return {
+              statusCode: response.status,
+              statusMessage: response.statusText,
+              headers: Object.fromEntries(response.headers),
+              body: new Uint8Array(await response.arrayBuffer())
+            }
+          }
+          throw new Error('Too many ENS gateway redirects')
+        }
+        const cancel = () => request.cancel()
+        try {
+          signal.addEventListener('abort', cancel, { once: true })
+          const response = await request.send().catch(() => null)
+          if (signal.aborted) return null
+          if (!response) continue
+          try {
+            const result = response.bodyJson as { data?: unknown }
+            if (typeof result?.data === 'string' && result.data) return result.data
+          } catch {
+            // The next gateway may have a usable response.
+          }
+          if (response.statusCode >= 400 && response.statusCode < 500) {
+            throw makeError('ENS gateway did not find the record', 'OFFCHAIN_FAULT', {
+              reason: '404_MISSING_RESOURCE',
+              transaction
+            })
+          }
+        } finally {
+          signal.removeEventListener('abort', cancel)
+        }
+      }
+      throw makeError('ENS gateways could not resolve the record', 'OFFCHAIN_FAULT', {
+        reason: '500_SERVER_ERROR',
+        transaction
+      })
+    }
+  return rpcProvider
+}
+
 export default function createEns(
   provider: EthereumProvider,
-  web3Provider: Web3Provider = new BrowserProvider(provider as Eip1193Provider, 'any')
+  web3Provider?: Web3Provider,
+  requestSignal?: () => AbortSignal
 ) {
+  const resolverProvider = web3Provider || createEnsRpcProvider(provider as Eip1193Provider, requestSignal)
   const resolve = async (name: string, options: { timeout?: number } = {}) => {
     const operation = async () => {
       const chain = await waitForProvider(provider)
-      const resolver = await web3Provider.getResolver(name)
+      const resolver = await resolverProvider.getResolver(name)
       if (!resolver) throw new Error(`No ENS resolver configured for ${name}`)
 
       const ethAddress = await resolver.getAddress()
@@ -72,7 +143,7 @@ export default function createEns(
 
     return Promise.all(
       values.map((address) =>
-        web3Provider.lookupAddress(address).then(
+        resolverProvider.lookupAddress(address).then(
           (name) => name || '',
           () => ''
         )

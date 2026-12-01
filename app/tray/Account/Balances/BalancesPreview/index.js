@@ -1,3 +1,4 @@
+import { externalServiceEnabled } from '../../../../../resources/domain/externalServices'
 import { toTokenId } from '../../../../../resources/domain/balance'
 import React from 'react'
 import Restore from 'react-restore'
@@ -57,6 +58,7 @@ export class BalancesPreview extends React.Component {
   }
 
   getBalances(rawBalances, rates) {
+    const pricesEnabled = externalServiceEnabled(this.store('main.externalServices'), 'prices')
     const networks = this.store('main.networks.ethereum')
     const networksMeta = this.store('main.networksMeta.ethereum')
 
@@ -82,7 +84,7 @@ export class BalancesPreview extends React.Component {
           return {
             ...createBalance(
               { ...rawBalance, logoURI, name, decimals, symbol },
-              networks[rawBalance.chainId].isTestnet ? { price: 0 } : rate.usd
+              pricesEnabled ? (networks[rawBalance.chainId].isTestnet ? { price: 0 } : rate.usd) : undefined
             ),
             native: isNative
           }

@@ -3,7 +3,6 @@ import { addHexPrefix } from '@ethereumjs/util'
 import log from 'electron-log'
 
 import type { BytesLike } from 'ethers'
-import type EthereumProvider from 'ethereum-provider'
 
 import {
   abi,
@@ -20,7 +19,7 @@ export { Call }
 const multicallInterface = new Interface(abi)
 const memoizedInterfaces: Record<string, Interface> = {}
 
-function chainConfig(chainId: number, eth: EthereumProvider): MulticallConfig {
+function chainConfig(chainId: number, eth: MulticallConfig['provider']): MulticallConfig {
   const deployment = multicallAddresses[chainId]
   if (!deployment) throw new Error(`multicall is not supported on chain ${chainId}`)
   return {
@@ -142,7 +141,7 @@ export function supportsChain(chainId: number, kind: 'discovery' | 'tracked') {
   return !!deployment && (kind === 'discovery' || !deployment.discoveryOnly)
 }
 
-export default function (chainId: number, eth: EthereumProvider) {
+export default function (chainId: number, eth: MulticallConfig['provider']) {
   const config = chainConfig(chainId, eth)
 
   async function call<R, T>(calls: Call<R, T>[]): Promise<CallResult<T>[]> {

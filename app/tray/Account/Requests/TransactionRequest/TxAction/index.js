@@ -1,3 +1,4 @@
+import { externalServiceEnabled } from '../../../../../../resources/domain/externalServices'
 import Icon from '../../../../../../resources/Components/Icon'
 import { toTokenId } from '../../../../../../resources/domain/balance'
 import React from 'react'
@@ -244,6 +245,7 @@ export class TxSending extends React.Component {
 
         const isTestnet = this.store('main.networks', this.props.chain.type, this.props.chain.id, 'isTestnet')
         const rate = this.store('main.rates', toTokenId({ chainId, address: contract }))
+        const pricesEnabled = externalServiceEnabled(this.store('main.externalServices'), 'prices')
 
         return (
           <ClusterBox title={`Sending ${symbol}`} subtitle={name} animationSlot={this.props.i}>
@@ -255,15 +257,17 @@ export class TxSending extends React.Component {
                       <DisplayCoinBalance amount={amount} decimals={decimals} symbol={symbol} />
                     </div>
                   </ClusterValue>
-                  <ClusterValue>
-                    <span className='_txMainTransferringEq'>{isTestnet ? '=' : '≈'}</span>
-                    <DisplayValue
-                      type='fiat'
-                      value={amount}
-                      valueDataParams={{ currencyRate: rate && rate.usd, isTestnet, decimals }}
-                      currencySymbol='$'
-                    />
-                  </ClusterValue>
+                  {pricesEnabled ? (
+                    <ClusterValue>
+                      <span className='_txMainTransferringEq'>{isTestnet ? '=' : '≈'}</span>
+                      <DisplayValue
+                        type='fiat'
+                        value={amount}
+                        valueDataParams={{ currencyRate: rate && rate.usd, isTestnet, decimals }}
+                        currencySymbol='$'
+                      />
+                    </ClusterValue>
+                  ) : null}
                 </ClusterRow>
               ) : null}
               {!this.props.compact && address && recipientType === 'contract' ? (

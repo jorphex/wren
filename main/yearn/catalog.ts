@@ -164,6 +164,17 @@ export const YEARN_SYSTEM_TOKENS = YEARN_CATALOG.flatMap((vault) => [
 
 export const yearnVaultKey = (chainId: number, address: string) => `${chainId}:${address.toLowerCase()}`
 
+const yearnShareTokens = new Set(
+  YEARN_CATALOG.flatMap(({ chainId, address, companions }) =>
+    [address, ...(companions || []).map((companion) => companion.address)].map((token) =>
+      yearnVaultKey(chainId, token)
+    )
+  )
+)
+
+export const isYearnShareToken = (chainId: number, address: string) =>
+  yearnShareTokens.has(yearnVaultKey(chainId, address))
+
 const YEARN_SYSTEM_TOKEN_IDS = new Set(
   YEARN_SYSTEM_TOKENS.map(({ chainId, address }) => yearnVaultKey(chainId, address))
 )

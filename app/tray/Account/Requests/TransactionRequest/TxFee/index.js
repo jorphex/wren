@@ -1,3 +1,4 @@
+import { externalServiceEnabled } from '../../../../../../resources/domain/externalServices'
 import React from 'react'
 import Restore from 'react-restore'
 import BigNumber from 'bignumber.js'
@@ -88,6 +89,7 @@ export class TxFee extends React.Component {
   }
 
   render() {
+    const pricesEnabled = externalServiceEnabled(this.store('main.externalServices'), 'prices')
     const req = this.props.req
     const adjustmentLocked = this.props.readOnly || isRequestInteractionLocked(req)
     const chain = {
@@ -162,8 +164,12 @@ export class TxFee extends React.Component {
               )}
             </span>
             <span className='transactionReviewFeeSubline'>
-              <USDEstimateDisplay minFee={minFee} maxFee={maxFee} nativeCurrency={nativeCurrency} />
-              <span aria-hidden='true'>·</span>
+              {pricesEnabled ? (
+                <>
+                  <USDEstimateDisplay minFee={minFee} maxFee={maxFee} nativeCurrency={nativeCurrency} />
+                  <span aria-hidden='true'>·</span>
+                </>
+              ) : null}
               <GasDisplay maxFeePerGas={displayValueData(maxFeePerGas)} />
             </span>
           </span>

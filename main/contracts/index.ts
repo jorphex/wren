@@ -133,8 +133,10 @@ export function decodeCallData(calldata: string, abi: string) {
 export async function fetchContract(
   contractAddress: Address,
   chainId: number,
-  codeIdentity = ''
+  codeIdentity = '',
+  signal?: AbortSignal
 ): Promise<ContractSourceResult> {
+  if (signal?.aborted) return
   const cacheKey = `${chainId}:${contractAddress.toLowerCase()}:${codeIdentity}`
   const cached = codeIdentity ? contractCache.get(cacheKey) : undefined
   if (cached && cached.expiresAt > Date.now()) {
@@ -144,7 +146,7 @@ export async function fetchContract(
   }
   if (cached) contractCache.delete(cacheKey)
 
-  const fetches = fetchSources.map((getContract) => getContract(contractAddress, chainId))
+  const fetches = fetchSources.map((getContract) => getContract(contractAddress, chainId, signal))
 
   let contract: ContractSourceResult = undefined
   let i = 0
@@ -153,6 +155,8 @@ export async function fetchContract(
     contract = await fetches[i]
     i += 1
   }
+
+  if (signal?.aborted) return
 
   if (!contract) {
     log.warn('could not fetch verified contract source', { chainId })

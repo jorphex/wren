@@ -1,3 +1,6 @@
+import { useContext } from 'react'
+import ExternalServicesContext from '../../../../../../resources/Components/ExternalServicesContext'
+import { externalServiceEnabled } from '../../../../../../resources/domain/externalServices'
 import link from '../../../../../../resources/link'
 import EnsOverview from '../../Ens'
 
@@ -222,6 +225,7 @@ export const ApproveOverview = ({ amount, decimals, symbol }) => {
 }
 
 const SendOverview = ({ req, symbol, decimals, amount: ammt, currencyRate, isTestnet, asset }) => {
+  const pricesEnabled = externalServiceEnabled(useContext(ExternalServicesContext), 'prices')
   const amount = ammt || req.data.value
   return (
     <div className='_txDescriptionTransfer'>
@@ -236,7 +240,7 @@ const SendOverview = ({ req, symbol, decimals, amount: ammt, currencyRate, isTes
           currencySymbolPosition='last'
         />
       </div>
-      {currencyRate && !isTestnet ? (
+      {pricesEnabled && currencyRate && !isTestnet ? (
         <div className='_txDescriptionFiat'>
           <span aria-hidden='true'>≈</span>
           <DisplayValue

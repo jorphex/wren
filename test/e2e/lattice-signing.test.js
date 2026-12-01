@@ -185,6 +185,26 @@ it('preserves device rejection without producing a signed transaction', async ()
   expect(requests).toEqual([])
 })
 
+it('checks Earn again before retrying a busy Lattice signing request', async () => {
+  const paused = new Error('Earn vault data was turned off')
+  let earnAllowed = true
+  client.sign.mockImplementation((options) => Client.prototype.sign.call(client, options))
+  global.fetch.mockImplementationOnce(async (url) => {
+    requests.push(String(url))
+    earnAllowed = false
+    return new Response(JSON.stringify({ status: 200, message: '010000000000000182' }))
+  })
+  const checkPolicy = () => {
+    if (!earnAllowed) throw paused
+  }
+  const sign = (onPhase) => new Promise((resolve) => lattice.signTransaction(0, base, resolve, onPhase))
+
+  await expect(sign(checkPolicy)).resolves.toBe(paused)
+  expect(requests).toEqual([relay])
+  await expect(sign()).resolves.toMatchObject({ message: expect.stringContaining('fixture-device-boundary') })
+  expect(requests).toEqual([relay, relay])
+})
+
 it('prepares Hyperliquid typed data with the real SDK and preserves the signed hash', async () => {
   const data = hyperliquidFixture()
   const original = JSON.stringify(data)

@@ -1,4 +1,4 @@
-import type EthereumProvider from 'ethereum-provider'
+import type { BytesLike } from 'ethers'
 
 export enum MulticallVersion {
   V1 = 1,
@@ -11,14 +11,20 @@ export type PostProcessor<R, T> = (val: R) => T
 export interface MulticallConfig {
   address: Address
   chainId: number
-  provider: EthereumProvider
+  provider: {
+    request(payload: {
+      method: 'eth_call'
+      params: [{ to: Address; data: string }, 'latest']
+      chainId: string
+    }): Promise<BytesLike>
+  }
   version: MulticallVersion
 }
 
 export interface Call<R, T> {
   target: Address
   call: string[]
-  returns: [PostProcessor<R, T>]
+  returns: [PostProcessor<R, T>, ...PostProcessor<R, T>[]]
 }
 
 export const abi = [

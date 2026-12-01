@@ -1,8 +1,10 @@
-import React, { useState } from 'react'
+import React, { useContext, useState } from 'react'
 import Restore from 'react-restore'
 import svg from '../../../resources/svg'
 import { safeRemoteImageUrl } from '../../utils/image'
 import WrenIcon from '../Icon'
+import ExternalServicesContext from '../ExternalServicesContext'
+import { externalServiceEnabled } from '../../domain/externalServices'
 
 const wrenIconNames = Object.freeze({
   accounts: 'accounts',
@@ -31,7 +33,8 @@ const wrenIconNames = Object.freeze({
 
 export const RingIconGlyph = ({ svgName, alt = '', fallback = '', svgSize, img, bundledImg, small }) => {
   const resolvedSvgSize = svgSize || 16
-  const imageUrl = bundledImg || safeRemoteImageUrl(img)
+  const artworkEnabled = externalServiceEnabled(useContext(ExternalServicesContext), 'artwork')
+  const imageUrl = bundledImg || (artworkEnabled ? safeRemoteImageUrl(img) : '')
   const [failedImageUrl, setFailedImageUrl] = useState('')
 
   if (imageUrl && imageUrl !== failedImageUrl) {

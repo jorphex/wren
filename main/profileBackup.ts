@@ -460,6 +460,7 @@ const recoveryMainState = (value: unknown) => {
       'reveal',
       'glideSide',
       'interfaceScale',
+      'externalServices',
       'showLocalNameWithENS',
       'autohide',
       'transactionNotifications',

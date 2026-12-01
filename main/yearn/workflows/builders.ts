@@ -206,8 +206,7 @@ function operationFor(input: BuildYearnWorkflowInput): Operation {
       symbol: vault.asset.symbol
     }
   }
-  if (vault.kind === 'yBOLD') {
-    if (variant !== 'staked') throw new Error('Use Stake to complete an unstaked yBOLD position')
+  if (vault.kind === 'yBOLD' && variant === 'staked') {
     const zap = requireTarget(vault.chainId, YEARN_YBOLD_ZAP_ADDRESS)
     return {
       kind: 'redeem',
@@ -217,6 +216,17 @@ function operationFor(input: BuildYearnWorkflowInput): Operation {
       amountRaw,
       approval: { token: variantAddress, spender: zap, amount: amountRaw },
       symbol: requestedVariant.symbol
+    }
+  }
+  if (vault.kind === 'yBOLD' && variant === 'direct') {
+    // Yearn VaultV3 withdraw defaults to zero max loss, including for Max.
+    return {
+      kind: 'withdraw',
+      label: 'Withdraw unstaked yBOLD as BOLD',
+      target: root,
+      data: erc4626.encodeFunctionData('withdraw', [amountRaw, account, account]),
+      amountRaw,
+      symbol: vault.asset.symbol
     }
   }
   if (!['direct', 'unlocked'].includes(variant)) throw new Error('Invalid direct withdrawal variant')

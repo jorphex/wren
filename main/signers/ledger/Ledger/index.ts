@@ -4,7 +4,7 @@ import TransportNodeHid from '@ledgerhq/hw-transport-node-hid-noevents'
 import { SignTypedDataVersion } from '@metamask/eth-sig-util'
 
 import { Request, RequestQueue } from './requestQueue'
-import Signer from '../../Signer'
+import Signer, { type SignerTransactionPhase } from '../../Signer'
 import LedgerEthereumApp from './eth'
 import { Derivation, getDerivationPath } from '../../Signer/derive'
 import { TransactionData } from '../../../../resources/domain/transaction'
@@ -677,7 +677,12 @@ export default class Ledger extends Signer {
     })
   }
 
-  override signTransaction(index: number, rawTx: TransactionData, cb: Callback<string>) {
+  override signTransaction(
+    index: number,
+    rawTx: TransactionData,
+    cb: Callback<string>,
+    onPhase?: (phase: SignerTransactionPhase) => void
+  ) {
     const ledgerTx = transactionForSigner(rawTx, this.summary())
     const lifecycleVersion = this.lifecycleVersion
     const settle = this.settleOnce(cb)
@@ -692,6 +697,11 @@ export default class Ledger extends Signer {
           if (!this.derivation) throw new Error('attempted to sign transaction with unknown derivation!')
 
           const path = this.getPath(index)
+          try {
+            onPhase?.('waiting')
+          } catch (error) {
+            return settle(error instanceof Error ? error : new Error(String(error)), undefined)
+          }
           const signedTx = await this.eth.signTransaction(path, ledgerTx)
           if (!this.isCurrent(lifecycleVersion)) return
 

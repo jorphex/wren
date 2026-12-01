@@ -16,6 +16,8 @@ const onboardEvents = new Set([
 
 const dashboardOnlyInvokeChannels = new Set([
   'settings:clearRecentRecipients',
+  'settings:setExternalService',
+  'yearn:hasPositions',
   'tokens:find',
   'tokens:trackDiscovered',
   'tokens:cancelAlchemy',

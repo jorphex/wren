@@ -1,6 +1,7 @@
 import { z } from 'zod'
+import { YEARN_CHAIN_IDS } from './availability'
 
-export const YEARN_CHAIN_IDS = [1, 8453] as const
+export { YEARN_CHAIN_IDS } from './availability'
 export const YEARN_WORKFLOW_POLICY_VERSION = 1
 export type YearnChainId = (typeof YEARN_CHAIN_IDS)[number]
 

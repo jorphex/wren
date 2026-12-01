@@ -7,6 +7,7 @@ import DialogSurface from '../../../resources/Components/DialogSurface'
 import link from '../../../resources/link'
 import { usesBaseFee } from '../../../resources/domain/transaction'
 import { safeNetworkMetadata } from '../../../resources/domain/networkMetadata'
+import { externalServiceEnabled } from '../../../resources/domain/externalServices'
 import { capitalize } from '../../../resources/utils'
 import wrenIcon from '../../../asset/brand/exports/app/wren-app-icon-512.png'
 import ExtensionConnectNotification from './ExtensionConnect'
@@ -225,6 +226,7 @@ export class Notify extends React.Component {
 
   gasFeeWarning({ req = {}, feeUSD = '0.00', currentSymbol = 'ETH' }) {
     const { approvalPending, approvalError } = this.state
+    const pricesEnabled = externalServiceEnabled(this.store('main.externalServices'), 'prices')
 
     return (
       <div className='notifyBoxWrap' onMouseDown={(e) => e.stopPropagation()}>
@@ -234,7 +236,9 @@ export class Notify extends React.Component {
           </h2>
           {this.deferredPairingContext()}
           <div className='notifyBody'>
-            {feeUSD !== '0.00' ? (
+            {!pricesEnabled ? (
+              <div className='notifyBodyLine'>Check the network fee in transaction review.</div>
+            ) : feeUSD !== '0.00' ? (
               <>
                 <div className='notifyBodyLine'>The max fee for this transaction is:</div>
                 <div className='notifyBodyLine notifyBodyPrice'>{`≈ $${feeUSD} in ${currentSymbol}`}</div>
@@ -418,6 +422,7 @@ export class Notify extends React.Component {
                 }
 
                 if (
+                  externalServiceEnabled(this.store('main.externalServices'), 'prices') &&
                   (maxFeeUSD.toNumber() > FEE_WARNING_THRESHOLD_USD ||
                     this.toDisplayUSD(maxFeeUSD) === '0.00') &&
                   !this.store('main.mute.gasFeeWarning')

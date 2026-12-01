@@ -1,3 +1,4 @@
+import { externalServiceEnabled } from '../../../resources/domain/externalServices'
 import { toTokenId } from '../../../resources/domain/balance'
 import React from 'react'
 import { safeNetworkMetadata } from '../../../resources/domain/networkMetadata'
@@ -398,6 +399,7 @@ class _AccountMain extends React.Component {
   }
 
   renderPortfolioSummary() {
+    const pricesEnabled = externalServiceEnabled(this.store('main.externalServices'), 'prices')
     const { value, partial, loading } = portfolioSummary(this.store, this.props.id)
     const hideBalances = this.store('selected.hideBalances')
     const valueLabel = hideBalances
@@ -409,23 +411,27 @@ class _AccountMain extends React.Component {
           : undefined
     return (
       <section
-        className='accountPortfolioCard'
-        aria-label='Portfolio balance'
-        aria-busy={loading && !hideBalances}
+        className={`accountPortfolioCard${pricesEnabled ? '' : ' accountPortfolioActionsOnly'}`}
+        aria-label={pricesEnabled ? 'Portfolio balance' : 'Wallet actions'}
+        aria-busy={pricesEnabled && loading && !hideBalances}
       >
         <div className='accountPortfolioGlow' aria-hidden='true' />
-        <div className='accountPortfolioHeader'>
-          <span>{partial && !hideBalances ? 'Known value' : 'Portfolio balance'}</span>
-        </div>
-        <div className='accountPortfolioValue' title={valueLabel} aria-label={valueLabel}>
-          {hideBalances ? (
-            <span aria-label='Portfolio balance hidden'>$••••</span>
-          ) : loading ? (
-            <span className='accountPortfolioSkeleton' aria-hidden='true' />
-          ) : (
-            value
-          )}
-        </div>
+        {pricesEnabled ? (
+          <>
+            <div className='accountPortfolioHeader'>
+              <span>{partial && !hideBalances ? 'Known value' : 'Portfolio balance'}</span>
+            </div>
+            <div className='accountPortfolioValue' title={valueLabel} aria-label={valueLabel}>
+              {hideBalances ? (
+                <span aria-label='Portfolio balance hidden'>$••••</span>
+              ) : loading ? (
+                <span className='accountPortfolioSkeleton' aria-hidden='true' />
+              ) : (
+                value
+              )}
+            </div>
+          </>
+        ) : null}
         <div className='accountPortfolioActions'>
           <Receive address={this.props.id} />
           <button

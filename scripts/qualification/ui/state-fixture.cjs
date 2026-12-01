@@ -51,6 +51,7 @@ const QUALIFICATION_INVOKE_CHANNELS = Object.freeze([
   'contractVerification:selectArtifact',
   'yearn:getCatalog',
   'yearn:getPositions',
+  'yearn:hasPositions',
   'yearn:getWorkflows'
 ])
 
@@ -1218,6 +1219,7 @@ const qualificationYearnPositions = () => ({
 
 const fixtureFor = (scenario) => {
   const state = baseState()
+  if (scenario.externalServices) state.main.externalServices = scenario.externalServices
   if (scenario.glideSide === 'left' || scenario.glideSide === 'right') {
     state.main.glideSide = scenario.glideSide
   }
@@ -1233,6 +1235,7 @@ const fixtureFor = (scenario) => {
       version: '0.1.3'
     }
   }
+  if (scenario.deferredUpdate) state.view.badge = { type: 'updateDeferred', version: '0.1.15' }
 
   if (scenario.state === 'delegation') {
     prepareSelectedAccount(state)
@@ -3133,6 +3136,7 @@ const qualificationVerificationJob = (scenario) => ({
 })
 
 const invokeReplyFor = (scenario, method, args = []) => {
+  if (method === 'yearn:hasPositions') return scenario.state === 'earn-list'
   if (method === 'tokens:alchemyKeyStatus')
     return { success: true, available: true, configured: scenario.alchemyKey === 'saved' }
   if (method === 'tokens:saveAlchemyKey') return { success: true, available: true, configured: true }
@@ -3221,7 +3225,41 @@ const invokeReplyFor = (scenario, method, args = []) => {
           }
         ]
       }
-      positions.chains[0].positions = []
+      if (scenario.unstakedPosition) {
+        const position = positions.chains[0].positions[0]
+        const [unstaked, staked] = position.variants
+        const raw = '1500000000000000000'
+        const noBalance = { sharesRaw: '0', shares: '0', assetsRaw: '0', assets: '0' }
+        positions.chains[0].positions = [
+          {
+            ...position,
+            vaultId: 'ethereum-ybold',
+            status: 'withdraw-only',
+            variants: [
+              {
+                ...unstaked,
+                id: 'direct',
+                symbol: 'yBOLD',
+                assetSymbol: 'BOLD',
+                decimals: 18,
+                assetDecimals: 18,
+                sharesRaw: raw,
+                assetsRaw: raw
+              },
+              {
+                ...staked,
+                id: 'staked',
+                symbol: 'ysyBOLD',
+                assetSymbol: 'yBOLD',
+                ...noBalance,
+                cooldown: null
+              }
+            ]
+          }
+        ]
+      } else {
+        positions.chains[0].positions = []
+      }
     }
     if (scenario.product === 'direct') {
       const vault = catalog.vaults[0]

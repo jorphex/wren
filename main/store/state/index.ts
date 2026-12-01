@@ -17,6 +17,7 @@ import { pruneActivityTransactionReferences } from './types/activityTransactionR
 import { pruneRecentRecipientUses } from '../../../resources/domain/recentRecipients'
 import { applyPendingRemovalJournals } from './pendingRemovals'
 import { pruneObservedTokenApprovals } from '../../../resources/domain/tokenApprovals'
+import { ExternalServicesSchema } from './types/externalServices'
 
 export type { ChainId, Chain, ChainMetadata } from './types/chain'
 export type { Connection } from './types/connection'
@@ -133,6 +134,11 @@ const desktopAuthIdentity = persistedDesktopAuthIdentity.success
   ? persistedDesktopAuthIdentity.data
   : createDesktopAuthIdentity(generateUuid())
 const persistedMigrationVersion = Number(main('_version', 49))
+const savedExternalServices = get('externalServices')
+const externalServices =
+  savedExternalServices === undefined
+    ? { enabled: true, choices: get('_version') === undefined ? { ipfs: false, offchainEns: false } : {} }
+    : ExternalServicesSchema.safeParse(savedExternalServices).data || { enabled: false, choices: {} }
 const pendingRemovalState = applyPendingRemovalJournals({
   accounts: main('accounts', {}),
   dappGuardrails: main('dappGuardrails', {}),
@@ -188,6 +194,7 @@ const mainState = {
   autohide: main('autohide', false),
   transactionNotifications: main('transactionNotifications', true),
   rememberRecentRecipients: main('rememberRecentRecipients', false),
+  externalServices,
   accountCloseLock: main('accountCloseLock', false),
   hardwareDerivation: main('hardwareDerivation', 'mainnet'),
   menubarGasPrice: main('menubarGasPrice', false),

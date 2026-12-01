@@ -4,6 +4,7 @@ import Restore from 'react-restore'
 import AssetMark from '../../../../../resources/Components/AssetMark'
 import { resolveChainIdentityColor } from '../../../../../resources/Components/ChainIdentityMark'
 import { DisplayFiatPrice, DisplayValue } from '../../../../../resources/Components/DisplayValue'
+import { externalServiceEnabled } from '../../../../../resources/domain/externalServices'
 
 export class Balance extends React.Component {
   render() {
@@ -33,10 +34,11 @@ export class Balance extends React.Component {
     const chainColor = resolveChainIdentityColor(chainId, isTestnet, primaryColor).color
 
     const hideBalances = this.store('selected.hideBalances')
+    const pricesEnabled = externalServiceEnabled(this.store('main.externalServices'), 'prices')
 
     return (
       <div
-        className={i === 0 ? 'signerBalance signerBalanceBase' : 'signerBalance'}
+        className={`signerBalance${i === 0 ? ' signerBalanceBase' : ''}${pricesEnabled ? '' : ' signerBalanceNoPrices'}`}
         key={symbol}
         onMouseDown={() => this.setState({ selected: i })}
       >
@@ -75,29 +77,31 @@ export class Balance extends React.Component {
               />
             )}
           </div>
-          <div className='signerBalancePrice'>
-            <div className='signerBalanceOk'>
-              <span className='signerBalanceCurrentPrice'>
-                <DisplayFiatPrice decimals={decimals} currencyRate={currencyRate} isTestnet={isTestnet} />
-              </span>
-              <span className={priceChangeClass}>
-                <span>{displayPriceChange()}</span>
-              </span>
+          {pricesEnabled ? (
+            <div className='signerBalancePrice'>
+              <div className='signerBalanceOk'>
+                <span className='signerBalanceCurrentPrice'>
+                  <DisplayFiatPrice decimals={decimals} currencyRate={currencyRate} isTestnet={isTestnet} />
+                </span>
+                <span className={priceChangeClass}>
+                  <span>{displayPriceChange()}</span>
+                </span>
+              </div>
+              {hideBalances ? (
+                <span className='signerBalancePrivatePrice' aria-label='Value hidden'>
+                  $••••
+                </span>
+              ) : (
+                <DisplayValue
+                  type='fiat'
+                  value={balanceValue}
+                  valueDataParams={{ decimals, currencyRate, isTestnet }}
+                  currencySymbol='$'
+                  displayDecimals={false}
+                />
+              )}
             </div>
-            {hideBalances ? (
-              <span className='signerBalancePrivatePrice' aria-label='Value hidden'>
-                $••••
-              </span>
-            ) : (
-              <DisplayValue
-                type='fiat'
-                value={balanceValue}
-                valueDataParams={{ decimals, currencyRate, isTestnet }}
-                currencySymbol='$'
-                displayDecimals={false}
-              />
-            )}
-          </div>
+          ) : null}
         </div>
       </div>
     )

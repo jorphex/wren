@@ -101,6 +101,7 @@ const managedOperation = (settled = false): OperationLifecycle => ({
 })
 
 type HarnessOptions = {
+  requestSignal?: () => AbortSignal
   artifact?: ContractVerificationArtifact
   commitState?: (jobs: readonly ContractVerificationJobRecord[]) => void
   now?: number
@@ -190,6 +191,7 @@ const harness = (options: HarnessOptions = {}) => {
     throw new Error('unsupported method')
   })
   const dependencies: ContractVerificationServiceDependencies = {
+    ...(options.requestSignal ? { requestSignal: options.requestSignal } : {}),
     artifactIntake,
     commitState: jest.fn(() => options.commitState?.(persisted)),
     credentialStore,
@@ -259,6 +261,23 @@ const harness = (options: HarnessOptions = {}) => {
     }
   }
 }
+
+it('keeps local source checks available and blocks publication and status requests when disabled', async () => {
+  const subject = harness({ requestSignal: () => AbortSignal.abort() })
+  await expect(subject.prepare()).resolves.toMatchObject({ success: true })
+  await expect(subject.prepareAndPublish()).resolves.toEqual({
+    success: false,
+    error: 'verification-disabled'
+  })
+  await expect(subject.service.refresh('unused')).resolves.toEqual({
+    success: false,
+    error: 'verification-disabled'
+  })
+  expect(subject.sourcify.submit).not.toHaveBeenCalled()
+  expect(subject.sourcify.status).not.toHaveBeenCalled()
+  expect(subject.etherscan.status).not.toHaveBeenCalled()
+  expect(subject.persisted()).toEqual([])
+})
 
 const seedEquivalentJob = async (
   subject: ReturnType<typeof harness>,

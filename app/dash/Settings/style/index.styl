@@ -419,7 +419,7 @@
     display grid
     min-height 44px
     padding 0 var(--wren-space-2)
-    grid-template-columns minmax(0, 1fr) auto auto auto
+    grid-template-columns minmax(0, 1fr) auto auto auto auto
     column-gap var(--wren-space-3)
     align-items center
     border-top 0
@@ -778,3 +778,42 @@
     overflow-y auto
     margin 0
     box-sizing border-box
+.settingsExternalServices
+  padding var(--wren-space-3) var(--wren-space-4)
+  border 1px solid var(--wren-border-subtle)
+  border-radius var(--wren-radius-sm)
+  background var(--wren-surface-card)
+
+  h3, p
+    margin 0
+
+  .signerPermissionControls
+    display flex
+    align-items center
+    justify-content space-between
+    gap var(--wren-space-3)
+
+  .signerPermissionSetting
+    color var(--wren-text-primary)
+    font-size var(--wren-type-small)
+    font-weight 550
+    line-height 20px
+
+  .signerPermissionDetails
+    color var(--wren-text-secondary)
+    font-size var(--wren-type-caption)
+    line-height 18px
+
+.settingsExternalServiceChoices
+  margin-top var(--wren-space-2)
+
+  &[data-disabled='true']
+    opacity .62
+
+.settingsExternalServiceRow
+  display flex
+  align-items center
+  justify-content space-between
+  gap var(--wren-space-3)
+  padding var(--wren-space-1) 0
+  border-top 1px solid var(--wren-border-subtle)

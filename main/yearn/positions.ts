@@ -10,13 +10,18 @@ import {
   type YearnVault
 } from '../../resources/domain/yearn'
 import { isWatchOnlyAccountType } from '../../resources/domain/signer'
+import multicall, { type Call } from '../multicall'
+import { YEARN_CATALOG } from './catalog'
 
-const erc20 = new Interface(['function balanceOf(address account) view returns (uint256)'])
+const balanceOfAbi = 'function balanceOf(address account) view returns (uint256)'
+const cooldownStatusAbi =
+  'function getCooldownStatus(address user) view returns (uint256 cooldownEnd,uint256 windowEnd,uint256 shares)'
+const erc20 = new Interface([balanceOfAbi])
 const erc4626 = new Interface(['function convertToAssets(uint256 shares) view returns (uint256)'])
 const yvUsdLocked = new Interface([
   'function cooldownDuration() view returns (uint256)',
   'function withdrawalWindow() view returns (uint256)',
-  'function getCooldownStatus(address user) view returns (uint256 cooldownEnd,uint256 windowEnd,uint256 shares)'
+  cooldownStatusAbi
 ])
 
 export interface YearnPositionAccount {
@@ -36,6 +41,50 @@ interface YearnPositionsDependencies {
   getNetworkStatus: (chainId: number) => YearnNetworkStatus | null
   readContract: (chainId: number, address: string, data: string) => Promise<string>
   now?: () => number
+}
+
+export async function hasYearnPositions({
+  getCurrentAccount,
+  getNetworkStatus,
+  readContract
+}: Omit<YearnPositionsDependencies, 'getCatalog' | 'now'>) {
+  const account = getCurrentAccount()
+  if (!account) return false
+
+  const available = await Promise.all(
+    YEARN_CHAIN_IDS.map(async (chainId) => {
+      const network = getNetworkStatus(chainId)
+      if (!network?.on) return false
+      if (!network.connected) return true
+      const calls: Call<bigint, bigint>[] = []
+      for (const vault of YEARN_CATALOG.filter((vault) => vault.chainId === chainId)) {
+        for (const target of [vault.address, ...(vault.companions || []).map(({ address }) => address)]) {
+          calls.push({ target, call: [balanceOfAbi, account.address], returns: [(balance) => balance] })
+        }
+        for (const { id, address } of vault.companions || []) {
+          if (id === 'locked') {
+            calls.push({
+              target: address,
+              call: [cooldownStatusAbi, account.address],
+              returns: [() => 0n, () => 0n, (shares) => shares]
+            })
+          }
+        }
+      }
+      try {
+        const results = await multicall(chainId, {
+          request: ({ params: [{ to, data }] }) => readContract(chainId, to, data)
+        }).call(calls)
+        return results.some(
+          ({ success, returnValues }) => !success || returnValues.some((value) => value > 0n)
+        )
+      } catch {
+        // An unavailable read cannot rule out an existing position.
+        return true
+      }
+    })
+  )
+  return available.some(Boolean)
 }
 
 const boundedError = (error: unknown) => {

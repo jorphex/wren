@@ -8,7 +8,9 @@ export async function fetchWithTimeout(
   const timer = setTimeout(() => controller.abort(), timeout)
 
   try {
-    return await fetchImpl(url, { ...options, signal: controller.signal })
+    const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal
+    signal.throwIfAborted()
+    return await fetchImpl(url, { ...options, signal })
   } finally {
     clearTimeout(timer)
   }

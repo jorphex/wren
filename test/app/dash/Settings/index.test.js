@@ -105,6 +105,25 @@ const setting = (name) => {
   return element
 }
 
+it('dims and disables individual external services while the master is off', async () => {
+  const { user } = renderSettings((value) => {
+    value.main.externalServices = { enabled: false, choices: { earn: false } }
+    return value
+  })
+  await user.click(screen.getByRole('button', { name: 'Privacy' }))
+  const services = within(screen.getByRole('region', { name: 'External services' }))
+  const master = services.getByRole('switch', { name: 'Allow external services' })
+  expect(master.disabled).toBe(false)
+  expect(master.getAttribute('aria-checked')).toBe('false')
+  for (const choice of services.getAllByRole('switch').slice(1)) {
+    expect(choice.disabled).toBe(true)
+    expect(choice.getAttribute('aria-checked')).toBe('false')
+  }
+  expect(screen.getByRole('switch', { name: 'Save recent recipients' }).disabled).toBe(false)
+  await user.click(master)
+  expect(link.invoke).toHaveBeenCalledWith('settings:setExternalService', 'all', true)
+})
+
 it('groups settings into a short, semantic ledger', () => {
   renderSettings()
 
@@ -311,6 +330,18 @@ it('cancels a staged reset from About with Escape', async () => {
 
   expect(within(about).queryByRole('alertdialog', { name: 'Reset Wren?' })).toBeNull()
   expect(document.activeElement).toBe(within(about).getByRole('button', { name: 'Reset Wren' }))
+})
+
+it('offers explicit installation in About after dismissing the ready update', async () => {
+  const { user } = renderSettings((value) => {
+    value.view.badge = { type: 'updateDeferred', version: '0.1.15' }
+    return value
+  })
+
+  const about = within(screen.getByRole('region', { name: 'About' }))
+  expect(about.getByText('Wren 0.1.15 is ready')).toBeTruthy()
+  await user.click(about.getByRole('button', { name: 'Restart and install' }))
+  expect(link.send).toHaveBeenCalledWith('tray:updateRestart', '0.1.15')
 })
 
 it.each([

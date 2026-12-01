@@ -416,6 +416,28 @@ signingMethods.forEach((signingMethod) => {
   })
 })
 
+it('checks signing policy after a queued Ledger transaction is released', async () => {
+  await connectEthApp()
+  const eth = Eth.mock.instances[0]
+  eth.signTransaction.mockResolvedValue('0x01')
+  let earnAllowed = true
+  const paused = new Error('Earn is paused')
+  const checkPolicy = () => {
+    if (!earnAllowed) throw paused
+  }
+  const settle = jest.fn()
+  ledger.signTransaction(3, {}, settle, checkPolicy)
+  expect(eth.signTransaction).not.toHaveBeenCalled()
+  earnAllowed = false
+  await jest.advanceTimersByTimeAsync(200)
+  expect(settle).toHaveBeenCalledWith(paused, undefined)
+  expect(eth.signTransaction).not.toHaveBeenCalled()
+
+  ledger.signTransaction(3, {}, settle)
+  await jest.advanceTimersByTimeAsync(200)
+  expect(settle).toHaveBeenLastCalledWith(null, '0x01')
+})
+
 describe('#signTypedData', () => {
   beforeEach(async () => {
     await connectEthApp()

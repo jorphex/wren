@@ -80,6 +80,15 @@ beforeAll(() => {
   jest.spyOn(Date, 'now').mockReturnValue(1700000000000)
 })
 
+it('keeps external service choices suspended across a profile reload', async () => {
+  const fixture = loadFixture('v41-current-state.json')
+  const preferences = { enabled: false, choices: { prices: false, earn: true, offchainEns: false } }
+  fixture.state.main.externalServices = preferences
+  const { migrated, reloaded } = await migrateTemporaryProfile(fixture)
+  expect(migrated.main.externalServices).toEqual(preferences)
+  expect(reloaded.main.externalServices).toEqual(preferences)
+})
+
 afterAll(() => {
   Date.now.mockRestore()
 })

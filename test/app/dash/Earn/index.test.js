@@ -714,6 +714,8 @@ it('describes staking as staking rather than a withdrawal', async () => {
   await screen.findByRole('heading', { name: 'Ethereum' })
 
   await user.click(screen.getByRole('button', { name: 'Manage Staked yBOLD position' }))
+  expect(screen.getByRole('button', { name: 'Withdraw' }).disabled).toBe(false)
+  expect(screen.queryByText('No balance to withdraw')).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Stake existing yBOLD' }))
 
   expect(screen.getByRole('button', { name: 'Stake existing yBOLD' }).disabled).toBe(false)

@@ -230,7 +230,7 @@ it('exits locked yvUSD through the current direct locked and unlocked vault path
   )
 })
 
-it('forces yBOLD deposits and exits through the staked product with zero maxLoss', () => {
+it('routes yBOLD deposits and staked exits through the zap with zero maxLoss', () => {
   const subject = vault('ethereum-ybold')
   const deposit = buildYearnWorkflow({
     vault: subject,

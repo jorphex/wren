@@ -48,7 +48,8 @@ const commandStore = ({
   muteExplorerWarning = true,
   muteSignerWarning = true,
   muteGasWarning = true,
-  nativePrice
+  nativePrice,
+  externalServices
 } = {}) => {
   const store = (...path) => {
     const key = path.join('.')
@@ -66,6 +67,7 @@ const commandStore = ({
     if (key === 'main.mute.explorerWarning') return muteExplorerWarning
     if (key === 'main.mute.signerCompatibilityWarning') return muteSignerWarning
     if (key === 'main.mute.gasFeeWarning') return muteGasWarning
+    if (key === 'main.externalServices') return externalServices
     return undefined
   }
   store.notify = jest.fn()
@@ -269,6 +271,28 @@ it('uses native disabled decisions until the transaction signing delay completes
 
   expect(link.rpc.mock.calls.map(([method]) => method)).toEqual(['signerCompatibility', 'approveRequest'])
   view.unmount()
+})
+
+it('pauses a queued Earn deposit and allows declining it', () => {
+  const externalServices = { enabled: true, choices: { earn: false } }
+  const req = transaction({ yearnRequiresVaultData: true })
+  const view = renderMountedCommand(req, 'signOrDecline', commandStore({ externalServices }), 0)
+  act(() => jest.advanceTimersByTime(0))
+
+  expect(screen.getByText('Earn vault data is off')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Sign transaction' }).disabled).toBe(true)
+  expect(screen.getByRole('button', { name: 'Decline' }).disabled).toBe(false)
+
+  externalServices.choices.earn = true
+  view.rerender(
+    <RequestCommandHarness
+      req={req}
+      renderMethod='signOrDecline'
+      signingDelay={0}
+      testStore={commandStore({ externalServices })}
+    />
+  )
+  expect(screen.getByRole('button', { name: 'Sign transaction' }).disabled).toBe(false)
 })
 
 it('keeps an approval RPC failure visible and allows another attempt', async () => {

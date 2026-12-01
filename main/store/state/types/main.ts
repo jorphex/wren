@@ -22,6 +22,7 @@ import { WalletCallBatchesSchema } from './walletCallBatch'
 import { YearnStateSchema } from './yearn'
 import { SIGNER_ID_PATTERN } from '../../../../resources/domain/signerId'
 import { pruneObservedTokenApprovals } from '../../../../resources/domain/tokenApprovals'
+import { ExternalServicesSchema } from './externalServices'
 
 const ShortcutsSchema = z.object({
   summon: ShortcutSchema
@@ -49,6 +50,7 @@ const PendingSignerRemovalsSchema = z
 
 // these are individual keys on the main state object
 const PreferencesSchema = {
+  externalServices: ExternalServicesSchema.prefault({}),
   launch: z.boolean().default(false).describe('Launch Wren on system start'),
   reveal: z.boolean().default(false).describe('Show Wren when user glides mouse to edge of screen'),
   glideSide: z.enum(['left', 'right']).default('right').describe('Display edge used by Glide'),

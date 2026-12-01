@@ -12,6 +12,7 @@ import wrenIcon from '../../../asset/brand/exports/app/wren-app-icon-512.png'
 import { WREN_LICENSE_URL, WREN_SUPPORT_URL } from '../../../resources/constants'
 import { notificationIdentity, requestReference } from '../../../resources/store/notifications'
 import { safeNetworkMetadata } from '../../../resources/domain/networkMetadata'
+import { externalServiceEnabled } from '../../../resources/domain/externalServices'
 
 const FEE_WARNING_THRESHOLD_USD = 50
 const capitalize = (s) => s[0].toUpperCase() + s.slice(1)
@@ -152,6 +153,7 @@ export class Notify extends React.Component {
 
   gasFeeWarning({ req = {}, feeUSD = '0.00', currentSymbol = 'ETH' }) {
     const { approvalPending, approvalError } = this.state
+    const pricesEnabled = externalServiceEnabled(this.store('main.externalServices'), 'prices')
 
     return (
       <div className='notifyBoxWrap' onMouseDown={(e) => e.stopPropagation()}>
@@ -160,7 +162,9 @@ export class Notify extends React.Component {
             High network fee
           </div>
           <div className='notifyBody'>
-            {feeUSD !== '0.00' ? (
+            {!pricesEnabled ? (
+              <div className='notifyBodyLine'>Check the network fee in transaction review.</div>
+            ) : feeUSD !== '0.00' ? (
               <>
                 <div className='notifyBodyLine'>The maximum network fee is:</div>
                 <div className='notifyBodyLine notifyBodyPrice'>{`≈ $${feeUSD} in ${currentSymbol}`}</div>
@@ -344,6 +348,7 @@ export class Notify extends React.Component {
                 }
 
                 if (
+                  externalServiceEnabled(this.store('main.externalServices'), 'prices') &&
                   (maxFeeUSD.toNumber() > FEE_WARNING_THRESHOLD_USD ||
                     this.toDisplayUSD(maxFeeUSD) === '0.00') &&
                   !this.store('main.mute.gasFeeWarning')

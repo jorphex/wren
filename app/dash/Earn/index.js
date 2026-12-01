@@ -2,6 +2,9 @@ import Icon from '../../../resources/Components/Icon'
 import React from 'react'
 import Restore from 'react-restore'
 import yearnLogo from 'url:./assets/yearn-logo-white.svg'
+import ExternalServicesContext from '../../../resources/Components/ExternalServicesContext'
+import { externalServiceEnabled } from '../../../resources/domain/externalServices'
+import { yearnWorkflowNeedsAttention } from '../../../resources/domain/yearn/availability'
 
 import AssetMark from '../../../resources/Components/AssetMark'
 import link from '../../../resources/link'
@@ -476,6 +479,7 @@ const WorkflowCard = ({
   canTransact,
   hideBalances = false
 }) => {
+  const earnEnabled = externalServiceEnabled(React.useContext(ExternalServicesContext), 'earn')
   const statusLabel = (status) =>
     ({
       active: 'Awaiting approval',
@@ -574,7 +578,9 @@ const WorkflowCard = ({
           <button
             type='button'
             className='wrenControl wrenControlPrimary wrenControlCompact'
-            disabled={busy || !canTransact}
+            disabled={
+              busy || !canTransact || (!earnEnabled && ['deposit', 'stake'].includes(workflow.action))
+            }
             onClick={() => onResume(workflow.id)}
           >
             {workflow.status === 'error' ? 'Retry' : 'Resume'}
@@ -903,16 +909,21 @@ const VaultDetails = ({
   detailsRef,
   formRef
 }) => {
+  const earnEnabled = externalServiceEnabled(React.useContext(ExternalServicesContext), 'earn')
   const [cooldownFormOpen, setCooldownFormOpen] = React.useState(false)
   const signingAccount = account && !account.readOnly && ['ready', 'partial'].includes(chain?.status)
-  const canDeposit = signingAccount && vault.status === 'available' && catalogStatus === 'fresh'
+  const canDeposit =
+    earnEnabled && signingAccount && vault.status === 'available' && catalogStatus === 'fresh'
   const canExit = signingAccount && position?.hasPosition
+  const direct = position?.variants.find(({ id }) => id === 'direct')
+  const staked = position?.variants.find(({ id }) => id === 'staked')
+  const hasUnstakedYBold = vault.kind === 'yBOLD' && Boolean(direct && direct.sharesRaw !== '0')
+  const hasStakedYBold = vault.kind === 'yBOLD' && Boolean(staked && staked.sharesRaw !== '0')
   const selectedVariant =
     requestedForm?.variant ||
     selectedVariantProp ||
     (vault.kind === 'yvUSD' ? 'unlocked' : vault.kind === 'yBOLD' ? 'staked' : 'direct')
   const locked = position?.variants.find(({ id }) => id === 'locked')
-  const direct = position?.variants.find(({ id }) => id === 'direct')
   const cooldown = locked?.cooldown
   const canStartCooldown =
     canExit &&
@@ -926,11 +937,18 @@ const VaultDetails = ({
     selectedVariant === 'locked'
       ? canWithdrawLocked
       : Boolean(canExit && selectedOwned && selectedOwned.sharesRaw !== '0')
+  const primaryWithdrawVariant =
+    vault.kind === 'yBOLD' ? (hasUnstakedYBold && !hasStakedYBold ? 'direct' : 'staked') : selectedVariant
+  const canWithdrawPrimary =
+    vault.kind === 'yBOLD' ? canExit && (hasStakedYBold || hasUnstakedYBold) : canWithdrawSelected
   const canCancelCooldown =
     canExit && ['cooling-down', 'withdrawal-window', 'expired'].includes(cooldown?.status)
   const coolingDown = selectedVariant === 'locked' && cooldown?.status === 'cooling-down'
   const withdrawUnavailable = requestedForm?.action === 'withdraw' && !canWithdrawSelected
-  const form = withdrawUnavailable ? null : requestedForm
+  const form =
+    withdrawUnavailable || (!earnEnabled && ['deposit', 'stake'].includes(requestedForm?.action))
+      ? null
+      : requestedForm
   React.useEffect(() => {
     if (withdrawUnavailable) onClearForm(requestedForm)
   }, [withdrawUnavailable, requestedForm, onClearForm])
@@ -955,24 +973,28 @@ const VaultDetails = ({
               <h1>{vault.name}</h1>
             </div>
           </div>
-          <div className='earnDetailsMetrics'>
-            {vault.kind !== 'yvUSD' && (
-              <Metric
-                label={apyMetricLabel(displayVariant?.apy)}
-                value={formatPercent(displayVariant?.apy.value)}
-                loading={metricsLoading}
-              />
-            )}
-            <Metric label='Vault TVL' value={formatUsd(vault.tvlUsd)} loading={metricsLoading} />
-          </div>
+          {earnEnabled ? (
+            <div className='earnDetailsMetrics'>
+              {vault.kind !== 'yvUSD' && (
+                <Metric
+                  label={apyMetricLabel(displayVariant?.apy)}
+                  value={formatPercent(displayVariant?.apy.value)}
+                  loading={metricsLoading}
+                />
+              )}
+              <Metric label='Vault TVL' value={formatUsd(vault.tvlUsd)} loading={metricsLoading} />
+            </div>
+          ) : null}
           <details className='earnProductDetails'>
             <summary>Vault details</summary>
             <p>{vault.description}</p>
             <p>Variable APY · Smart-contract and strategy risk</p>
-            <p>
-              Yearn risk rating: {vault.riskLabel}
-              {selectedVariant === 'locked' ? ' (underlying vault)' : ''}
-            </p>
+            {earnEnabled ? (
+              <p>
+                Yearn risk rating: {vault.riskLabel}
+                {selectedVariant === 'locked' ? ' (underlying vault)' : ''}
+              </p>
+            ) : null}
           </details>
         </div>
         {vault.kind === 'yvUSD' ? (
@@ -991,7 +1013,9 @@ const VaultDetails = ({
                 >
                   <span className='earnVariantHeading'>
                     <strong>{variant.id === 'locked' ? 'Locked' : 'Flexible'}</strong>
-                    <span>{formatPercentLabel(variant.apy.value, variant.apy.label)}</span>
+                    {earnEnabled ? (
+                      <span>{formatPercentLabel(variant.apy.value, variant.apy.label)}</span>
+                    ) : null}
                   </span>
                   <span>
                     {variant.id === 'locked'
@@ -1006,7 +1030,7 @@ const VaultDetails = ({
             </div>
           </div>
         ) : null}
-        {vault.kind === 'yBOLD' ? (
+        {earnEnabled && vault.kind === 'yBOLD' ? (
           <div className='earnProductNote'>
             Deposits finish staked as ysyBOLD. Existing unstaked yBOLD can be staked separately.
           </div>
@@ -1056,7 +1080,7 @@ const VaultDetails = ({
         {selectedVariant === 'locked' && cooldown && cooldown.status !== 'none' ? (
           <CooldownNotice cooldown={cooldown} />
         ) : null}
-        {!signingAccount || !canWithdrawSelected || !canDeposit ? (
+        {!signingAccount || !canWithdrawPrimary || !canDeposit ? (
           <div className='earnEligibility' role='status'>
             {!signingAccount
               ? account?.readOnly
@@ -1064,7 +1088,7 @@ const VaultDetails = ({
                 : chain?.reason || 'Connect a signing account'
               : !canDeposit
                 ? 'Deposits unavailable · current vault data required'
-                : !canWithdrawSelected
+                : !canWithdrawPrimary
                   ? selectedVariant === 'locked'
                     ? cooldown?.status === 'cooling-down'
                       ? 'Withdrawal available when cooldown ends'
@@ -1097,16 +1121,28 @@ const VaultDetails = ({
             </button>
           </div>
         ) : null}
-        {vault.kind === 'yBOLD' && direct?.sharesRaw !== '0' ? (
+        {hasUnstakedYBold && (earnEnabled || hasStakedYBold) ? (
           <div className='earnSecondaryActions'>
-            <button
-              type='button'
-              className='wrenControl wrenControlSecondary wrenControlCompact'
-              disabled={!canDeposit}
-              onClick={() => onOpenAction('stake', 'direct')}
-            >
-              Stake existing yBOLD
-            </button>
+            {earnEnabled ? (
+              <button
+                type='button'
+                className='wrenControl wrenControlSecondary wrenControlCompact'
+                disabled={!canDeposit}
+                onClick={() => onOpenAction('stake', 'direct')}
+              >
+                Stake existing yBOLD
+              </button>
+            ) : null}
+            {hasStakedYBold ? (
+              <button
+                type='button'
+                className='wrenControl wrenControlSecondary wrenControlCompact'
+                disabled={!canExit}
+                onClick={() => onOpenAction('withdraw', 'direct')}
+              >
+                Withdraw unstaked yBOLD
+              </button>
+            ) : null}
           </div>
         ) : null}
         {positionsError ? (
@@ -1194,14 +1230,16 @@ const VaultDetails = ({
             </button>
             <button
               type='button'
-              aria-pressed={form?.action === 'withdraw'}
+              aria-pressed={form?.action === 'withdraw' && form.variant === primaryWithdrawVariant}
               className={`wrenControl wrenControlGhost wrenControlLarge ${
-                form?.action === 'withdraw' ? 'active wrenControlSelected' : ''
+                form?.action === 'withdraw' && form.variant === primaryWithdrawVariant
+                  ? 'active wrenControlSelected'
+                  : ''
               }`}
-              disabled={!canWithdrawSelected}
-              onClick={() => onOpenAction('withdraw', selectedVariant)}
+              disabled={!canWithdrawPrimary}
+              onClick={() => onOpenAction('withdraw', primaryWithdrawVariant)}
             >
-              Withdraw
+              {hasUnstakedYBold && hasStakedYBold ? 'Withdraw staked yBOLD' : 'Withdraw'}
             </button>
           </div>
         ) : null}
@@ -1630,6 +1668,7 @@ export class Earn extends React.Component {
 
   render() {
     const { catalog, workflows, filter, selected } = this.state
+    const earnEnabled = externalServiceEnabled(this.store('main.externalServices'), 'earn')
     const currentPositions = this.currentPositions()
     const hideBalances = Boolean(this.store('selected.hideBalances'))
     if (!catalog && this.state.catalogLoading) return <EarnCatalogLoading />
@@ -1728,6 +1767,44 @@ export class Earn extends React.Component {
     const visibleChainIds = new Set(visibleChains.map(({ id }) => id))
     const visibleVaults = catalog.vaults.filter(({ chainId }) => visibleChainIds.has(chainId))
     const visiblePositions = this.positionsFor(visibleVaults)
+    if (!earnEnabled) {
+      const account = this.store('selected.current')
+      const active = catalog.vaults.filter((vault) =>
+        workflowsForAccount(workflows, vault.id, account).some(yearnWorkflowNeedsAttention)
+      )
+      return (
+        <div className='earn cardShow'>
+          <div className='earnNotice'>Earn vault data is off.</div>
+          {this.state.positionsLoading && !currentPositions ? (
+            <PositionLoading />
+          ) : (
+            this.renderPositions(this.positionsFor(catalog.vaults), hideBalances)
+          )}
+          {this.state.positionsError ? <p role='status'>{this.state.positionsError}</p> : null}
+          {active.map((vault) => (
+            <button
+              type='button'
+              className='wrenControl wrenControlSecondary'
+              key={vault.id}
+              onClick={() => link.send('nav:forward', 'dash', earnCrumb(vault.id, undefined, 'activity'))}
+            >
+              {vault.name} activity
+            </button>
+          ))}
+          <button
+            type='button'
+            className='wrenControl wrenControlSecondary wrenControlCompact'
+            onClick={() => {
+              this.loadPositions()
+              this.loadWorkflows()
+            }}
+            disabled={this.state.positionsLoading}
+          >
+            Refresh positions
+          </button>
+        </div>
+      )
+    }
     return (
       <div className='earn cardShow'>
         <header className='earnHero'>

@@ -41,7 +41,7 @@ it('renders the available update as an accessible dialog and preserves each IPC 
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Get update' }))
 
   fireEvent.click(screen.getByRole('button', { name: 'Get update' }))
-  expect(link.send).toHaveBeenCalledWith('tray:installAvailableUpdate')
+  expect(link.send).toHaveBeenCalledWith('tray:installAvailableUpdate', '0.1.3')
   fireEvent.click(screen.getByRole('button', { name: 'Later' }))
   expect(link.send).toHaveBeenCalledWith('tray:dismissUpdate', '0.1.3', true)
   fireEvent.click(skip)
@@ -54,8 +54,8 @@ it('treats Escape as Later without exposing the quiet skip action', () => {
   expect(screen.getByText('Wren 0.1.3')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Skip this version' })).toBeNull()
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
-  expect(link.send).toHaveBeenCalledWith('tray:action', 'updateBadge', '')
+  expect(link.send).toHaveBeenCalledWith('tray:dismissUpdate', '0.1.3', true)
 
   fireEvent.click(screen.getByRole('button', { name: 'Restart and install' }))
-  expect(link.send).toHaveBeenCalledWith('tray:updateRestart')
+  expect(link.send).toHaveBeenCalledWith('tray:updateRestart', '0.1.3')
 })

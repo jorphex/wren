@@ -804,6 +804,28 @@ describe('#signTransaction', () => {
     lattice.connection = { sign: jest.fn(), getFwVersion: () => ({ major: 0, minor: 14, fix: 0 }) }
   })
 
+  it('checks signing policy after a queued Lattice transaction is released', async () => {
+    const blocking = deferred()
+    lattice.enqueueDeviceRequest(lattice.connection, lattice.connectionGeneration, () => blocking.promise)
+    let earnAllowed = true
+    const paused = new Error('Earn is paused')
+    const checkPolicy = () => {
+      if (!earnAllowed) throw paused
+    }
+    const sign = (onPhase) => new Promise((resolve) => lattice.signTransaction(4, tx, resolve, onPhase))
+    const rejected = sign(checkPolicy)
+    await Promise.resolve()
+    earnAllowed = false
+    expect(lattice.connection.sign).not.toHaveBeenCalled()
+    blocking.resolve()
+    await expect(rejected).resolves.toBe(paused)
+    expect(lattice.connection.sign).not.toHaveBeenCalled()
+
+    lattice.connection.sign.mockResolvedValue({ sig: { ...expectedSignature.sig, v: 27n } })
+    await expect(sign()).resolves.toBeNull()
+    expect(lattice.connection.sign).toHaveBeenCalledTimes(1)
+  })
+
   it('signs a legacy transaction', (done) => {
     // Lattice expects the type to be undefined for legacy transactions,
     // sending a type of zero if EIP-1559 is enabled will cause an error

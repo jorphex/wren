@@ -309,6 +309,11 @@ const rpc = {
     if (!storedRequest) return cb(new Error('Request is no longer pending'))
     req = storedRequest
     if (req.type === 'transaction') {
+      try {
+        provider.assertYearnReviewAllowed(req)
+      } catch (error) {
+        return cb(error)
+      }
       accounts.refreshRequestAddressSafety(req.account, req.handlerId)
       req = currentAccount.getRequest(req.handlerId)
     }

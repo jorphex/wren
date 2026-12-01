@@ -1,3 +1,4 @@
+import { externalServiceEnabled } from '../../../../../resources/domain/externalServices'
 import { toTokenId } from '../../../../../resources/domain/balance'
 import React from 'react'
 import Restore from 'react-restore'
@@ -37,6 +38,7 @@ export class BalancesExpanded extends React.Component {
   }
 
   getBalances(rawBalances, rates) {
+    const pricesEnabled = externalServiceEnabled(this.store('main.externalServices'), 'prices')
     const networks = this.store('main.networks.ethereum')
     const networksMeta = this.store('main.networksMeta.ethereum')
 
@@ -59,7 +61,7 @@ export class BalancesExpanded extends React.Component {
         return {
           ...createBalance(
             { ...rawBalance, logoURI, name, decimals, symbol },
-            networks[rawBalance.chainId].isTestnet ? { price: 0 } : rate.usd
+            pricesEnabled ? (networks[rawBalance.chainId].isTestnet ? { price: 0 } : rate.usd) : undefined
           ),
           native: isNative
         }
@@ -116,6 +118,7 @@ export class BalancesExpanded extends React.Component {
   }
 
   render() {
+    const pricesEnabled = externalServiceEnabled(this.store('main.externalServices'), 'prices')
     const { address, lastSignerType } = this.store('main.accounts', this.props.account)
     const storedBalances = this.store('main.balances', address) || []
     const rates = this.store('main.rates')
@@ -183,22 +186,24 @@ export class BalancesExpanded extends React.Component {
                   <span>Add token</span>
                 </button>
               </div>
-              <div className='signerBalanceTotalText'>
-                <div className='signerBalanceTotalLabel'>{'Total'}</div>
-                <div className='signerBalanceTotalValue'>
-                  {hideBalances ? (
-                    <span aria-label='Total balance hidden'>$••••</span>
-                  ) : (
-                    <>
-                      <span aria-hidden='true'>$</span>
-                      {balances.length > 0 ? totalDisplayValue : '---.--'}
-                    </>
-                  )}
+              {pricesEnabled ? (
+                <div className='signerBalanceTotalText'>
+                  <div className='signerBalanceTotalLabel'>{'Total'}</div>
+                  <div className='signerBalanceTotalValue'>
+                    {hideBalances ? (
+                      <span aria-label='Total balance hidden'>$••••</span>
+                    ) : (
+                      <>
+                        <span aria-hidden='true'>$</span>
+                        {balances.length > 0 ? totalDisplayValue : '---.--'}
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
+              ) : null}
             </div>
           </section>
-          {!hideBalances && totalValue.toNumber() > 10000 && hotSigner ? (
+          {pricesEnabled && !hideBalances && totalValue.toNumber() > 10000 && hotSigner ? (
             <button
               type='button'
               className='signerBalanceWarning'

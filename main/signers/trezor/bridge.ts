@@ -173,6 +173,37 @@ class TrezorBridge extends EventEmitter {
     this.requestQueue = Promise.resolve()
   }
 
+  private async callAtDispatch(
+    client: CoreInSuiteDesktop,
+    payload: CallMethodPayload,
+    onDispatch?: () => void
+  ) {
+    if (!onDispatch) return client.call(payload)
+
+    // Connect handshakes before sending the call. Guard this payload before it enters the socket.
+    const socket = client['ws']
+    const send = socket.sendMessage
+    let rejected: { error: unknown } | undefined
+    socket.sendMessage = (message: Record<string, unknown>, options?: unknown) => {
+      if (message['payload'] === payload) {
+        try {
+          onDispatch()
+        } catch (error) {
+          rejected = { error }
+          return Promise.reject(error)
+        }
+      }
+      return send.call(socket, message, options)
+    }
+    try {
+      const result = await client.call(payload)
+      if (rejected) throw rejected.error
+      return result
+    } finally {
+      socket.sendMessage = send
+    }
+  }
+
   private request<S extends z.ZodType>(
     method: string,
     params: Record<string, unknown>,
@@ -192,6 +223,7 @@ class TrezorBridge extends EventEmitter {
         // Explicitly use the published desktop implementation: the automatic
         // client falls back to a browser popup, which does not support Electron.
         const client = (this.client ||= new CoreInSuiteDesktop())
+        let checkingDispatch = false
         try {
           if (!this.initialized) {
             await this.withDeadline(
@@ -209,20 +241,30 @@ class TrezorBridge extends EventEmitter {
             ensureCurrent()
             this.initialized = true
           }
-          onDispatch?.()
+          const callPayload = {
+            ...params,
+            method,
+            keepSession: true,
+            ...(device && {
+              device: {
+                path: device.path,
+                ...(device.instance !== undefined && { instance: device.instance }),
+                ...(device.state && { state: device.state })
+              }
+            })
+          } as CallMethodPayload
           const response = await this.withDeadline(
-            client.call({
-              ...params,
-              method,
-              keepSession: true,
-              ...(device && {
-                device: {
-                  path: device.path,
-                  ...(device.instance !== undefined && { instance: device.instance }),
-                  ...(device.state && { state: device.state })
-                }
-              })
-            } as CallMethodPayload),
+            this.callAtDispatch(
+              client,
+              callPayload,
+              onDispatch &&
+                (() => {
+                  checkingDispatch = true
+                  ensureCurrent()
+                  onDispatch()
+                  checkingDispatch = false
+                })
+            ),
             300_000,
             new DeviceError('Trezor Suite request timed out. Connect again to retry.', 'Method_Timeout')
           )
@@ -255,6 +297,7 @@ class TrezorBridge extends EventEmitter {
           }
           return { payload: payload.data, ...(response.device && { device: response.device }) }
         } catch (error) {
+          if (checkingDispatch) throw error
           if (generation === this.generation) {
             const failure =
               error instanceof DeviceError && error.code !== 'Desktop_ConnectionMissing'

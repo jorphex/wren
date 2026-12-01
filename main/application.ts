@@ -79,6 +79,7 @@ import {
   type SafeStorageLike
 } from './contractVerification/credentialStorage'
 import { configureBalanceDiagnostics } from './externalData/balances/diagnostics'
+import { cancelDisabledExternalRequests, externalAllowed, externalFetch } from './externalServices'
 import { toTokenId } from '../resources/domain/balance'
 import type { Chain as StoredChain, Token } from './store/state'
 import type { AccountActivityCursor } from './store/state/types/accountActivity'
@@ -164,9 +165,9 @@ function startContractVerificationPollingRuntime() {
   if (!contractVerificationPollingReady) {
     contractVerificationPollingReady = true
     powerMonitor.on('suspend', () => contractVerificationPollingRuntime.stop())
-    powerMonitor.on('resume', () => contractVerificationPollingRuntime.start())
+    powerMonitor.on('resume', startContractVerificationPollingRuntime)
   }
-  contractVerificationPollingRuntime.start()
+  if (externalAllowed('verification')) contractVerificationPollingRuntime.start()
 }
 
 process.on('uncaughtException', (e) => {
@@ -190,7 +191,9 @@ process.on('unhandledRejection', (e) => {
   log.error('Unhandled Rejection!', e)
 })
 
+let updaterStarted = false
 function startUpdater() {
+  updaterStarted = true
   powerMonitor.on('resume', () => {
     log.debug('System resuming, starting updater')
 
@@ -200,7 +203,7 @@ function startUpdater() {
   powerMonitor.on('suspend', () => {
     log.debug('System suspending, stopping updater')
 
-    updater.stop()
+    updater.stop(true)
   })
 
   updater.start()
@@ -220,11 +223,7 @@ onRenderer('tray:resetAllSettings', () => {
     return
   }
 
-  if (updater.updateReady) {
-    managedClipboard.dispose()
-    return updater.quitAndInstall()
-  }
-
+  updater.disable()
   app.relaunch()
   managedClipboard.dispose()
   app.exit(0)
@@ -317,18 +316,23 @@ handleRenderer('tray:revokeAccess', async (e, account, permissionId) => {
   }
 })
 
-onRenderer('tray:installAvailableUpdate', () => {
-  requireStoreAction('updateBadge')('')
-
-  updater.fetchUpdate()
+onRenderer('tray:installAvailableUpdate', (_event, version) => {
+  updater.fetchUpdate(version)
 })
 
 onRenderer('tray:dismissUpdate', (e, version, remind) => {
+  const badgeType = store('view.badge.type')
+  if (!externalAllowed('updates') || store('view.badge.version') !== version) return
+
+  if (badgeType === 'updateReady' && updater.updateReady && remind) {
+    requireStoreAction('updateBadge')('updateDeferred', version)
+    return
+  }
+  if (badgeType !== 'updateAvailable') return
+
   if (!remind) {
     requireStoreAction('dontRemind')(version)
   }
-
-  requireStoreAction('updateBadge')('')
 
   updater.dismissUpdate()
 })
@@ -701,6 +705,7 @@ handleRenderer('profile:stageRestore', async (e, restoreToken, password, confirm
 
 handleRenderer('yearn:getCatalog', async (e, options) => yearn.getCatalog(options))
 handleRenderer('yearn:getPositions', async () => yearn.getPositions())
+handleRenderer('yearn:hasPositions', async () => yearn.hasPositions())
 handleRenderer('yearn:getWorkflows', async () => yearn.list())
 
 const yearnMutation = async (operation: () => Promise<unknown> | unknown) => {
@@ -749,7 +754,7 @@ const alchemyKey = createAlchemyApiKeyStore(app.getPath('userData'), {
   safeStorage: safeStorage as SafeStorageLike
 })
 const tokenDiscovery = createTokenDiscovery({
-  alchemyHoldings: createAlchemyHoldings(alchemyKey),
+  alchemyHoldings: createAlchemyHoldings(alchemyKey, externalFetch('alchemy')),
   rpc: createTokenDiscoveryRPC(chains),
   getNetwork: ({ account, chainId }: DiscoveryScope) => {
     const network = store('main.networks.ethereum', chainId) as StoredChain | undefined
@@ -776,6 +781,34 @@ const tokenDiscovery = createTokenDiscovery({
   }
 })
 
+handleRenderer('settings:setExternalService', (_event, feature, enabled) => {
+  const current = store('main.externalServices')
+  if (feature !== 'all' && !current.enabled) return { success: false }
+  const next =
+    feature === 'all'
+      ? { ...current, enabled }
+      : { ...current, choices: { ...current.choices, [feature]: enabled } }
+  try {
+    persist.set('main.externalServices', next)
+  } catch {
+    return { success: false }
+  }
+  const wasUpdating = externalAllowed('updates')
+  const wasPolling = externalAllowed('verification')
+  requireStoreAction('setExternalServices')(next)
+  cancelDisabledExternalRequests()
+  if (!externalAllowed('alchemy')) tokenDiscovery.clearAlchemy()
+  if (externalAllowed('verification') !== wasPolling && contractVerificationPollingReady) {
+    if (wasPolling) contractVerificationPollingRuntime.stop()
+    else contractVerificationPollingRuntime.start()
+  }
+  if (externalAllowed('updates') !== wasUpdating && updaterStarted) {
+    if (wasUpdating) updater.disable()
+    else updater.start()
+  }
+  return { success: true }
+})
+
 const discoveryScope = (scope: DiscoveryScope) => ({ ...scope, account: scope.account.toLowerCase() })
 
 const discoveryOwner = (event: Parameters<typeof dashboardDocument>[0]) => {
@@ -784,6 +817,9 @@ const discoveryOwner = (event: Parameters<typeof dashboardDocument>[0]) => {
 }
 
 handleRenderer('tokens:find', async (event, scope, offset) => {
+  if (scope.source === 'alchemy' && !externalAllowed('alchemy')) {
+    return { success: false as const, error: 'alchemy-disabled' }
+  }
   try {
     return await tokenDiscovery.preview(
       discoveryScope(scope),
@@ -836,6 +872,9 @@ handleRenderer('tokens:removeAlchemyKey', async (event) =>
 )
 
 handleRenderer('tokens:trackDiscovered', async (event, scope, address) => {
+  if (scope.source === 'alchemy' && !externalAllowed('alchemy')) {
+    return { success: false as const, error: 'alchemy-disabled' }
+  }
   try {
     await tokenDiscovery.add(
       discoveryScope(scope),
@@ -898,9 +937,10 @@ onceRenderer('tray:ready', () => {
   }
 })
 
-onRenderer('tray:updateRestart', () => {
+onRenderer('tray:updateRestart', (_event, version) => {
+  if (!updater.canInstall(version)) return
   managedClipboard.dispose()
-  updater.quitAndInstall()
+  updater.quitAndInstall(version)
 })
 
 onRenderer('frame:close', (e) => {

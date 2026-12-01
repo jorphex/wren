@@ -1013,6 +1013,57 @@ const reviewScenarios = () => [
     requiredText: ['Earn', 'Your positions', '1.5 USDC', '7%', 'LOCKED · EST. APY', '$1.5M TVL']
   },
   {
+    id: 'dash-earn-positions-only-short-1',
+    renderer: 'dash',
+    state: 'earn-list',
+    externalServices: { enabled: true, choices: { earn: false } },
+    scale: 1,
+    logicalWidth: 620,
+    logicalHeight: SHORT_SHELL_HEIGHT,
+    ready: '.earnPositionList',
+    requiredControls: ['Manage yvUSD position', 'Refresh positions'],
+    requiredText: ['Earn vault data is off.', 'Your positions', '1.5 USDC'],
+    layoutExpectations: [{ kind: 'hidden', selector: '.earnTabs, .earnVaultMetrics' }]
+  },
+  {
+    id: 'dash-earn-ybold-unstaked-exit-short-1',
+    renderer: 'dash',
+    state: 'earn-extended',
+    product: 'ybold',
+    unstakedPosition: true,
+    externalServices: { enabled: true, choices: { earn: false } },
+    scale: 1,
+    logicalWidth: 620,
+    logicalHeight: SHORT_SHELL_HEIGHT,
+    action: {
+      type: 'sequence',
+      steps: [
+        { type: 'clickText', text: 'Manage Staked yBOLD position' },
+        { type: 'clickText', text: 'Withdraw' },
+        { type: 'clickText', text: 'Max' }
+      ]
+    },
+    ready: '.earnActionForm',
+    requiredControls: ['Review Withdraw'],
+    requiredText: ['Amount in BOLD', 'Loss tolerance: 0%'],
+    layoutExpectations: [{ kind: 'viewport-bottom', selector: '.earnDetailActionShelf' }]
+  },
+  {
+    id: 'tray-account-home-prices-off-short-1',
+    renderer: 'tray',
+    state: 'account-ledger',
+    balanceArtwork: true,
+    requestsAbsent: true,
+    externalServices: { enabled: false, choices: {} },
+    scale: 1,
+    logicalWidth: 620,
+    logicalHeight: SHORT_SHELL_HEIGHT,
+    ready: '.accountPortfolioActions',
+    requiredControls: ['Send', 'Receive'],
+    requiredText: ['BALANCES', 'Ethereum'],
+    layoutExpectations: [{ kind: 'hidden', selector: '.accountPortfolioValue, .signerBalancePrice' }]
+  },
+  {
     id: 'dash-earn-privacy-short-1',
     renderer: 'dash',
     state: 'earn-privacy',
@@ -2399,6 +2450,31 @@ const reviewScenarios = () => [
     ready: '.wrenSettings',
     requiredText: ['DESKTOP BEHAVIOR', 'ACCOUNTS AND SIGNING']
   },
+  ...[true, false].map((enabled) => ({
+    id: `dash-settings-external-services-${enabled ? 'on-short' : 'off-full'}-1`,
+    renderer: 'dash',
+    state: 'settings',
+    settingsCategory: 'privacy',
+    externalServices: { enabled, choices: { ipfs: false, offchainEns: false } },
+    scale: 1,
+    logicalWidth: 620,
+    logicalHeight: enabled ? 744 : FULL_SHELL_HEIGHT,
+    ready: enabled
+      ? '.settingsExternalServiceChoices button[role="switch"]:enabled'
+      : '.settingsExternalServiceChoices:has(button:disabled):not(:has(button:enabled))',
+    requiredControls: enabled
+      ? ['Allow external services', 'USD prices', 'Earn vault data', 'Alchemy token lookup']
+      : ['Allow external services'],
+    requiredText: ['External services', 'Your configured RPCs and signers stay connected.'],
+    layoutExpectations: [
+      {
+        kind: 'computed-style',
+        selector: '.settingsExternalServiceChoices',
+        property: 'opacity',
+        value: enabled ? '1' : '0.62'
+      }
+    ]
+  })),
   {
     id: 'dash-settings-local-connections-full-1',
     renderer: 'dash',
@@ -2520,6 +2596,21 @@ const reviewScenarios = () => [
         value: 'grid'
       }
     ]
+  },
+  {
+    id: 'dash-settings-deferred-update-short-1',
+    renderer: 'dash',
+    state: 'settings',
+    settingsCategory: 'general',
+    deferredUpdate: true,
+    scale: 1,
+    logicalWidth: 620,
+    logicalHeight: SHORT_SHELL_HEIGHT,
+    ready: '#wren-settings-about',
+    requiredControls: ['Restart and install'],
+    requiredText: ['Wren 0.1.15 is ready'],
+    captureScroll: 'target',
+    captureScrollSelector: '#wren-settings-about'
   },
   {
     id: 'dash-settings-recovery-export-full-1',

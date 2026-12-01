@@ -4,10 +4,12 @@ import BigNumber from 'bignumber.js'
 
 import link from '../../../../resources/link'
 import { alchemyNetwork } from '../../../../resources/domain/tokenDiscovery'
+import { externalServiceEnabled } from '../../../../resources/domain/externalServices'
 import AlchemyKey from './AlchemyKey'
 
 const secondary = 'wrenControl wrenControlSecondary wrenControlCompact'
 const lookupError = {
+  'alchemy-disabled': 'Alchemy is off in Privacy settings.',
   'alchemy-key-required': 'Add an Alchemy API key in Settings → Advanced.',
   'alchemy-key-rejected': 'Alchemy rejected this key. Check it in Settings → Advanced.',
   'alchemy-storage-unavailable': 'Secure storage unavailable.',
@@ -196,7 +198,11 @@ class FindTokens extends Component {
     const account = this.state.account || (accounts.includes(selected) ? selected : accounts[0]) || ''
     const chainId = this.state.chainId || networks[0]?.id || ''
     const supportsAlchemy = Boolean(alchemyNetwork(Number(chainId)))
-    const source = !supportsAlchemy && this.state.source === 'alchemy' ? 'activity' : this.state.source
+    const alchemyEnabled = externalServiceEnabled(this.store('main.externalServices'), 'alchemy')
+    const source =
+      (!supportsAlchemy || !alchemyEnabled) && this.state.source === 'alchemy'
+        ? 'activity'
+        : this.state.source
     const network = networks.find(({ id }) => id === Number(chainId))
     const scope = accounts.includes(account) && network ? { account, chainId: Number(chainId), source } : null
     const results = scope && (
@@ -254,7 +260,11 @@ class FindTokens extends Component {
             >
               <option value='activity'>Recent activity</option>
               <option value='catalog'>Token catalog</option>
-              {supportsAlchemy ? <option value='alchemy'>Alchemy</option> : null}
+              {supportsAlchemy ? (
+                <option value='alchemy' disabled={!alchemyEnabled}>
+                  Alchemy
+                </option>
+              ) : null}
             </select>
           </label>
         </div>

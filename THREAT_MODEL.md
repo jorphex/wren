@@ -497,6 +497,13 @@ provider limits.
 
 #### Remote services and content
 
+**Settings → Privacy → External services** controls optional requests in Wren.
+The main switch pauses each service without clearing its preference. It covers
+artwork, prices, Earn data, contract lookups and publication, IPFS token metadata,
+off-chain ENS, Alchemy, and update checks. The configured RPC and signer
+transports remain available. With Earn data off, exits use pinned vaults and
+RPC reads. New deposits and staking need fresh catalog data.
+
 Wren has no first-party backend. Built-in networks use visibly named
 PublicNode; it can observe IP and routed account/contract reads,
 simulation/traces, calldata, and broadcasts. A custom/local RPC replaces it

@@ -135,7 +135,7 @@ const action = (
   id: ActionType,
   definition: (typeof YEARN_CATALOG)[number],
   data: Omit<YearnActionData, 'protocol' | 'vaultId' | 'vaultName' | 'chainId' | 'yearnUrl'>,
-  vault?: YearnVault
+  vault?: Pick<YearnVault, 'name'>
 ): Action<YearnActionData> => ({
   id,
   data: {
@@ -234,7 +234,7 @@ export function recognizeYearnAction(
               : target
           )
         },
-        vault
+        isRoot && definition.kind === 'yBOLD' ? { name: definition.symbol } : vault
       )
     }
   }
@@ -395,6 +395,17 @@ export function assertYearnWorkflowStep(
     'cancel-cooldown': 'yearn:cancel-cooldown'
   }
   if (recognized.id !== expectedIds[step.kind]) throw new Error('Persisted Yearn action type changed')
+  if (workflow.action === 'withdraw' && workflow.variant === 'direct') {
+    const definition = definitionForWorkflow(workflow)
+    if (
+      definition.kind === 'yBOLD' &&
+      (step.kind !== 'withdraw' ||
+        recognized.data.amountType !== 'assets' ||
+        !sameAddress(step.target, definition.address))
+    ) {
+      throw new Error('Unstaked yBOLD requires an exact withdrawal from the root vault')
+    }
+  }
 
   const expectedAmount = step.amountRaw
   if (step.kind !== 'cancel-cooldown' && recognized.data.amountRaw !== expectedAmount) {

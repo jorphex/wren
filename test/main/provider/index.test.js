@@ -24,6 +24,7 @@ import walletCallEvidenceRuntime from '../../../main/provider/walletCallEvidence
 import { showWalletCallStatus } from '../../../main/provider/walletCallStatusView'
 import { ApprovalType } from '../../../resources/constants'
 import { bindRequestSignal } from '../../../main/provider/requestSignal'
+import { cancelDisabledExternalRequests } from '../../../main/externalServices'
 import { createAccountPermission } from '../../../main/provider/permissions'
 import {
   FRAME_SEND_ORIGIN,
@@ -2845,7 +2846,10 @@ describe('#send', () => {
         promptCount: 0
       })
       expect(getTokenUri).toHaveBeenCalledTimes(1)
-      expect(resolveErc1046Metadata).toHaveBeenCalledWith('ipfs://bafy-metadata')
+      expect(resolveErc1046Metadata).toHaveBeenCalledWith(
+        'ipfs://bafy-metadata',
+        expect.objectContaining({ getJson: expect.any(Function) })
+      )
       expect(accountRequests).toHaveLength(1)
       expect(accountRequests[0].token).toEqual({
         chainId: 1,
@@ -5785,6 +5789,50 @@ describe('#signAndSend', () => {
         cb()
       })
     })
+
+    it.each(['before signer', 'before broadcast', 'with Earn re-enabled'])(
+      'pauses an admitted Earn request %s',
+      (stage) => {
+        request.yearnRequiresVaultData = true
+        const handler = jest.fn()
+        const callback = jest.fn()
+        const disableEarn = () => {
+          store.set('main.externalServices', { enabled: false, choices: {} })
+          cancelDisabledExternalRequests()
+        }
+        provider.handlers[request.handlerId] = handler
+        accounts.signTransactionForAccount.mockImplementationOnce((_account, transaction, cb, beforeSign) => {
+          try {
+            if (stage === 'before signer') disableEarn()
+            beforeSign(transaction)
+          } catch (error) {
+            return cb(error)
+          }
+          disableEarn()
+          if (stage === 'with Earn re-enabled') {
+            store.set('main.externalServices', { enabled: true, choices: {} })
+          }
+          cb(null, signedTx)
+        })
+
+        try {
+          signAndSend(callback)
+        } finally {
+          store.set('main.externalServices', { enabled: true, choices: {} })
+        }
+
+        const message =
+          stage === 'with Earn re-enabled'
+            ? 'Earn vault data was turned off. Review the request again.'
+            : 'Earn vault data is off.'
+        expect(callback).toHaveBeenCalledWith(new Error(message))
+        expect(handler).toHaveBeenCalledWith(
+          expect.objectContaining({ error: expect.objectContaining({ message }) })
+        )
+        expect(accounts.setTxSigned).not.toHaveBeenCalled()
+        expect(connection.send).not.toHaveBeenCalled()
+      }
+    )
 
     it.each([
       ['recipient', (value) => encodeTransaction({ ...value, to: address })],

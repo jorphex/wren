@@ -1,6 +1,7 @@
 import React from 'react'
 import Restore from 'react-restore'
 import { safeRemoteImageUrl } from '../../../../../resources/utils/image'
+import { externalServiceEnabled } from '../../../../../resources/domain/externalServices'
 
 export class Inventory extends React.Component {
   constructor(...args) {
@@ -14,12 +15,13 @@ export class Inventory extends React.Component {
     const inventory = this.store('main.inventory', this.props.account)
     const expandedData = this.props.expandedData || {}
     const k = expandedData.currentCollection
+    const artworkEnabled = externalServiceEnabled(this.store('main.externalServices'), 'artwork')
     return (
       <div className='inventoryDisplay'>
         <div className='inventoryPreview'>
           {this.state.hoverAsset ? (
             <div className='inventoryPreviewMedia'>
-              {this.state.hoverAsset.img ? (
+              {artworkEnabled && this.state.hoverAsset.img ? (
                 <img
                   src={safeRemoteImageUrl(this.state.hoverAsset.img)}
                   loading='lazy'
@@ -31,7 +33,7 @@ export class Inventory extends React.Component {
             <div
               className='inventoryPreviewCollection'
               style={
-                inventory[k].meta.image
+                artworkEnabled && inventory[k].meta.image
                   ? {
                       backgroundImage: `url(${JSON.stringify(safeRemoteImageUrl(inventory[k].meta.image))})`
                     }
@@ -89,7 +91,7 @@ export class Inventory extends React.Component {
                     if (document.activeElement !== event.currentTarget) this.setState({ hoverAsset: false })
                   }}
                 >
-                  {img ? (
+                  {artworkEnabled && img ? (
                     <div className='inventoryItemImage'>
                       <img src={safeRemoteImageUrl(img)} loading='lazy' alt={name.toUpperCase()} />
                     </div>

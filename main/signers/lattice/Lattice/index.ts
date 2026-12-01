@@ -5,7 +5,7 @@ import { padToEven, addHexPrefix, stripHexPrefix } from '@ethereumjs/util'
 import { TypedTransaction } from '@ethereumjs/tx'
 import { SignTypedDataVersion } from '@metamask/eth-sig-util'
 
-import Signer from '../../Signer'
+import Signer, { type SignerTransactionPhase } from '../../Signer'
 import { sign, transactionForSigner } from '../../../transaction'
 import { Derivation, getDerivationPath } from '../../Signer/derive'
 import { hexToInt } from '../../../../resources/utils'
@@ -480,7 +480,12 @@ export default class Lattice extends Signer {
     }
   }
 
-  override async signTransaction(index: number, rawTx: TransactionData, cb: Callback<string>) {
+  override async signTransaction(
+    index: number,
+    rawTx: TransactionData,
+    cb: Callback<string>,
+    onPhase?: (phase: SignerTransactionPhase) => void
+  ) {
     const settle = once(cb)
 
     try {
@@ -495,7 +500,10 @@ export default class Lattice extends Signer {
         this.assertCurrentConnection(generation, connection)
 
         const signedTx = await this.enqueueDeviceRequest(connection, generation, () =>
-          connection.sign(signingOptions)
+          this.signTransactionOnDevice(connection, signingOptions, () => {
+            this.assertCurrentConnection(generation, connection)
+            onPhase?.('waiting')
+          })
         )
         this.assertCurrentConnection(generation, connection)
         return normalizeSignature(signedTx?.sig)
@@ -505,6 +513,29 @@ export default class Lattice extends Signer {
     } catch (err) {
       log.error('error signing transaction with Lattice', err)
       return settle(toSignerError(err))
+    }
+  }
+
+  private async signTransactionOnDevice(
+    connection: Client,
+    options: LatticeSignOptions,
+    beforeDispatch: () => void
+  ) {
+    // The SDK retries inside sign(). Guard each attempt while Wren owns the device queue.
+    const retry = connection['retryWrapper']
+    if (!retry) {
+      beforeDispatch()
+      return connection.sign(options)
+    }
+    connection['retryWrapper'] = (run: (input: unknown) => Promise<unknown>, params: unknown) =>
+      retry((input: unknown) => {
+        beforeDispatch()
+        return run(input)
+      }, params)
+    try {
+      return await connection.sign(options)
+    } finally {
+      connection['retryWrapper'] = retry
     }
   }
 

@@ -235,6 +235,10 @@ wss.on('connection', (ws, request) => {
     if (message.type === 'popup-handshake') {
       assert.equal(message.payload.settings.manifest.appName, 'Wren')
       assert.equal(message.payload.settings.version, '10.0.1')
+      if (mode === 'hold-handshake') {
+        held = { ws, message }
+        return
+      }
       ws.send(JSON.stringify({ id: message.id, type: message.type, payload: 'ok' }))
       return
     }
@@ -790,53 +794,80 @@ try {
       await adapter.connect()
     })
   }
-  await check('canceling a queued transaction preserves other work and the Suite connection', async () => {
-    mode = 'hold'
-    held = undefined
-    const verifying = sign('verifyAddress', 0, address, false)
-    void verifying.catch(() => {})
-    await waitFor(() => held)
-    const socket = held.ws
-    const before = requests.length
-    const transaction = {
-      chainId: '0x1',
-      type: '0x0',
-      nonce: '0x0',
-      gasLimit: '0x5208',
-      gasPrice: '0x1',
-      value: '0x0',
-      data: '0x',
-      to: address
-    }
-    const rejected = assert.rejects(sign('signTransaction', 0, transaction), (error) => error.code === 4001)
-    void rejected.catch(() => {})
-    await delay(10)
-    const following = bridge.signMessage(connected.device, `${basePath}/0`, '02').then(
-      (signature) => ({ signature }),
-      (error) => ({ error })
+  for (const pauseAt of ['cancel', 'queue', 'handshake'])
+    await check(
+      pauseAt === 'cancel'
+        ? 'canceling a queued transaction preserves other work and the Suite connection'
+        : `Earn pause during ${pauseAt} preserves other work and the Suite connection`,
+      async () => {
+        mode = 'hold'
+        held = undefined
+        const verifying = sign('verifyAddress', 0, address, false)
+        void verifying.catch(() => {})
+        await waitFor(() => held)
+        const socket = held.ws
+        const before = requests.length
+        const transaction = {
+          chainId: '0x1',
+          type: '0x0',
+          nonce: '0x0',
+          gasLimit: '0x5208',
+          gasPrice: '0x1',
+          value: '0x0',
+          data: '0x',
+          to: address
+        }
+        let paused = false
+        const signing = new Promise((resolve, reject) => {
+          connected.signTransaction(
+            0,
+            transaction,
+            (error, result) => (error ? reject(error) : resolve(result)),
+            (phase) => {
+              if (phase === 'waiting' && paused) throw new Error('Earn vault data is off.')
+            }
+          )
+        })
+        const rejected = assert.rejects(signing, (error) =>
+          pauseAt === 'cancel' ? error.code === 4001 : error.message === 'Earn vault data is off.'
+        )
+        void rejected.catch(() => {})
+        await delay(10)
+        const following = bridge.signMessage(connected.device, `${basePath}/0`, '02').then(
+          (signature) => ({ signature }),
+          (error) => ({ error })
+        )
+        if (pauseAt === 'cancel') assert.equal(connected.cancelTransactionSigning(), true)
+        if (pauseAt === 'queue') paused = true
+        mode = pauseAt === 'handshake' ? 'hold-handshake' : 'normal'
+        socket.send(JSON.stringify({ id: held.message.id, success: true, payload: { address }, device }))
+        assert.equal(await verifying, true)
+        if (pauseAt === 'handshake') {
+          await waitFor(() => held.message.type === 'popup-handshake')
+          paused = true
+          mode = 'normal'
+          socket.send(JSON.stringify({ id: held.message.id, type: 'popup-handshake', payload: 'ok' }))
+        }
+        await rejected
+        const result = await following
+        if (result.error) throw result.error
+        assert.equal(verifyMessage(getBytes('0x02'), `0x${result.signature}`).toLowerCase(), address)
+        assert.equal(connected.status, 'ready')
+        assert.equal(state.main.signers[connected.id].status, 'ready')
+        assert.equal(socket.readyState, 1)
+        assert.equal(
+          requests
+            .slice(before)
+            .filter(
+              (item) => item.type === 'iframe-call' && item.payload.method === 'ethereumSignTransaction'
+            ).length,
+          0
+        )
+        await sign('signTransaction', 0, transaction)
+        assert.equal(socket.readyState, 1)
+        assert.equal(connected.status, 'ready')
+      }
     )
-    assert.equal(connected.cancelTransactionSigning(), true)
-    mode = 'normal'
-    socket.send(JSON.stringify({ id: held.message.id, success: true, payload: { address }, device }))
-    assert.equal(await verifying, true)
-    await rejected
-    const result = await following
-    if (result.error) throw result.error
-    assert.equal(verifyMessage(getBytes('0x02'), `0x${result.signature}`).toLowerCase(), address)
-    assert.equal(connected.status, 'ready')
-    assert.equal(state.main.signers[connected.id].status, 'ready')
-    assert.equal(socket.readyState, 1)
-    assert.equal(
-      requests
-        .slice(before)
-        .filter((item) => item.type === 'iframe-call' && item.payload.method === 'ethereumSignTransaction')
-        .length,
-      0
-    )
-    await sign('signTransaction', 0, transaction)
-    assert.equal(socket.readyState, 1)
-    assert.equal(connected.status, 'ready')
-  })
   await check('cancellation settles Wren calls and rejects queued work', async () => {
     mode = 'hold'
     held = undefined

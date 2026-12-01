@@ -1,5 +1,6 @@
 import { toTokenId } from '../../../resources/domain/balance'
 import store from '../../store'
+import { externalAllowed } from '../../externalServices'
 
 import { NATIVE_CURRENCY } from '../../../resources/constants'
 
@@ -19,12 +20,12 @@ const storeApi = {
   getNativeCurrency: (chainId: number): NativeCurrency => {
     const currency = store('main.networksMeta.ethereum', chainId, 'nativeCurrency')
 
-    return currency || { usd: { price: 0 } }
+    return currency && externalAllowed('prices') ? currency : { ...currency, usd: { price: 0 } }
   },
   getUsdRate: (chainId: number, address: Address): UsdRate => {
     const rate = store('main.rates', toTokenId({ chainId, address }))
 
-    return rate || { usd: { price: 0 } }
+    return externalAllowed('prices') && rate ? rate : { usd: { price: 0 } }
   },
   getLastUpdated: (account: Address): number | undefined => {
     return store('main.accounts', account, 'balances.lastUpdated')

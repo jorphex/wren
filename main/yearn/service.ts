@@ -19,6 +19,7 @@ interface YearnCatalogServiceDependencies {
   readCache: () => unknown
   writeCache: (cache: YearnCatalogCache) => void
   fetchImpl?: FetchLike
+  requestSignal?: () => AbortSignal
   now?: () => number
   endpoint?: string
   timeoutMs?: number
@@ -44,29 +45,32 @@ export function createYearnCatalogService({
   readCache,
   writeCache,
   fetchImpl = fetch,
+  requestSignal,
   now = Date.now,
   endpoint = KONG_VAULT_LIST_URL,
   timeoutMs = FETCH_TIMEOUT_MS,
   onError = () => {}
 }: YearnCatalogServiceDependencies) {
-  let inFlight: Promise<YearnCatalogResult> | undefined
+  let inFlight: { signal: AbortSignal | undefined; result: Promise<YearnCatalogResult> } | undefined
+  const disabledCatalog = () => unavailableResult('Earn vault data is off')
 
   const getCached = () => {
     const parsed = YearnCatalogCacheSchema.safeParse(readCache())
     return parsed.success ? parsed.data : undefined
   }
 
-  const fetchCatalog = async (): Promise<YearnCatalogResult> => {
+  const fetchCatalog = async (signal?: AbortSignal): Promise<YearnCatalogResult> => {
     const cached = getCached()
     try {
       const response = await fetchWithTimeout(
         endpoint,
-        { headers: { accept: 'application/json' } },
+        { headers: { accept: 'application/json' }, signal: signal ?? null },
         timeoutMs,
         fetchImpl
       )
       if (!response.ok) throw new Error(`Kong returned HTTP ${response.status}`)
       const payload = await readJsonWithLimit<unknown>(response, MAX_RESPONSE_BYTES)
+      if (signal?.aborted) return disabledCatalog()
       const normalized = normalizeKongCatalog(payload, now())
       writeCache(normalized.cache)
       return YearnCatalogResultSchema.parse({
@@ -76,6 +80,7 @@ export function createYearnCatalogService({
         errors: normalized.errors
       })
     } catch (error) {
+      if (signal?.aborted) return disabledCatalog()
       const message = boundedError(error)
       onError(message)
       if (cached) {
@@ -95,6 +100,8 @@ export function createYearnCatalogService({
       force = false,
       cacheOnly = false
     }: { force?: boolean; cacheOnly?: boolean } = {}): Promise<YearnCatalogResult> => {
+      const signal = requestSignal?.()
+      if (signal?.aborted) return disabledCatalog()
       const cached = getCached()
       const fresh = cached && now() - cached.fetchedAt < CATALOG_TTL_MS
       if (cacheOnly) {
@@ -115,12 +122,13 @@ export function createYearnCatalogService({
         }
       }
 
-      if (!inFlight) {
-        inFlight = fetchCatalog().finally(() => {
-          inFlight = undefined
+      if (!inFlight || inFlight.signal !== signal) {
+        const result = fetchCatalog(signal).finally(() => {
+          if (inFlight?.result === result) inFlight = undefined
         })
+        inFlight = { signal, result }
       }
-      return inFlight
+      return inFlight.result
     }
   }
 }
