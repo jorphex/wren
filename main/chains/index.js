@@ -1,5 +1,6 @@
 // status = Network Mismatch, Not Connected, Connected, Standby, Syncing
 const { Notification, powerMonitor } = require('electron')
+const { randomUUID } = require('crypto')
 const EventEmitter = require('events')
 const { performance } = require('perf_hooks')
 const { addHexPrefix } = require('@ethereumjs/util')
@@ -9,6 +10,7 @@ const provider = require('eth-provider')
 const log = require('electron-log')
 
 const store = require('../store').default
+const { externalAllowed } = require('../externalServices')
 const { default: BlockMonitor } = require('./blocks')
 const { default: chainConfig } = require('./config')
 const { default: GasMonitor } = require('../transaction/gasMonitor')
@@ -18,6 +20,35 @@ const { createRpcProvider, estimateL1GasCost } = require('./optimism')
 const { NETWORK_PRESETS } = require('../../resources/constants')
 const { chainUsesOptimismFees } = require('../../resources/utils/chains')
 const { summarizeRpcEndpoint } = require('../security/rpcLogging')
+
+const syncCheckInterval = 15_000
+const socketSyncDeadline = 5_000
+
+function checkSocketSyncComplete(transport, signal) {
+  const id = randomUUID()
+  return new Promise((resolve) => {
+    const finish = (complete) => {
+      clearTimeout(deadline)
+      transport.off('payload', onPayload)
+      signal.removeEventListener('abort', cancel)
+      resolve(complete)
+    }
+    const cancel = () => finish(false)
+    const onPayload = (payload) => {
+      if (payload?.id === id) finish(!payload.error && payload.result === false)
+    }
+    const deadline = setTimeout(cancel, socketSyncDeadline)
+    transport.on('payload', onPayload)
+    signal.addEventListener('abort', cancel, { once: true })
+
+    try {
+      // Own the reply listener so a missing response leaves no entry in eth-provider's pending requests.
+      transport.send({ jsonrpc: '2.0', id, method: 'eth_syncing', params: [] })
+    } catch {
+      cancel()
+    }
+  })
+}
 
 const resError = (errorData, payload, res) => {
   const error =
@@ -87,13 +118,7 @@ class ChainConnection extends EventEmitter {
     return this.active.provider === provider && this.active.generation === generation
   }
 
-  _handleConnection(endpointId, provider, generation) {
-    if (!this.isActiveProvider(provider, generation)) return
-    this._updateStatus(endpointId, 'connected', provider, generation)
-    this.emit('connect')
-  }
-
-  async txEstimates(type, id, gasPrice, currentSymbol, provider) {
+  async txEstimates(type, id, gasPrice, currentSymbol, rpcProvider) {
     const sampleEstimates = [
       {
         label: `Send ${currentSymbol}`,
@@ -139,7 +164,7 @@ class ChainConnection extends EventEmitter {
           }
 
           try {
-            const l1GasCost = BigNumber((await estimateL1GasCost(createRpcProvider(provider), tx)).toString())
+            const l1GasCost = BigNumber((await estimateL1GasCost(rpcProvider, tx)).toString())
             const l2GasCost = BigNumber(tx.gasLimit).multipliedBy(gasPrice)
             const estimatedGas = l1GasCost.plus(l2GasCost)
 
@@ -171,20 +196,26 @@ class ChainConnection extends EventEmitter {
     }))
   }
 
-  async feeEstimatesUSD(chainId, gasPrice, provider) {
+  async feeEstimatesUSD(chainId, gasPrice, rpcProvider) {
     const type = 'ethereum'
     const currentSymbol = store('main.networksMeta', type, chainId, 'nativeCurrency', 'symbol') || 'ETH'
 
-    return this.txEstimates(type, chainId, gasPrice, currentSymbol, provider)
+    return this.txEstimates(type, chainId, gasPrice, currentSymbol, rpcProvider)
   }
 
   _createBlockMonitor(provider, generation) {
     const monitor = new BlockMonitor(provider)
     const allowEip1559 = supportsFeeHistory(this.chainId)
     const isCurrent = () => this.isActiveProvider(provider, generation)
+    // A valid new head can have a lower block number after a rewind.
+    let blockUpdate = 0
+    let publishedFeeUpdate = 0
+    let publishedSampleUpdate = 0
 
     monitor.on('data', async (block) => {
       if (!isCurrent()) return
+      const update = ++blockUpdate
+      const canPublishFees = () => isCurrent() && update > publishedFeeUpdate
       log.debug(`Updating to block ${parseInt(block.number)} for chain ${parseInt(this.chainId)}`)
 
       let feeMarket = null
@@ -195,7 +226,7 @@ class ChainConnection extends EventEmitter {
         try {
           // only consider this an EIP-1559 block if fee market can be loaded
           const feeHistory = await gasMonitor.getFeeHistory(20, [10, 60])
-          if (!isCurrent()) return
+          if (!canPublishFees()) return
           feeMarket = this.gasCalculator.calculateGas(feeHistory)
 
           this.chainConfig.setHardforkByBlockNumber(block.number)
@@ -211,7 +242,7 @@ class ChainConnection extends EventEmitter {
       }
 
       try {
-        if (!isCurrent()) return
+        if (!canPublishFees()) return
         if (feeMarket) {
           const gasPrice = BigInt(feeMarket.maxBaseFeePerGas) + BigInt(feeMarket.maxPriorityFeePerGas)
 
@@ -219,7 +250,7 @@ class ChainConnection extends EventEmitter {
           store.setGasDefault(this.type, this.chainId, 'fast')
         } else {
           const gas = await gasMonitor.getGasPrices()
-          if (!isCurrent()) return
+          if (!canPublishFees()) return
           const customLevel = store('main.networksMeta', this.type, this.chainId, 'gas.price.levels.custom')
 
           store.setGasPrices(this.type, this.chainId, {
@@ -228,7 +259,7 @@ class ChainConnection extends EventEmitter {
           })
         }
 
-        if (provider.connected) {
+        if (provider.connected && externalAllowed('prices')) {
           const gasPrice = store('main.networksMeta', this.type, this.chainId, 'gas.price.levels.slow')
           const estimatedGasPrice = feeMarket
             ? BigNumber(feeMarket.nextBaseFee).plus(BigNumber(feeMarket.maxPriorityFeePerGas))
@@ -236,7 +267,8 @@ class ChainConnection extends EventEmitter {
 
           this.feeEstimatesUSD(parseInt(this.chainId), estimatedGasPrice, createRpcProvider(provider)).then(
             (samples) => {
-              if (isCurrent()) {
+              if (isCurrent() && update > publishedSampleUpdate) {
+                publishedSampleUpdate = update
                 store.addSampleGasCosts(this.type, this.chainId, samples)
               }
             }
@@ -246,6 +278,7 @@ class ChainConnection extends EventEmitter {
         if (!isCurrent()) return
         store.setGasFees(this.type, this.chainId, feeMarket)
         store.setBlockHeight(this.chainId, parseInt(block.number, 16))
+        publishedFeeUpdate = update
 
         this.emit('update', { type: 'fees' })
       } catch (e) {
@@ -315,26 +348,19 @@ class ChainConnection extends EventEmitter {
       status,
       latencyMs: undefined
     }
-    this.killProvider(previous.provider)
-    this.stopBlockMonitor(previous.blockMonitor)
+    this.stopEndpoint(previous)
   }
 
-  killProvider(provider) {
-    log.debug('killProvider', { configured: !!provider })
-
+  stopEndpoint({ provider, blockMonitor, syncCheckTimer, syncCheckController }) {
+    clearTimeout(syncCheckTimer)
+    syncCheckController?.abort()
     if (provider) {
       provider.removeAllListeners()
       provider.close()
     }
-  }
-
-  stopBlockMonitor(monitor = this.active.blockMonitor) {
-    log.debug('stopBlockMonitor', { chainId: this.chainId, endpointId: this.active.id })
-
-    if (monitor) {
-      monitor.stop()
-      monitor.removeAllListeners()
-      if (this.active.blockMonitor === monitor) this.active.blockMonitor = null
+    if (blockMonitor) {
+      blockMonitor.stop()
+      blockMonitor.removeAllListeners()
     }
   }
 
@@ -407,10 +433,48 @@ class ChainConnection extends EventEmitter {
 
     const startedAt = performance.now()
     this._createProvider(target, endpoint.id)
-    const activeProvider = this.active.provider
-    const generation = this.active.generation
+    const active = this.active
+    const { provider: activeProvider, blockMonitor, generation } = active
     const isCurrent = () => this.isActiveProvider(activeProvider, generation)
     this.update(endpoint.id, activeProvider, generation)
+
+    let syncing = false
+    let blockDegraded = false
+    const publishStatus = (connectionChanged = false) => {
+      const readyStatus = active.connected ? 'connected' : 'loading'
+      const status = blockDegraded ? 'degraded' : syncing ? 'syncing' : readyStatus
+      if (connectionChanged || active.status !== status) {
+        this._updateStatus(endpoint.id, status, activeProvider, generation)
+      }
+    }
+
+    const checkSyncing = async () => {
+      if (!isCurrent()) return
+      // The Local preset resolves to a transport when eth-provider connects.
+      const connectionManager = activeProvider.connection
+      const protocol = connectionManager?.connection?.target?.protocol
+      const controller = protocol === 'ws' || protocol === 'ipc' ? new AbortController() : undefined
+      active.syncCheckController = controller
+      const complete = controller
+        ? await checkSocketSyncComplete(connectionManager, controller.signal)
+        : (await activeProvider.send({ method: 'eth_syncing' }).catch(() => undefined)) === false
+      if (!isCurrent()) return
+      active.syncCheckController = undefined
+
+      if (complete) {
+        active.syncCheckTimer = undefined
+        syncing = false
+        publishStatus()
+      } else {
+        active.syncCheckTimer = setTimeout(checkSyncing, syncCheckInterval)
+      }
+    }
+
+    blockMonitor.on('status', (status) => {
+      if (!isCurrent()) return
+      blockDegraded = status === 'degraded'
+      publishStatus()
+    })
 
     const failover = (status) => {
       if (!isCurrent()) return
@@ -419,13 +483,7 @@ class ChainConnection extends EventEmitter {
         status,
         latencyMs: undefined
       })
-      const failedProvider = this.active.provider
-      const failedMonitor = this.active.blockMonitor
-      this.active.provider = null
-      this.active.connected = false
-      this.active.generation = ++this.providerGeneration
-      this.killProvider(failedProvider)
-      this.stopBlockMonitor(failedMonitor)
+      this.resetConnection(status)
       this.connectEndpoint(endpoints, index + 1, failoverFrom || endpoint.id)
     }
 
@@ -443,15 +501,19 @@ class ChainConnection extends EventEmitter {
         if (failoverFrom) {
           this.emit('failover', { from: failoverFrom, to: endpoint.id, chainId: this.chainId })
         }
-        this._handleConnection(endpoint.id, activeProvider, generation)
+        if (!isCurrent()) return
+        publishStatus(true)
+        this.emit('connect')
       })
     })
     activeProvider.on('close', () => failover('disconnected'))
     activeProvider.on('status', (status) => {
       if (!isCurrent()) return
       if (['disconnected', 'error'].includes(status)) return failover(status)
-      if (this.active.status !== status && status !== 'connected') {
-        this._updateStatus(endpoint.id, status, activeProvider, generation)
+      if (status === 'syncing' && !syncing) {
+        syncing = true
+        active.syncCheckTimer = setTimeout(checkSyncing, syncCheckInterval)
+        publishStatus()
       }
     })
     activeProvider.on('data', (data) => {
@@ -481,8 +543,7 @@ class ChainConnection extends EventEmitter {
       status: update ? 'loading' : 'off',
       latencyMs: undefined
     }
-    this.killProvider(previous.provider)
-    this.stopBlockMonitor(previous.blockMonitor)
+    this.stopEndpoint(previous)
 
     if (update && endpointId) {
       this.update(endpointId)

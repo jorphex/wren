@@ -6,6 +6,15 @@ test('allows bounded HTTPS image URLs', () => {
   )
 })
 
+test('allows the encoded form of a bounded logo URL and keeps both limits', () => {
+  const raw = `https://assets.coingecko.com/${'中'.repeat(2000)}.png`
+  const encoded = new URL(raw).href
+  expect(safeRemoteImageUrl(raw)).toBe(encoded)
+  expect(safeRemoteImageUrl(encoded, { encoded: true })).toBe(encoded)
+  expect(safeRemoteImageUrl(encoded)).toBe('')
+  expect(safeRemoteImageUrl(`${encoded}${'x'.repeat(1000)}`, { encoded: true })).toBe('')
+})
+
 test.each([
   'http://assets.example/icon.png',
   'https://user:password@assets.example/icon.png',

@@ -4,6 +4,7 @@ import BigNumber from 'bignumber.js'
 
 import Icon from '../Icon'
 
+import { externalServiceEnabled } from '../../domain/externalServices'
 import { weiToGwei, hexToInt, roundGwei } from '../../utils'
 
 const unavailable = 'Unavailable'
@@ -106,7 +107,9 @@ export class ChainSummaryComponent extends Component {
     const type = 'ethereum'
     const fees = this.store('main.networksMeta', type, chainId, 'gas.price.fees')
     const levels = this.store('main.networksMeta', type, chainId, 'gas.price.levels') || {}
-    const samples = (this.store('main.networksMeta', type, chainId, 'gas.samples') || []).slice(0, 3)
+    const samples = externalServiceEnabled(this.store('main.externalServices'), 'prices')
+      ? (this.store('main.networksMeta', type, chainId, 'gas.samples') || []).slice(0, 3)
+      : []
     const detailView = <GasDetails color={color} fees={fees} levels={levels} samples={samples} />
     if (details) return detailView
 

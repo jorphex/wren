@@ -36,11 +36,17 @@ interface Block {
   uncles: string[]
 }
 
+interface MonitorRun {
+  nextUpdate: number
+  latestHeadUpdate: number
+  latestHealthUpdate: number
+}
+
 class BlockMonitor extends EventEmitter {
   private connection: Connection
   private subscriptionId: string
   private poller: NodeJS.Timeout | undefined
-  private stopped: boolean
+  private active: MonitorRun | undefined
 
   latestBlock: string
 
@@ -55,7 +61,6 @@ class BlockMonitor extends EventEmitter {
 
     this.connection = connection
     this.subscriptionId = ''
-    this.stopped = true
 
     this.latestBlock = '0x0'
 
@@ -64,8 +69,9 @@ class BlockMonitor extends EventEmitter {
   }
 
   start() {
-    if (!this.stopped) return
-    this.stopped = false
+    if (this.active) return
+    const active = { nextUpdate: 0, latestHeadUpdate: 0, latestHealthUpdate: 0 }
+    this.active = active
     log.verbose(`%cStarting block updates for chain ${this.chainId}`, 'color: green')
 
     this.connection.on('message', this.handleMessage)
@@ -76,12 +82,12 @@ class BlockMonitor extends EventEmitter {
     this.connection
       .send({ id: 1, jsonrpc: '2.0', method: 'eth_subscribe', params: ['newHeads'] })
       .then((subId) => {
+        if (this.active !== active) return
         if (typeof subId !== 'string') throw new Error('Received invalid block subscription id')
-        if (this.stopped) return
         this.subscriptionId = subId
       })
       .catch(() => {
-        if (this.stopped) return
+        if (this.active !== active) return
         // subscriptions are not supported, poll for block changes instead
         this.clearSubscription()
 
@@ -90,12 +96,10 @@ class BlockMonitor extends EventEmitter {
   }
 
   stop() {
-    this.stopped = true
+    this.active = undefined
     log.verbose(`%cStopping block updates for chain ${this.chainId}`, 'color: red')
 
-    if (this.subscriptionId) {
-      this.clearSubscription()
-    }
+    this.clearSubscription()
 
     if (this.poller) {
       this.stopPoller()
@@ -116,43 +120,67 @@ class BlockMonitor extends EventEmitter {
     this.poller = undefined
   }
 
-  private getLatestBlock() {
-    this.connection
-      .send({ id: 1, jsonrpc: '2.0', method: 'eth_getBlockByNumber', params: ['latest', false] })
-      .then((block) => {
-        if (!this.stopped) this.handleBlock(block)
+  private async getLatestBlock() {
+    const active = this.active
+    if (!active) return
+    const update = ++active.nextUpdate
+
+    let block: unknown
+    try {
+      block = await this.connection.send({
+        id: 1,
+        jsonrpc: '2.0',
+        method: 'eth_getBlockByNumber',
+        params: ['latest', false]
       })
-      .catch((err) => {
-        if (!this.stopped) this.handleError(`Could not load block for chain ${this.chainId}`, err)
-      })
+    } catch (err) {
+      this.handleError(active, update, `Could not load block for chain ${this.chainId}`, err)
+      return
+    }
+    this.handleBlock(active, update, block)
   }
 
   private handleMessage(message: SubscriptionMessage) {
-    if (message.type === 'eth_subscription' && message.data.subscription === this.subscriptionId) {
-      this.handleBlock(message.data.result)
+    const active = this.active
+    if (active && message.type === 'eth_subscription' && message.data.subscription === this.subscriptionId) {
+      this.handleBlock(active, ++active.nextUpdate, message.data.result)
     }
   }
 
-  private handleBlock(blockUpdate: unknown) {
-    if (!blockUpdate || typeof blockUpdate !== 'object') {
-      return this.handleError(`Received invalid block on chain ${this.chainId}`)
-    }
+  private handleBlock(active: MonitorRun, update: number, blockUpdate: unknown) {
+    if (this.active !== active || update <= active.latestHeadUpdate) return
 
-    const block = blockUpdate as Block
+    const block = blockUpdate as Block | undefined
+    if (
+      !block ||
+      typeof block.number !== 'string' ||
+      !/^0x[0-9a-f]+$/i.test(block.number) ||
+      !Number.isSafeInteger(Number(block.number))
+    ) {
+      return this.handleError(active, update, `Received invalid block on chain ${this.chainId}`)
+    }
 
     log.debug(`%cReceived block ${parseInt(block.number)} for chain ${this.chainId}`, 'color: yellow', {
       latestBlock: parseInt(this.latestBlock)
     })
 
+    active.latestHeadUpdate = update
+    if (update > active.latestHealthUpdate) {
+      active.latestHealthUpdate = update
+      this.emit('status', 'connected')
+    }
+
     if (block.number !== this.latestBlock) {
       this.latestBlock = block.number
-      this.connection.emit('status', 'connected')
       this.emit('data', block)
     }
   }
 
-  private handleError(...args: unknown[]) {
-    this.connection.emit('status', 'degraded')
+  private handleError(active: MonitorRun, update: number, ...args: unknown[]) {
+    if (this.active !== active || update <= active.latestHealthUpdate) return
+
+    active.latestHealthUpdate = update
+    this.emit('status', 'degraded')
     log.error(...args)
   }
 }

@@ -1,6 +1,6 @@
 import React from 'react'
 import Restore from 'react-restore'
-import ExternalServicesContext from '../../resources/Components/ExternalServicesContext'
+import { ExternalServicesProvider } from '../../resources/Components/ExternalServicesContext'
 import Account from './Account'
 import Notify from './Notify'
 import Menu from './Menu'
@@ -50,7 +50,10 @@ class Panel extends React.Component {
       })
     })
     return (
-      <ExternalServicesContext.Provider value={this.store('main.externalServices')}>
+      <ExternalServicesProvider
+        settings={this.store('main.externalServices')}
+        artworkRevision={this.store('view.artworkRevision')}
+      >
         <div id='panel' style={{ opacity }}>
           <Badge />
           <Notify />
@@ -60,7 +63,7 @@ class Panel extends React.Component {
           <Backdrop />
           <Footer />
         </div>
-      </ExternalServicesContext.Provider>
+      </ExternalServicesProvider>
     )
   }
 }

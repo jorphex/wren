@@ -4,13 +4,15 @@ import {
   Session,
   shell,
   WebContents,
-  WebContentsView
+  WebContentsView,
+  type WebRequestFilter
 } from 'electron'
 import log from 'electron-log'
 import path from 'path'
 
 import store from '../store'
-import { externalAllowed } from '../externalServices'
+import { externalAllowed, externalRequestSignal } from '../externalServices'
+import { REMOTE_ARTWORK_HOST, REMOTE_ARTWORK_SCHEME, safeRemoteImageUrl } from '../../resources/utils/image'
 
 import { rendererRoleForWindow } from '../../resources/bridge/roles'
 import type { ContractVerificationDestination } from '../../resources/domain/contractVerification'
@@ -34,12 +36,54 @@ onRenderer('dash:reload', reloadSender)
 
 const hardenedSessions = new WeakSet<Session>()
 
+function installArtworkProtocol(session: Session) {
+  const artworkPrefix = `${REMOTE_ARTWORK_SCHEME}:`
+  const requestIdHeader = 'x-wren-artwork-request'
+  const requests = new Map<string, AbortController>()
+  const images: WebRequestFilter = { urls: ['<all_urls>'], types: ['image'] }
+
+  // Renderer images must enter through the artwork protocol so their transfers can be cancelled.
+  session.webRequest.onBeforeRequest({ urls: [`https://${REMOTE_ARTWORK_HOST}/*`] }, (details, callback) => {
+    callback({ cancel: details.webContentsId !== undefined || !externalAllowed('artwork') })
+  })
+
+  // Electron's protocol Request signal does not follow cancellation of the browser image.
+  session.webRequest.onBeforeSendHeaders(images, ({ id, url, requestHeaders }, callback) => {
+    if (!url.startsWith(artworkPrefix)) return callback({})
+    const requestId = String(id)
+    requests.set(requestId, new AbortController())
+    callback({ requestHeaders: { ...requestHeaders, [requestIdHeader]: requestId } })
+  })
+  session.webRequest.onCompleted(images, ({ id }) => requests.delete(String(id)))
+  session.webRequest.onErrorOccurred(images, ({ id }) => {
+    const requestId = String(id)
+    requests.get(requestId)?.abort()
+    requests.delete(requestId)
+  })
+
+  session.protocol.handle(REMOTE_ARTWORK_SCHEME, async (request) => {
+    const url = safeRemoteImageUrl(request.url.replace(artworkPrefix, 'https:'), { encoded: true })
+    const controller = requests.get(request.headers.get(requestIdHeader) || '')
+    if (request.method !== 'GET' || !url || !controller) return Response.error()
+    try {
+      const signal = AbortSignal.any([controller.signal, externalRequestSignal('artwork')])
+      signal.throwIfAborted()
+      const accept = request.headers.get('accept')
+      return await session.fetch(url, {
+        credentials: 'omit',
+        signal,
+        ...(accept && { headers: { accept } })
+      })
+    } catch {
+      return Response.error()
+    }
+  })
+}
+
 function denySessionPermissions(session: Session) {
   if (hardenedSessions.has(session)) return
   hardenedSessions.add(session)
-  session.webRequest.onBeforeRequest({ urls: ['https://assets.coingecko.com/*'] }, (_details, callback) => {
-    callback({ cancel: !externalAllowed('artwork') })
-  })
+  installArtworkProtocol(session)
   session.setPermissionCheckHandler(() => false)
   session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
   session.setDevicePermissionHandler(() => false)

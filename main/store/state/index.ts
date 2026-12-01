@@ -848,6 +848,7 @@ const initial = {
     notifyOwner: '',
     notifyQueue: [],
     interfaceScaleEffective: 1,
+    artworkRevision: 0,
     badge: '',
     addAccount: '', // Add view (needs to be merged into Phase)
     addNetwork: false, // Phase view (needs to be merged with Add)

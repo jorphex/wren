@@ -9,9 +9,17 @@ import {
 } from '../../../main/windows/window'
 import { openBlockExplorer } from '../../../main/windows/explorer'
 import store from '../../../main/store'
+import { cancelDisabledExternalRequests } from '../../../main/externalServices'
 
 const createMockSession = () => ({
-  webRequest: { onBeforeRequest: jest.fn() },
+  fetch: jest.fn(),
+  protocol: { handle: jest.fn() },
+  webRequest: {
+    onBeforeRequest: jest.fn(),
+    onBeforeSendHeaders: jest.fn(),
+    onCompleted: jest.fn(),
+    onErrorOccurred: jest.fn()
+  },
   on: jest.fn(),
   setBluetoothPairingHandler: jest.fn(),
   setDevicePermissionHandler: jest.fn(),
@@ -37,6 +45,14 @@ const mockView = {
     session: createMockSession(),
     setWindowOpenHandler: jest.fn()
   }
+}
+
+const artworkRequest = (session, id, url, headers = {}) => {
+  const [[, addRequestId]] = session.webRequest.onBeforeSendHeaders.mock.calls
+  const reply = jest.fn()
+  addRequestId({ id, url, requestHeaders: headers }, reply)
+  const [[{ requestHeaders }]] = reply.mock.calls
+  return new Request(url, { headers: requestHeaders })
 }
 
 jest.mock('electron', () => ({
@@ -113,6 +129,78 @@ describe('createWindow', () => {
 })
 
 describe('createRendererView', () => {
+  it('routes validated artwork through a session fetch that can be cancelled by privacy settings', async () => {
+    createRendererView('dash')
+    const session = mockView.webContents.session
+    const [[scheme, readArtwork]] = session.protocol.handle.mock.calls
+    expect(scheme).toBe('wren-artwork')
+    const accept = 'image/avif,image/webp,image/*,*/*;q=0.8'
+    const request = artworkRequest(session, 1, 'wren-artwork://assets.coingecko.com/token.png?size=32', {
+      Accept: accept,
+      Cookie: 'fixture=1',
+      Referer: 'https://internal.example'
+    })
+    const image = new Response('image')
+    session.fetch.mockResolvedValue(image)
+
+    store.mockReturnValueOnce({ enabled: true, choices: {} })
+    expect(await readArtwork(request)).toBe(image)
+    const [[url, options]] = session.fetch.mock.calls
+    expect(url).toBe('https://assets.coingecko.com/token.png?size=32')
+    expect(options.credentials).toBe('omit')
+    expect(options.headers).toEqual({ accept })
+    expect(options.signal.aborted).toBe(false)
+
+    store.mockReturnValue({ enabled: false, choices: {} })
+    try {
+      cancelDisabledExternalRequests()
+      expect(options.signal.aborted).toBe(true)
+      expect((await readArtwork(request)).type).toBe('error')
+    } finally {
+      store.mockReset()
+    }
+
+    const wrongHost = artworkRequest(session, 2, 'wren-artwork://example.test/image.png')
+    expect((await readArtwork(wrongHost)).type).toBe('error')
+    expect((await readArtwork(new Request(request, { method: 'POST' }))).type).toBe('error')
+    expect((await readArtwork(new Request(request.url))).type).toBe('error')
+    expect(session.fetch).toHaveBeenCalledTimes(1)
+
+    const callback = jest.fn()
+    const [[, blockDirectArtwork]] = session.webRequest.onBeforeRequest.mock.calls
+    blockDirectArtwork({ webContentsId: 1 }, callback)
+    expect(callback).toHaveBeenCalledWith({ cancel: true })
+  })
+
+  it('cancels only the browser request that lost its image and clears finished requests', async () => {
+    createRendererView('dash')
+    const session = mockView.webContents.session
+    const [[, readArtwork]] = session.protocol.handle.mock.calls
+    const [[, cancelArtwork]] = session.webRequest.onErrorOccurred.mock.calls
+    const [[, completeArtwork]] = session.webRequest.onCompleted.mock.calls
+    const image = new Response('image')
+    session.fetch.mockResolvedValue(image)
+
+    const url = new URL(`https://assets.coingecko.com/${'é'.repeat(405)}.png`).href
+    const source = url.replace('https:', 'wren-artwork:')
+    const first = artworkRequest(session, 7, source)
+    const second = artworkRequest(session, 8, source)
+    expect(await readArtwork(first)).toBe(image)
+    expect(await readArtwork(second)).toBe(image)
+    const [[firstUrl, firstOptions], [secondUrl, secondOptions]] = session.fetch.mock.calls
+    expect(firstUrl).toBe(url)
+    expect(secondUrl).toBe(url)
+
+    cancelArtwork({ id: 7 })
+    expect(firstOptions.signal.aborted).toBe(true)
+    expect(secondOptions.signal.aborted).toBe(false)
+    expect((await readArtwork(first)).type).toBe('error')
+
+    completeArtwork({ id: 8 })
+    expect(secondOptions.signal.aborted).toBe(false)
+    expect((await readArtwork(second)).type).toBe('error')
+  })
+
   it('denies browser and device permissions for the dashboard', () => {
     createRendererView('dash')
 

@@ -2,6 +2,7 @@ import log from 'electron-log'
 import { v5 as uuidv5 } from 'uuid'
 import { accountNS, isDefaultAccountName } from '../../../resources/domain/account'
 import { toTokenId } from '../../../resources/domain/balance'
+import { externalServiceEnabled } from '../../../resources/domain/externalServices'
 import {
   importAddressBookExport,
   removeAddressBookEntry,
@@ -355,7 +356,16 @@ module.exports = {
     u('main.rememberRecentRecipients', () => Boolean(value))
     if (!value) u('main.recentRecipientUses', () => [])
   },
-  setExternalServices: (u, settings) => u('main.externalServices', () => settings),
+  setExternalServices: (u, settings) => {
+    let artworkWasOff = false
+    u('main.externalServices', (current) => {
+      artworkWasOff = !externalServiceEnabled(current, 'artwork')
+      return settings
+    })
+    if (artworkWasOff && externalServiceEnabled(settings, 'artwork')) {
+      u('view.artworkRevision', (revision = 0) => revision + 1)
+    }
+  },
   clearRecentRecipients: (u) => {
     u('main.recentRecipientUses', () => [])
   },

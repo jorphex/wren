@@ -1,6 +1,6 @@
 import React from 'react'
 import Restore from 'react-restore'
-import ExternalServicesContext from '../../resources/Components/ExternalServicesContext'
+import { ExternalServicesProvider } from '../../resources/Components/ExternalServicesContext'
 
 import Command from './Command'
 import Main from './Main'
@@ -212,7 +212,10 @@ export class Dash extends React.Component {
       : ''
 
     return (
-      <ExternalServicesContext.Provider value={externalServices}>
+      <ExternalServicesProvider
+        settings={externalServices}
+        artworkRevision={this.store('view.artworkRevision')}
+      >
         <div className='dash'>
           <Command navigation={panelNav} />
           <div className='dashMain'>
@@ -245,7 +248,7 @@ export class Dash extends React.Component {
             />
           ) : null}
         </div>
-      </ExternalServicesContext.Provider>
+      </ExternalServicesProvider>
     )
   }
 }

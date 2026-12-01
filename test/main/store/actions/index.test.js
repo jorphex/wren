@@ -50,6 +50,30 @@ afterAll(() => {
 
 const owner = '0xa8be0f701d0f37088600164e71bffc0ad652c251'
 
+it('records only effective artwork re-enables for the renderer', () => {
+  const store = Restore.create(
+    { main: { externalServices: { enabled: true, choices: {} } }, view: { artworkRevision: 0 } },
+    { setExternalServices: storeActions.setExternalServices }
+  )
+
+  const transitions = [
+    [{ enabled: true, choices: { prices: false } }, 0],
+    [{ enabled: true, choices: { artwork: false } }, 0],
+    [{ enabled: false, choices: { artwork: false } }, 0],
+    [{ enabled: true, choices: { artwork: false } }, 0],
+    [{ enabled: true, choices: { artwork: true } }, 1],
+    [{ enabled: true, choices: { artwork: true, prices: false } }, 1],
+    [{ enabled: false, choices: { artwork: true } }, 1],
+    [{ enabled: true, choices: { artwork: true } }, 2]
+  ]
+
+  for (const [settings, revision] of transitions) {
+    store.setExternalServices(settings)
+    expect(store('main.externalServices')).toEqual(settings)
+    expect(store('view.artworkRevision')).toBe(revision)
+  }
+})
+
 describe('#clearActivity', () => {
   it('clears history, incoming token references and both outbound-address memories together', () => {
     const updates = []

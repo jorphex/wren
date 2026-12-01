@@ -1,7 +1,7 @@
 import React, { useContext, useState } from 'react'
 import Restore from 'react-restore'
 import svg from '../../../resources/svg'
-import { safeRemoteImageUrl } from '../../utils/image'
+import { REMOTE_ARTWORK_SCHEME, safeRemoteImageUrl } from '../../utils/image'
 import WrenIcon from '../Icon'
 import ExternalServicesContext from '../ExternalServicesContext'
 import { externalServiceEnabled } from '../../domain/externalServices'
@@ -31,14 +31,12 @@ const wrenIconNames = Object.freeze({
   tokens: 'tokens'
 })
 
-export const RingIconGlyph = ({ svgName, alt = '', fallback = '', svgSize, img, bundledImg, small }) => {
+const Glyph = ({ svgName, alt = '', fallback = '', svgSize, imageUrl, small }) => {
+  const [imageFailed, setImageFailed] = useState(false)
   const resolvedSvgSize = svgSize || 16
-  const artworkEnabled = externalServiceEnabled(useContext(ExternalServicesContext), 'artwork')
-  const imageUrl = bundledImg || (artworkEnabled ? safeRemoteImageUrl(img) : '')
-  const [failedImageUrl, setFailedImageUrl] = useState('')
 
-  if (imageUrl && imageUrl !== failedImageUrl) {
-    return <img src={imageUrl} alt={alt} onError={() => setFailedImageUrl(imageUrl)} />
+  if (imageUrl && !imageFailed) {
+    return <img src={imageUrl} alt={alt} onError={() => setImageFailed(true)} />
   }
   if (svgName) {
     const iconName = svgName.toLowerCase()
@@ -64,6 +62,17 @@ export const RingIconGlyph = ({ svgName, alt = '', fallback = '', svgSize, img, 
   }
 
   return svg.eth(svgSize || (small ? 13 : 18))
+}
+
+export const RingIconGlyph = ({ img, bundledImg, ...props }) => {
+  const settings = useContext(ExternalServicesContext)
+  const remoteImageUrl =
+    !bundledImg && externalServiceEnabled(settings, 'artwork')
+      ? safeRemoteImageUrl(img).replace(/^https:/, `${REMOTE_ARTWORK_SCHEME}:`)
+      : ''
+  const imageUrl = bundledImg || remoteImageUrl
+  const key = remoteImageUrl ? `${settings?.artworkRevision ?? 0}:${remoteImageUrl}` : imageUrl
+  return <Glyph key={key} imageUrl={imageUrl} {...props} />
 }
 
 class RingIcon extends React.Component {

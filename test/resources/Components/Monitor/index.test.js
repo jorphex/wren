@@ -8,6 +8,7 @@ jest.mock('../../../../resources/link', () => ({ rpc: jest.fn(), send: jest.fn()
 class MonitorHarness extends ChainSummaryComponent {
   store(...path) {
     const key = path.at(-1)
+    if (key === 'main.externalServices') return this.props.externalServices
     if (key === 'gas.price.levels') return { fast: '0x3b9aca00' }
     if (key === 'gas.samples') {
       return [{ label: 'Send ETH', estimates: { low: { cost: { usd: 0.42 } } } }]
@@ -53,4 +54,20 @@ test('reveals fee tiers and action estimates with one click and no nested contro
   expect(screen.getByLabelText('Estimated fees')).toBeTruthy()
   expect(screen.getAllByRole('button')).toHaveLength(1)
   expect(disclosure.getAttribute('aria-expanded')).toBe('true')
+})
+
+test.each([
+  { enabled: true, choices: { prices: false } },
+  { enabled: false, choices: {} }
+])('hides cached USD estimates while prices are disabled (%j)', (externalServices) => {
+  const { rerender } = render(<FeeMarketMonitorHarness chainId={1} details />)
+  expect(screen.getByText('$0.42')).toBeTruthy()
+
+  rerender(<FeeMarketMonitorHarness chainId={1} details externalServices={externalServices} />)
+  expect(screen.queryByLabelText('Estimated fees')).toBeNull()
+  expect(screen.getByText('Recommended total fee')).toBeTruthy()
+  expect(screen.getAllByText('gwei')).toHaveLength(3)
+
+  rerender(<FeeMarketMonitorHarness chainId={1} details />)
+  expect(screen.getByText('$0.42')).toBeTruthy()
 })
