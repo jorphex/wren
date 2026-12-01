@@ -1,20 +1,13 @@
 import { externalServiceEnabled } from '../../../../../resources/domain/externalServices'
-import { toTokenId } from '../../../../../resources/domain/balance'
 import React from 'react'
 import Restore from 'react-restore'
-import { safeNetworkMetadata } from '../../../../../resources/domain/networkMetadata'
 import BigNumber from 'bignumber.js'
 
 import emptyBalances from 'url:../../../../../asset/ui/wren-empty-balances-v2.png'
 
 import Icon from '../../../../../resources/Components/Icon'
 import link from '../../../../../resources/link'
-import { isNetworkConnected } from '../../../../../resources/utils/chains'
-import {
-  createBalance,
-  sortByTotalValue as byTotalValue,
-  isNativeCurrency
-} from '../../../../../resources/domain/balance'
+import { sortByTotalValue as byTotalValue } from '../../../../../resources/domain/balance'
 import { matchFilter } from '../../../../../resources/utils'
 
 import { Cluster, ClusterRow, ClusterValue } from '../../../../../resources/Components/Cluster'
@@ -22,39 +15,32 @@ import WrenEmptyState from '../../../../../resources/Components/WrenEmptyState'
 
 import Balance from '../Balance'
 import BalanceLoading from '../Loading'
+import { presentBalances } from '../presentBalances'
 
 export class BalancesPreview extends React.Component {
   constructor(...args) {
     super(...args)
     this.moduleRef = React.createRef()
-    if (!this.props.expanded) {
-      this.resizeObserver = new ResizeObserver(() => {
-        clearTimeout(this.resizeTimer)
-        this.resizeTimer = setTimeout(() => {
-          if (this.moduleRef && this.moduleRef.current) {
-            link.send('tray:action', 'updateAccountModule', this.props.moduleId, {
-              height: this.moduleRef.current.scrollHeight
-            })
-          }
-        }, 100)
-      })
-    }
-
-    this.state = {
-      openActive: false,
-      open: false,
-      selected: 0,
-      shadowTop: 0,
-      expand: false
-    }
+    this.resizeObserver = new ResizeObserver(() => {
+      clearTimeout(this.resizeTimer)
+      this.resizeTimer = setTimeout(() => {
+        if (this.moduleRef.current) {
+          link.send('tray:action', 'updateAccountModule', this.props.moduleId, {
+            height: this.moduleRef.current.scrollHeight
+          })
+        }
+      }, 100)
+    })
+    this.state = { showHighHotMessage: false }
   }
 
   componentDidMount() {
-    if (this.resizeObserver) this.resizeObserver.observe(this.moduleRef.current)
+    this.resizeObserver.observe(this.moduleRef.current)
   }
 
   componentWillUnmount() {
-    if (this.resizeObserver) this.resizeObserver.disconnect()
+    this.resizeObserver.disconnect()
+    clearTimeout(this.resizeTimer)
   }
 
   getBalances(rawBalances, rates) {
@@ -62,35 +48,7 @@ export class BalancesPreview extends React.Component {
     const networks = this.store('main.networks.ethereum')
     const networksMeta = this.store('main.networksMeta.ethereum')
 
-    return (
-      rawBalances
-        // only show balances from connected networks
-        .filter((rawBalance) => isNetworkConnected(networks[rawBalance.chainId]))
-        .map((rawBalance) => {
-          const isNative = isNativeCurrency(rawBalance.address)
-          const nativeCurrencyInfo = safeNetworkMetadata(
-            networksMeta?.[rawBalance.chainId],
-            networks[rawBalance.chainId]
-          ).nativeCurrency
-
-          const rate = isNative ? nativeCurrencyInfo : rates[toTokenId(rawBalance)] || {}
-          const logoURI = (isNative && nativeCurrencyInfo.icon) || rawBalance.logoURI
-          const name = isNative
-            ? nativeCurrencyInfo.name || networks[rawBalance.chainId].name
-            : rawBalance.name
-          const decimals = isNative ? nativeCurrencyInfo.decimals || 18 : rawBalance.decimals
-          const symbol = (isNative && nativeCurrencyInfo.symbol) || rawBalance.symbol
-
-          return {
-            ...createBalance(
-              { ...rawBalance, logoURI, name, decimals, symbol },
-              pricesEnabled ? (networks[rawBalance.chainId].isTestnet ? { price: 0 } : rate.usd) : undefined
-            ),
-            native: isNative
-          }
-        })
-        .sort(byTotalValue)
-    )
+    return presentBalances(rawBalances, { rates, networks, networksMeta, pricesEnabled }).sort(byTotalValue)
   }
 
   render() {
@@ -164,49 +122,35 @@ export class BalancesPreview extends React.Component {
             })}
           </Cluster>
         )}
-        {balances.length > 0 || this.props.expanded ? (
+        {balances.length > 0 ? (
           <div className='signerBalanceTotal' style={{ opacity: !initialLoading ? 1 : 0 }}>
-            {!this.props.expanded ? (
-              <div className='signerBalanceButtons'>
-                <button
-                  type='button'
-                  className='signerBalanceButton signerBalanceShowAll wrenControl wrenControlGhost wrenControlCompact'
-                  onClick={() => {
-                    const crumb = {
-                      view: 'expandedModule',
-                      data: {
-                        id: this.props.moduleId,
-                        account: this.props.account
-                      }
+            <div className='signerBalanceButtons'>
+              <button
+                type='button'
+                className='signerBalanceButton signerBalanceShowAll wrenControl wrenControlGhost wrenControlCompact'
+                onClick={() => {
+                  const crumb = {
+                    view: 'expandedModule',
+                    data: {
+                      id: this.props.moduleId,
+                      account: this.props.account
                     }
-                    link.send('nav:forward', 'panel', crumb)
-                  }}
-                >
-                  {filteredBalances.length - balances.length > 0
-                    ? `View ${filteredBalances.length - balances.length} more balances`
-                    : 'View all balances'}
-                </button>
-              </div>
-            ) : (
-              <div className='signerBalanceButtons'>
-                <button
-                  type='button'
-                  className='signerBalanceButton signerBalanceAddToken wrenControl wrenControlSecondary wrenControlCompact'
-                  onClick={() => {
-                    link.send('tray:action', 'navDash', { view: 'tokens', data: { notify: 'addToken' } })
-                  }}
-                >
-                  <span>Add token</span>
-                </button>
-              </div>
-            )}
+                  }
+                  link.send('nav:forward', 'panel', crumb)
+                }}
+              >
+                {filteredBalances.length - balances.length > 0
+                  ? `View ${filteredBalances.length - balances.length} more balances`
+                  : 'View all balances'}
+              </button>
+            </div>
           </div>
         ) : null}
         {!hideBalances && totalValue.toNumber() > 10000 && hotSigner ? (
           <button
             type='button'
             className='signerBalanceWarning'
-            aria-expanded={this.state.showHighHotMessage || false}
+            aria-expanded={this.state.showHighHotMessage}
             onClick={() => this.setState({ showHighHotMessage: !this.state.showHighHotMessage })}
             style={scanning ? { opacity: 0 } : { opacity: 1 }}
           >

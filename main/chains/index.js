@@ -118,7 +118,10 @@ class ChainConnection extends EventEmitter {
     return this.active.provider === provider && this.active.generation === generation
   }
 
-  async txEstimates(type, id, gasPrice, currentSymbol, rpcProvider) {
+  async feeEstimatesUSD(id, gasPrice, provider) {
+    const type = 'ethereum'
+    const nativeCurrency = store('main.networksMeta', type, id, 'nativeCurrency')
+    const currentSymbol = nativeCurrency?.symbol || 'ETH'
     const sampleEstimates = [
       {
         label: `Send ${currentSymbol}`,
@@ -147,7 +150,6 @@ class ChainConnection extends EventEmitter {
     ]
 
     const isTestnet = store('main.networks', type, id, 'isTestnet')
-    const nativeCurrency = store('main.networksMeta', type, id, 'nativeCurrency')
     const nativeUSD = BigNumber(
       nativeCurrency && nativeCurrency.usd && !isTestnet ? nativeCurrency.usd.price : 0
     )
@@ -155,6 +157,7 @@ class ChainConnection extends EventEmitter {
     let estimates
 
     if (chainUsesOptimismFees(id) && !isTestnet) {
+      const rpcProvider = createRpcProvider(provider)
       estimates = await Promise.all(
         sampleEstimates.map(async ({ label, txExample }) => {
           const tx = {
@@ -196,15 +199,9 @@ class ChainConnection extends EventEmitter {
     }))
   }
 
-  async feeEstimatesUSD(chainId, gasPrice, rpcProvider) {
-    const type = 'ethereum'
-    const currentSymbol = store('main.networksMeta', type, chainId, 'nativeCurrency', 'symbol') || 'ETH'
-
-    return this.txEstimates(type, chainId, gasPrice, currentSymbol, rpcProvider)
-  }
-
   _createBlockMonitor(provider, generation) {
     const monitor = new BlockMonitor(provider)
+    const gasMonitor = new GasMonitor(provider)
     const allowEip1559 = supportsFeeHistory(this.chainId)
     const isCurrent = () => this.isActiveProvider(provider, generation)
     // A valid new head can have a lower block number after a rewind.
@@ -219,8 +216,6 @@ class ChainConnection extends EventEmitter {
       log.debug(`Updating to block ${parseInt(block.number)} for chain ${parseInt(this.chainId)}`)
 
       let feeMarket = null
-
-      const gasMonitor = new GasMonitor(provider)
 
       if (allowEip1559 && 'baseFeePerGas' in block) {
         try {
@@ -265,14 +260,12 @@ class ChainConnection extends EventEmitter {
             ? BigNumber(feeMarket.nextBaseFee).plus(BigNumber(feeMarket.maxPriorityFeePerGas))
             : BigNumber(gasPrice)
 
-          this.feeEstimatesUSD(parseInt(this.chainId), estimatedGasPrice, createRpcProvider(provider)).then(
-            (samples) => {
-              if (isCurrent() && update > publishedSampleUpdate) {
-                publishedSampleUpdate = update
-                store.addSampleGasCosts(this.type, this.chainId, samples)
-              }
+          this.feeEstimatesUSD(parseInt(this.chainId), estimatedGasPrice, provider).then((samples) => {
+            if (isCurrent() && update > publishedSampleUpdate) {
+              publishedSampleUpdate = update
+              store.addSampleGasCosts(this.type, this.chainId, samples)
             }
-          )
+          })
         }
 
         if (!isCurrent()) return
@@ -316,10 +309,6 @@ class ChainConnection extends EventEmitter {
         cb(e)
       }
     })
-  }
-
-  getNodeType(provider, cb) {
-    provider.sendAsync({ jsonrpc: '2.0', method: 'web3_clientVersion', params: [], id: 1 }, cb)
   }
 
   _updateStatus(endpointId, status, provider, generation) {

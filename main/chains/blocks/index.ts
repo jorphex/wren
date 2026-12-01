@@ -48,7 +48,7 @@ class BlockMonitor extends EventEmitter {
   private poller: NodeJS.Timeout | undefined
   private active: MonitorRun | undefined
 
-  latestBlock: string
+  private latestBlock: string
 
   constructor(connection: Connection) {
     super()
@@ -56,7 +56,6 @@ class BlockMonitor extends EventEmitter {
     this.start = this.start.bind(this)
     this.stop = this.stop.bind(this)
     this.handleMessage = this.handleMessage.bind(this)
-    this.handleBlock = this.handleBlock.bind(this)
     this.getLatestBlock = this.getLatestBlock.bind(this)
 
     this.connection = connection
@@ -101,9 +100,8 @@ class BlockMonitor extends EventEmitter {
 
     this.clearSubscription()
 
-    if (this.poller) {
-      this.stopPoller()
-    }
+    clearInterval(this.poller)
+    this.poller = undefined
   }
 
   get chainId() {
@@ -113,11 +111,6 @@ class BlockMonitor extends EventEmitter {
   private clearSubscription() {
     this.connection.off('message', this.handleMessage)
     this.subscriptionId = ''
-  }
-
-  private stopPoller() {
-    clearInterval(<NodeJS.Timeout>this.poller)
-    this.poller = undefined
   }
 
   private async getLatestBlock() {

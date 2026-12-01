@@ -14,24 +14,29 @@ interface DisplayedBalance extends Balance {
 }
 
 const UNKNOWN = '?'
+const balanceFormatter = new Intl.NumberFormat('us-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 8
+})
+const createUsdFormatter = (decimals: number) =>
+  new Intl.NumberFormat('us-US', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals
+  })
+const usdFormatters = new Map([0, 2].map((decimals) => [decimals, createUsdFormatter(decimals)]))
 
 export function formatBalance(balance: BigNumber, totalValue: BigNumber, decimals = 8) {
   const isZero = balance.isZero()
   if (!isZero && balance.toNumber() < 0.001 && totalValue.toNumber() < 1) return '<0.001'
 
-  return new Intl.NumberFormat('us-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 8
-  }).format(Number(balance.toFixed(decimals, BigNumber.ROUND_FLOOR)))
+  return balanceFormatter.format(Number(balance.toFixed(decimals, BigNumber.ROUND_FLOOR)))
 }
 
 export function formatUsdRate(rate: BigNumber, decimals = 2) {
-  return rate.isNaN()
-    ? UNKNOWN
-    : new Intl.NumberFormat('us-US', {
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals
-      }).format(Number(rate.toFixed(decimals, BigNumber.ROUND_FLOOR)))
+  if (rate.isNaN()) return UNKNOWN
+
+  const formatter = usdFormatters.get(decimals) ?? createUsdFormatter(decimals)
+  return formatter.format(Number(rate.toFixed(decimals, BigNumber.ROUND_FLOOR)))
 }
 
 export function createBalance(rawBalance: Balance, quote?: Rate): DisplayedBalance {

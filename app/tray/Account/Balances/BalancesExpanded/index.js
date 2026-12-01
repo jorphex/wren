@@ -1,5 +1,4 @@
 import { externalServiceEnabled } from '../../../../../resources/domain/externalServices'
-import { toTokenId } from '../../../../../resources/domain/balance'
 import React from 'react'
 import Restore from 'react-restore'
 import BigNumber from 'bignumber.js'
@@ -8,16 +7,10 @@ import emptyBalances from 'url:../../../../../asset/ui/wren-empty-balances-v2.pn
 
 import Icon from '../../../../../resources/Components/Icon'
 import link from '../../../../../resources/link'
-import { isNetworkConnected } from '../../../../../resources/utils/chains'
 import Balance from '../Balance'
-import {
-  formatUsdRate,
-  createBalance,
-  sortByTotalValue as byTotalValue,
-  isNativeCurrency
-} from '../../../../../resources/domain/balance'
+import { formatUsdRate, sortByTotalValue as byTotalValue } from '../../../../../resources/domain/balance'
 import { matchFilter } from '../../../../../resources/utils'
-import { safeNetworkMetadata } from '../../../../../resources/domain/networkMetadata'
+import { presentBalances } from '../presentBalances'
 
 import { Cluster, ClusterRow, ClusterValue } from '../../../../../resources/Components/Cluster'
 import WrenEmptyState from '../../../../../resources/Components/WrenEmptyState'
@@ -25,16 +18,7 @@ import WrenEmptyState from '../../../../../resources/Components/WrenEmptyState'
 export class BalancesExpanded extends React.Component {
   constructor(...args) {
     super(...args)
-    this.moduleRef = React.createRef()
-
-    this.state = {
-      openActive: false,
-      open: false,
-      selected: 0,
-      shadowTop: 0,
-      expand: false,
-      balanceFilter: ''
-    }
+    this.state = { balanceFilter: '', showHighHotMessage: false }
   }
 
   getBalances(rawBalances, rates) {
@@ -42,30 +26,7 @@ export class BalancesExpanded extends React.Component {
     const networks = this.store('main.networks.ethereum')
     const networksMeta = this.store('main.networksMeta.ethereum')
 
-    const balances = rawBalances
-      // only show balances from connected networks
-      .filter((rawBalance) => isNetworkConnected(networks[rawBalance.chainId]))
-      .map((rawBalance) => {
-        const isNative = isNativeCurrency(rawBalance.address)
-        const nativeCurrencyInfo = safeNetworkMetadata(
-          networksMeta?.[rawBalance.chainId],
-          networks[rawBalance.chainId]
-        ).nativeCurrency
-
-        const rate = isNative ? nativeCurrencyInfo : rates[toTokenId(rawBalance)] || {}
-        const logoURI = (isNative && nativeCurrencyInfo.icon) || rawBalance.logoURI
-        const name = isNative ? nativeCurrencyInfo.name || networks[rawBalance.chainId].name : rawBalance.name
-        const decimals = isNative ? nativeCurrencyInfo.decimals || 18 : rawBalance.decimals
-        const symbol = (isNative && nativeCurrencyInfo.symbol) || rawBalance.symbol
-
-        return {
-          ...createBalance(
-            { ...rawBalance, logoURI, name, decimals, symbol },
-            pricesEnabled ? (networks[rawBalance.chainId].isTestnet ? { price: 0 } : rate.usd) : undefined
-          ),
-          native: isNative
-        }
-      })
+    const balances = presentBalances(rawBalances, { rates, networks, networksMeta, pricesEnabled })
       .filter((balance) => {
         const filter = this.state.balanceFilter
         const chainName = this.store('main.networks.ethereum', balance.chainId, 'name')
@@ -123,8 +84,7 @@ export class BalancesExpanded extends React.Component {
     const storedBalances = this.store('main.balances', address) || []
     const rates = this.store('main.rates')
 
-    const { balances: allBalances, totalDisplayValue, totalValue } = this.getBalances(storedBalances, rates)
-    const balances = allBalances.slice(0, this.props.expanded ? allBalances.length : 4)
+    const { balances, totalDisplayValue, totalValue } = this.getBalances(storedBalances, rates)
 
     const lastBalanceUpdate = this.store('main.accounts', address, 'balances.lastUpdated')
 
@@ -207,7 +167,7 @@ export class BalancesExpanded extends React.Component {
             <button
               type='button'
               className='signerBalanceWarning'
-              aria-expanded={this.state.showHighHotMessage || false}
+              aria-expanded={this.state.showHighHotMessage}
               onClick={() => this.setState({ showHighHotMessage: !this.state.showHighHotMessage })}
               style={scanning ? { opacity: 0 } : { opacity: 1 }}
             >
