@@ -1,0 +1,95 @@
+import { z } from 'zod'
+
+const PrivacyPoolChainSchema = z.union([z.literal(1), z.literal(8453)])
+export const PrivacyPoolAssetSchema = z.enum(['ETH', 'USDC'])
+export type PrivacyPoolChain = z.infer<typeof PrivacyPoolChainSchema>
+export type PrivacyPoolAsset = z.infer<typeof PrivacyPoolAssetSchema>
+
+const address = z.string().regex(/^0x[\da-f]{40}$/i)
+export const PrivacyPoolAmountSchema = z
+  .string()
+  .max(40)
+  .regex(/^(?:\d+(?:\.\d*)?|\.\d+)$/)
+const id = z.uuid()
+const scope = { chainId: PrivacyPoolChainSchema, account: address }
+export const PrivacyPoolScopeSchema = z.strictObject(scope)
+
+export const PrivacyPoolActionSchema = z.discriminatedUnion('action', [
+  z.strictObject({ ...scope, action: z.enum(['open', 'refresh', 'lock', 'retry']) }),
+  z.strictObject({
+    ...scope,
+    action: z.literal('shield'),
+    asset: PrivacyPoolAssetSchema,
+    amount: PrivacyPoolAmountSchema
+  }),
+  z.strictObject({
+    ...scope,
+    action: z.literal('quote'),
+    purpose: z.enum(['send', 'unshield']),
+    asset: PrivacyPoolAssetSchema,
+    amount: PrivacyPoolAmountSchema,
+    recipient: address
+  }),
+  z.strictObject({ ...scope, action: z.literal('confirm'), quoteId: id }),
+  z.strictObject({ ...scope, action: z.literal('recover'), noteId: id }),
+  z.strictObject({ ...scope, action: z.literal('redeem'), mode: z.enum(['underlying', 'aToken']) })
+])
+export type PrivacyPoolAction = z.infer<typeof PrivacyPoolActionSchema>
+
+export const PrivacyPoolViewSchema = z.strictObject({
+  supported: z.boolean(),
+  unlocked: z.boolean(),
+  synced: z.boolean(),
+  balances: z.array(
+    z.strictObject({
+      asset: PrivacyPoolAssetSchema,
+      available: PrivacyPoolAmountSchema,
+      availableInOnePayment: PrivacyPoolAmountSchema,
+      pending: PrivacyPoolAmountSchema,
+      rejected: PrivacyPoolAmountSchema
+    })
+  ),
+  recoverable: z.array(
+    z.strictObject({
+      id,
+      asset: PrivacyPoolAssetSchema,
+      amount: PrivacyPoolAmountSchema,
+      createdAt: z.number().int().positive().nullable(),
+      reference: z.string().regex(/^[\da-f]{8}$/i)
+    })
+  ),
+  sharesToRedeem: PrivacyPoolAmountSchema,
+  relay: z.enum(['idle', 'checking', 'retry', 'settled', 'unreadable'])
+})
+export type PrivacyPoolView = z.infer<typeof PrivacyPoolViewSchema>
+
+const PrivacyPoolQuoteSchema = z.strictObject({
+  id,
+  purpose: z.enum(['send', 'unshield']),
+  asset: PrivacyPoolAssetSchema,
+  recipient: address,
+  receiveAmount: PrivacyPoolAmountSchema,
+  fee: PrivacyPoolAmountSchema,
+  total: PrivacyPoolAmountSchema,
+  expiresAt: z.number().int().positive(),
+  publicLinkRisk: z.boolean()
+})
+export type PrivacyPoolQuote = z.infer<typeof PrivacyPoolQuoteSchema>
+
+export const PrivacyPoolResultSchema = z.discriminatedUnion('success', [
+  z.strictObject({
+    success: z.literal(true),
+    view: PrivacyPoolViewSchema,
+    quote: PrivacyPoolQuoteSchema.optional(),
+    hash: z
+      .string()
+      .regex(/^0x[\da-f]{64}$/i)
+      .optional()
+  }),
+  z.strictObject({
+    success: z.literal(false),
+    error: z.string().min(1).max(240),
+    canceled: z.literal(true).optional()
+  })
+])
+export type PrivacyPoolResult = z.infer<typeof PrivacyPoolResultSchema>

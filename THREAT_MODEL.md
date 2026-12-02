@@ -500,9 +500,20 @@ provider limits.
 **Settings → Privacy → External services** controls optional requests in Wren.
 The main switch pauses each service without clearing its preference. It covers
 artwork, prices, Earn data, contract lookups and publication, IPFS token metadata,
-off-chain ENS, Alchemy, and update checks. The configured RPC and signer
+off-chain ENS, Alchemy, Privacy Pools, and update checks. The configured RPC and signer
 transports remain available. With Earn data off, exits use pinned vaults and
 RPC reads. New deposits and staking need fresh catalog data.
+
+Privacy Pools reads public screening data from 0xbow. The relayer sees the payout
+address, amount, proof, and encrypted note data. RPC reads for note discovery and
+reconciliation can associate owned commitments or spent nullifiers with a wallet.
+Private payouts require approval of the exact quote in the wallet panel. Only
+the tray renderer showing the active quote can return a decision. The main
+process owns the quote and its approval lifetime.
+Pinata or IPFS.io sees the requested content ID when Wren downloads proof files.
+Wren verifies those files against pinned hashes, proves locally, and caches the
+public recovery circuit on this device. Recovery with services paused uses that
+cache and the configured RPC. Cold recovery can require historical logs.
 
 Wren has no first-party backend. Built-in networks use visibly named
 PublicNode; it can observe IP and routed account/contract reads,

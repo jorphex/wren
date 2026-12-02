@@ -19,7 +19,7 @@ jest.mock('../../../../app/dash/Send/api', () => ({
   quoteSweep: jest.fn(),
   resolveSendRecipient: jest.fn()
 }))
-jest.mock('../../../../resources/link', () => ({ rpc: jest.fn(), send: jest.fn() }))
+jest.mock('../../../../resources/link', () => ({ rpc: jest.fn(), send: jest.fn(), invoke: jest.fn() }))
 
 const account = '0x1111111111111111111111111111111111111111'
 const recipient = '0x2222222222222222222222222222222222222222'
@@ -127,6 +127,145 @@ beforeEach(() => {
   resolveSendRecipient.mockReset()
   link.send.mockReset()
   link.rpc.mockReset()
+  link.invoke.mockReset()
+})
+
+it('opens Privacy Pools without a public balance and sends the Base USDC quote to payment review', async () => {
+  const unlocked = {
+    supported: true,
+    unlocked: true,
+    synced: true,
+    balances: [{ asset: 'USDC', available: '60', availableInOnePayment: '42', pending: '12', rejected: '0' }],
+    recoverable: [],
+    sharesToRedeem: '0',
+    relay: 'idle'
+  }
+  const price = {
+    id: maxRequestId,
+    purpose: 'send',
+    asset: 'USDC',
+    receiveAmount: '15',
+    fee: '0.5',
+    total: '15.5',
+    recipient,
+    expiresAt: Date.now() + 60000,
+    publicLinkRisk: true
+  }
+  let opened = false
+  link.invoke.mockImplementation(async (channel, request) => {
+    if (channel === 'privacyPools:view') return { ...unlocked, unlocked: opened, synced: opened }
+    if (request.action === 'quote') return { success: true, view: unlocked, quote: price }
+    if (request.action === 'confirm') return { success: true, view: unlocked, hash: `0x${'1'.repeat(64)}` }
+    if (request.action === 'open') opened = true
+    return { success: true, view: unlocked }
+  })
+  renderSend((state) => {
+    state.main.balances = {}
+    state.main.addressBook[recipient] = {
+      address: recipient,
+      name: 'Garden Friend',
+      note: '',
+      provenance: { status: 'saved' },
+      createdAt: 1,
+      updatedAt: 1
+    }
+    return state
+  })
+
+  const sendMode = screen.getByRole('group', { name: 'Send mode' })
+  fireEvent.click(within(sendMode).getByRole('button', { name: 'Privacy Pools' }))
+  fireEvent.change(screen.getByLabelText('Network'), { target: { value: '8453' } })
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Open shielded balance' }).disabled).toBe(false)
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Open shielded balance' }))
+  expect(await screen.findByText('12 USDC pending screening')).toBeTruthy()
+  fireEvent.click(
+    within(screen.getByRole('group', { name: 'Send mode' })).getByRole('button', { name: 'Send' })
+  )
+  fireEvent.click(
+    within(screen.getByRole('group', { name: 'Send mode' })).getByRole('button', { name: 'Privacy Pools' })
+  )
+  expect(screen.getByLabelText('Network').value).toBe('8453')
+  await screen.findByText('12 USDC pending screening')
+  expect(screen.queryByLabelText('Recipient address')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Private Send' }))
+  expect(screen.queryByText('12 USDC pending screening')).toBeNull()
+  expect(screen.queryByRole('group', { name: 'Send mode' })).toBeNull()
+  expect(screen.getByText('Up to 42 USDC per payment before fees')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Choose an asset' }))
+  fireEvent.click(screen.getByRole('button', { name: /USDC/ }))
+  fireEvent.change(screen.getByLabelText('Recipient amount'), { target: { value: '15' } })
+  fireEvent.change(screen.getByLabelText('Recipient address'), { target: { value: 'garden.eth' } })
+  expect(screen.getByRole('alert').textContent).toBe('Enter a valid 0x address or choose a saved recipient.')
+  fireEvent.click(screen.getByRole('button', { name: 'Choose recipient' }))
+  fireEvent.click(screen.getByRole('button', { name: /Garden Friend/ }))
+  expect(resolveSendRecipient).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Balance' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Private Send' }))
+  expect(screen.getByLabelText('Recipient amount').value).toBe('15')
+  expect(screen.getByLabelText('Recipient address').value).toBe(recipient)
+  fireEvent.click(screen.getByRole('button', { name: 'Review payment' }))
+
+  expect(link.invoke).toHaveBeenCalledWith('privacyPools:action', {
+    action: 'quote',
+    account,
+    chainId: 8453,
+    purpose: 'send',
+    asset: 'USDC',
+    amount: '15',
+    recipient
+  })
+  expect(await screen.findByText(/Transaction confirmed/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Confirm private send' })).toBeNull()
+  expect(link.invoke).toHaveBeenCalledWith('privacyPools:action', {
+    action: 'confirm',
+    account,
+    chainId: 8453,
+    quoteId: price.id
+  })
+})
+
+it('keeps public recovery available when the previous payment record is unreadable', async () => {
+  const view = {
+    supported: true,
+    unlocked: true,
+    synced: true,
+    balances: [],
+    sharesToRedeem: '0',
+    relay: 'unreadable',
+    recoverable: [
+      { id: retainedRequestId, asset: 'ETH', amount: '0.05', createdAt: null, reference: '11aa22bb' }
+    ]
+  }
+  link.invoke.mockImplementation(async (channel) =>
+    channel === 'privacyPools:view'
+      ? view
+      : {
+          success: true,
+          view,
+          hash: `0x${'1'.repeat(64)}`
+        }
+  )
+  renderSend()
+  const sendMode = screen.getByRole('group', { name: 'Send mode' })
+  fireEvent.click(within(sendMode).getByRole('button', { name: 'Privacy Pools' }))
+  fireEvent.change(screen.getByLabelText('Network'), { target: { value: '1' } })
+  await screen.findByText(/could not read the previous payment record/)
+  const actions = within(screen.getByRole('group', { name: 'Privacy Pools action' }))
+  expect(screen.getByRole('button', { name: 'Shield' }).disabled).toBe(true)
+  expect(actions.getByRole('button', { name: 'Unshield' }).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Recover funds' }))
+  expect(screen.getByLabelText('Deposit to recover').value).toBe(retainedRequestId)
+  fireEvent.click(screen.getByRole('button', { name: 'Review public recovery' }))
+
+  expect(await screen.findByText(/Transaction confirmed/)).toBeTruthy()
+  expect(link.invoke).toHaveBeenCalledWith('privacyPools:action', {
+    action: 'recover',
+    account,
+    chainId: 1,
+    noteId: retainedRequestId
+  })
 })
 
 it('defers the network fee to authoritative request review', () => {

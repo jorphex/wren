@@ -38,6 +38,7 @@ export const requestPreviewSummary = (requests = []) => {
 }
 
 const requestPreviewTitle = (request) => {
+  if (request?.type === 'signTypedData' && request.context?.privacyPoolsKey) return 'Unlock shielded balance'
   const titles = {
     access: 'Account access',
     addChain: 'Add network',

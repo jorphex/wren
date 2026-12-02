@@ -8,6 +8,7 @@ const options = [
   ['artwork', 'Remote artwork', 'CoinGecko'],
   ['contractLookups', 'Contract names and decoding', 'Sourcify and Etherscan'],
   ['earn', 'Earn vault data', 'Yearn. Existing positions and exits stay available.'],
+  ['privacyPools', 'Privacy Pools', 'Pool screening, relayed payments, and proof downloads.'],
   ['ipfs', 'IPFS token metadata', 'IPFS gateway or Kubo'],
   ['offchainEns', 'Off-chain ENS', 'Gateways used by some ENS names'],
   ['updates', 'Automatic update checks', 'GitHub'],

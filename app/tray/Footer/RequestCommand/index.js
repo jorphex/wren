@@ -883,6 +883,11 @@ export class RequestCommand extends React.Component {
     if (status === 'declined') return this.declinedStatus(false, req.notice)
 
     const requiredApproval = getRequiredRequestApproval(req)
+    const signLabel = req.context?.privacyPoolsKey
+      ? 'Unlock balance'
+      : req.type === 'signErc20Permit'
+        ? 'Sign approval'
+        : 'Sign message'
 
     return (
       <div>
@@ -961,13 +966,7 @@ export class RequestCommand extends React.Component {
                 }}
               >
                 <span className='requestSignButton _txButton'>
-                  <span>
-                    {this.state.requestActionPending
-                      ? 'Preparing'
-                      : req.type === 'signErc20Permit'
-                        ? 'Sign approval'
-                        : 'Sign message'}
-                  </span>
+                  <span>{this.state.requestActionPending ? 'Preparing' : signLabel}</span>
                 </span>
               </button>
             </div>

@@ -124,6 +124,14 @@ const RISK_MESSAGES = {
 const displayKey = (key) => key.replace(/([A-Z])/g, ' $1').trim()
 
 export const getTypedDataReviewPresentation = (context = {}, typedMessage = {}) => {
+  if (context.privacyPoolsKey) {
+    return {
+      eyebrow: 'Privacy Pools',
+      title: 'Unlock shielded balance',
+      help: 'This signature opens your shielded balance on this device. Signing is free.',
+      status: 'Privacy Pools key derivation'
+    }
+  }
   if (context.permit2) {
     const allowance = context.permit2.kind === 'allowance'
     return {
@@ -166,6 +174,7 @@ const TypedDataReviewSummary = ({ context, typedMessage, originName, chainName }
       <div className='typedDataReviewSummary'>
         <div className='typedDataReviewSummaryMain'>
           <div className='typedDataReviewTitle'>{presentation.title}</div>
+          {context?.privacyPoolsKey ? <p>{presentation.help}</p> : null}
         </div>
       </div>
     </>
@@ -471,7 +480,7 @@ export const SimpleTypedData = ({
   acknowledgements
 }) => {
   const { context, origin, typedMessage, type } = req
-  const hasCompleteSummary = completeAuthoritySummary(context, typedMessage)
+  const hasCompleteSummary = context?.privacyPoolsKey || completeAuthoritySummary(context, typedMessage)
   const rpcTokens = (req.signingMetadata?.tokens || []).filter(
     (token) => formatTokenBaseUnitAmount('0', token.decimals) !== undefined
   )
@@ -516,7 +525,7 @@ export const SimpleTypedData = ({
             <LegacyTypedData typedData={typedMessage.data} />
           ) : hasCompleteSummary ? (
             <details className='signingRawDisclosure'>
-              <summary>Signed data</summary>
+              <summary>{context?.privacyPoolsKey ? 'View signed data' : 'Signed data'}</summary>
               <div className='signingRawDisclosureBody'>
                 <StructuredTypedData typedData={typedMessage.data} />
               </div>

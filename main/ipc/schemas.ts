@@ -2,6 +2,12 @@ import { z } from 'zod'
 
 import type { BridgeMethod } from '../../resources/bridge/roles'
 import { ExternalServiceSchema } from '../store/state/types/externalServices'
+import {
+  PrivacyPoolActionSchema,
+  PrivacyPoolResultSchema,
+  PrivacyPoolScopeSchema,
+  PrivacyPoolViewSchema
+} from '../../resources/domain/privacyPools'
 import { ShortcutSchema as StoredShortcutSchema } from '../store/state/types/shortcuts'
 import {
   YearnCatalogResultSchema,
@@ -941,6 +947,9 @@ const invokeSchemas = {
   ]),
   'send:quoteSweep': z.tuple([SweepQuoteRequestSchema]),
   'send:queueSweep': z.tuple([SweepQueueRequestSchema]),
+  'privacyPools:view': z.tuple([PrivacyPoolScopeSchema]),
+  'privacyPools:action': z.tuple([PrivacyPoolActionSchema]),
+  'privacyPools:decidePayment': z.tuple([z.uuid(), z.boolean()]),
   'send:resolveRecipient': z.tuple([z.string().trim().min(1).max(255)]),
   'tokens:find': z.tuple([TokenDiscoveryScopeSchema, DiscoveryPageSchema]),
   'tokens:trackDiscovered': z.tuple([TokenDiscoveryScopeSchema, AddressSchema]),
@@ -1196,6 +1205,9 @@ const invokeResultSchemas = {
     z.object({ success: z.literal(false), error: z.string().min(1).max(240) }).strict()
   ]),
   'yearn:getCatalog': YearnCatalogResultSchema,
+  'privacyPools:view': PrivacyPoolViewSchema,
+  'privacyPools:action': PrivacyPoolResultSchema,
+  'privacyPools:decidePayment': z.boolean(),
   'yearn:getPositions': YearnPositionsResultSchema,
   'yearn:hasPositions': z.boolean(),
   'yearn:getWorkflows': YearnWorkflowListResultSchema,

@@ -24,6 +24,8 @@ import { projectRecentRecipients } from '../../../resources/domain/recentRecipie
 import { isNetworkConnected } from '../../../resources/utils/chains'
 import { isWatchOnlyAccountType } from '../../../resources/domain/signer'
 import { maxSendAmount, queueSend, queueSweep, quoteSweep, resolveSendRecipient } from './api'
+import PrivateSend from './PrivateSend'
+import RecipientPicker from './RecipientPicker'
 
 const COPY = Object.freeze({
   accountChanged: 'The selected account changed. Re-check the recipient and amount before trying again.',
@@ -55,9 +57,6 @@ const COPY = Object.freeze({
   assetsDisconnected: 'Asset networks unavailable',
   assetsDisconnectedCopy: 'Reconnect the networks holding these assets before sending.',
   noAssetsFound: 'No assets found',
-  noContacts: 'No matching accounts or contacts.',
-  noRecipients: 'No matching accounts, contacts, or recent recipients.',
-  activeAccounts: 'Active accounts',
   activeWrenAccount: 'Active Wren account',
   primaryDisabled: 'Enter send details',
   primaryReady: 'Review send',
@@ -74,11 +73,7 @@ const COPY = Object.freeze({
   recipientResolved: 'Unsaved address',
   recipientResolving: 'Checking address…',
   reviewFee: 'Wren estimates gas before anything is signed.',
-  savedContacts: 'Saved contacts',
-  recentRecipients: 'Recent recipients',
-  recentRecipientContext: 'Previously used on this device',
   recentRecipientSource: 'Recent recipient',
-  searchContacts: 'Search accounts, contacts, and recent recipients',
   searchAssets: 'Search assets',
   confirmedBody: '',
   confirmedHeading: 'Transaction confirmed',
@@ -188,7 +183,6 @@ export class Send extends React.Component {
       amount: '',
       copyStatus: '',
       assetFilter: '',
-      contactFilter: '',
       queueError: '',
       queueing: false,
       maxQuote: null,
@@ -248,7 +242,6 @@ export class Send extends React.Component {
     this.setState({
       amount: '',
       copyStatus: '',
-      contactFilter: '',
       queueError: '',
       queueing: false,
       maxQuote: null,
@@ -1012,151 +1005,19 @@ export class Send extends React.Component {
   }
 
   renderContactPicker() {
-    const filter = this.state.contactFilter.trim().toLowerCase()
-    const allAccounts = Object.values(this.store('main.accounts') || {}).filter(
-      ({ status = 'ok' }) => status === 'ok'
-    )
-    const accounts = allAccounts
-      .filter(({ address = '', ensName = '', id = '', name = '' }) => {
-        return !filter
-          ? true
-          : [address, ensName, id, name].some(
-              (value) => typeof value === 'string' && value.toLowerCase().includes(filter)
-            )
-      })
-      .sort((left, right) =>
-        (left.ensName || left.name || left.address || left.id).localeCompare(
-          right.ensName || right.name || right.address || right.id
-        )
-      )
-    const contacts = Object.values(this.store('main.addressBook') || {})
-      .filter(({ address = '', name = '', note = '' }) =>
-        !filter ? true : [address, name, note].some((value) => value.toLowerCase().includes(filter))
-      )
-      .sort((left, right) => left.name.localeCompare(right.name) || left.address.localeCompare(right.address))
-    const hiddenRecentAddresses = new Set([
-      ...allAccounts.flatMap(({ address, id }) =>
-        [address, id].filter((value) => typeof value === 'string').map((value) => value.toLowerCase())
-      ),
-      ...Object.values(this.store('main.addressBook') || {}).map(({ address }) => address.toLowerCase())
-    ])
-    const recentRecipients = this.store('main.rememberRecentRecipients')
-      ? projectRecentRecipients(this.store('main.recentRecipientUses') || [])
-          .filter(({ address }) => !hiddenRecentAddresses.has(address))
-          .filter(({ address }) => !filter || address.includes(filter))
-          .slice(0, 10)
-      : []
-    const noMatches = !accounts.length && !contacts.length && !recentRecipients.length
-
     return (
-      <section className='sendPicker sendContactPicker cardShow' aria-label={COPY.chooseAContact}>
-        <div className='sendPickerSearch wrenInputGroup'>
-          <Icon name='search' size={15} />
-          <input
-            autoFocus
-            aria-label='Search recipients'
-            className='wrenInput'
-            onChange={(event) => this.setState({ contactFilter: event.target.value })}
-            placeholder={COPY.searchContacts}
-            value={this.state.contactFilter}
-          />
-        </div>
-        <div className='sendContactList'>
-          {accounts.length ? (
-            <div className='sendPickerSection'>
-              <h3>{COPY.activeAccounts}</h3>
-              {accounts.map((account) => {
-                const address = account.address || account.id
-                const current =
-                  (account.id || address).toLowerCase() ===
-                  (this.store('selected.current') || '').toLowerCase()
-                return (
-                  <button
-                    className='sendContactOption'
-                    key={`account:${account.id || address}`}
-                    onClick={() => {
-                      this.updateRecipient(address)
-                      this.setState({ contactFilter: '' })
-                      this.closePicker()
-                    }}
-                    type='button'
-                  >
-                    <span className='sendContactIcon' aria-hidden='true'>
-                      <Icon name='accounts' size={17} />
-                    </span>
-                    <span className='sendContactIdentity'>
-                      <strong>{account.ensName || account.name || 'Account'}</strong>
-                      <code>{address}</code>
-                    </span>
-                    <span className='sendContactContext'>
-                      {current ? COPY.currentAccount : COPY.activeWrenAccount}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          ) : null}
-          {contacts.length ? (
-            <div className='sendPickerSection'>
-              <h3 className='sendPickerSectionTitle'>{COPY.savedContacts}</h3>
-              {contacts.map((contact) => (
-                <button
-                  className='sendContactOption'
-                  key={contact.address.toLowerCase()}
-                  onClick={() => {
-                    this.updateRecipient(contact.address)
-                    this.setState({ contactFilter: '' })
-                    this.closePicker()
-                  }}
-                  type='button'
-                >
-                  <span className='sendContactIcon' aria-hidden='true'>
-                    <Icon name='contacts' size={17} />
-                  </span>
-                  <span className='sendContactIdentity'>
-                    <strong>{contact.name}</strong>
-                    <code>{contact.address}</code>
-                  </span>
-                  <span className='sendContactContext'>
-                    {contact.provenance.status === 'verified-out-of-band' ? 'Checked outside Wren' : 'Saved'}
-                  </span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {recentRecipients.length ? (
-            <div className='sendPickerSection sendRecentRecipients' aria-labelledby='send-recent-title'>
-              <h3 id='send-recent-title'>{COPY.recentRecipients}</h3>
-              {recentRecipients.map(({ address }) => (
-                <button
-                  className='sendContactOption'
-                  key={`recent:${address}`}
-                  onClick={() => {
-                    this.updateRecipient(address, COPY.recentRecipientSource)
-                    this.setState({ contactFilter: '' })
-                    this.closePicker()
-                  }}
-                  type='button'
-                >
-                  <span className='sendContactIcon' aria-hidden='true'>
-                    <Icon name='send' size={17} />
-                  </span>
-                  <span className='sendContactIdentity'>
-                    <strong>Recent recipient</strong>
-                    <code>{address}</code>
-                  </span>
-                  <span className='sendContactContext'>{COPY.recentRecipientContext}</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {noMatches ? (
-            <div className='sendPickerEmpty'>
-              {this.store('main.rememberRecentRecipients') ? COPY.noRecipients : COPY.noContacts}
-            </div>
-          ) : null}
-        </div>
-      </section>
+      <RecipientPicker
+        accounts={Object.values(this.store('main.accounts') || {})}
+        addressBook={this.store('main.addressBook') || {}}
+        currentAccount={this.store('selected.current') || ''}
+        key={this.store('selected.current')}
+        rememberRecentRecipients={this.store('main.rememberRecentRecipients')}
+        recentRecipientUses={this.store('main.recentRecipientUses')}
+        onSelect={(address, fallbackSource) => {
+          this.updateRecipient(address, fallbackSource)
+          this.closePicker()
+        }}
+      />
     )
   }
 
@@ -1700,6 +1561,29 @@ export class Send extends React.Component {
     )
   }
 
+  renderModeSwitch(context, disabled = false) {
+    const modes = [
+      ['send', 'Send'],
+      ['sweep', 'Sweep assets']
+    ]
+    if (['seed', 'ring'].includes(context.account?.lastSignerType)) modes.push(['private', 'Privacy Pools'])
+    return (
+      <div aria-label='Send mode' className='sendModeSwitch wrenSegmented wrenInsetChoices' role='group'>
+        {modes.map(([mode, label]) => (
+          <button
+            aria-pressed={this.state.mode === mode}
+            disabled={disabled}
+            key={mode}
+            onClick={() => this.setMode(mode, context)}
+            type='button'
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    )
+  }
+
   render() {
     const context = this.getContext()
     const { account, assets, balanceError, scanning, selected, unavailableAssets } = context
@@ -1709,6 +1593,28 @@ export class Send extends React.Component {
 
     if (this.state.requestId) {
       return this.renderRequestState(this.requestForState())
+    }
+
+    const canOpenPools = ['seed', 'ring'].includes(account?.lastSignerType)
+    if (account && this.state.mode === 'private') {
+      const signer = this.store('main.signers', account.signer || '')
+      return canOpenPools ? (
+        <PrivateSend
+          account={account}
+          accounts={Object.values(this.store('main.accounts') || {})}
+          addressBook={this.store('main.addressBook') || {}}
+          hideBalances={this.store('selected.hideBalances')}
+          key={`${account.id}:${account.signer}:${signer?.status}`}
+          networks={this.store('main.networks.ethereum')}
+          renderSendMode={(disabled) => this.renderModeSwitch(context, disabled)}
+          services={externalServiceEnabled(this.store('main.externalServices'), 'privacyPools')}
+        />
+      ) : (
+        <div className='sendComposer cardShow'>
+          {this.renderModeSwitch(context)}
+          <div className='sendLedger'>Select a Wren software signer to use Privacy Pools.</div>
+        </div>
+      )
     }
 
     if (!account || !assets.length) {
@@ -1730,7 +1636,7 @@ export class Send extends React.Component {
             : unavailableAssets
               ? COPY.assetsDisconnectedCopy
               : COPY.noAssetsCopy
-      return (
+      const emptyState = (
         <div className='sendUnavailable'>
           <WrenEmptyState
             copy={unavailableCopy}
@@ -1740,6 +1646,14 @@ export class Send extends React.Component {
             transparentImage={true}
           />
         </div>
+      )
+      return canOpenPools ? (
+        <div className='sendComposer cardShow'>
+          {this.renderModeSwitch(context)}
+          <div className='sendLedger'>{emptyState}</div>
+        </div>
+      ) : (
+        emptyState
       )
     }
     if (!selected && this.state.mode === 'send') {
@@ -1785,24 +1699,7 @@ export class Send extends React.Component {
           this.state.mode === 'sweep' ? this.reviewSweep(event, context) : this.submit(event, context)
         }
       >
-        <div aria-label='Send mode' className='sendModeSwitch wrenSegmented wrenInsetChoices' role='group'>
-          <button
-            aria-pressed={this.state.mode === 'send'}
-            disabled={derivationBusy || this.state.queueing}
-            onClick={() => this.setMode('send', context)}
-            type='button'
-          >
-            Send
-          </button>
-          <button
-            aria-pressed={this.state.mode === 'sweep'}
-            disabled={derivationBusy || this.state.queueing}
-            onClick={() => this.setMode('sweep', context)}
-            type='button'
-          >
-            Sweep assets
-          </button>
-        </div>
+        {this.renderModeSwitch(context, derivationBusy || this.state.queueing)}
         <div className='sendSourceAccount'>
           <span className='sendRowLabel'>From</span>
           <strong>{account.ensName || account.name || COPY.currentAccount}</strong>
@@ -1860,7 +1757,6 @@ export class Send extends React.Component {
                 disabled={derivationBusy || this.state.queueing || this.state.sweepReview}
                 ref={this.contactTriggerRef}
                 onClick={() => {
-                  this.setState({ contactFilter: '' })
                   this.openPicker('contactPicker', COPY.chooseAContact)
                 }}
                 type='button'

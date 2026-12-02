@@ -17,16 +17,30 @@ export function dashboardDocument({ sender, senderFrame }: IpcMainInvokeEvent) {
   return document
 }
 
-export async function confirmDashboardAction(
+export async function reviewDashboardAction(
   event: IpcMainInvokeEvent,
   parent: BrowserWindow | undefined,
-  action: { message: string; detail: string; confirm: string }
+  review: (parent: BrowserWindow) => Promise<boolean>
 ) {
   const document = dashboardDocument(event)
   if (confirming || !document || !parent || parent.isDestroyed()) return false
   confirming = true
   try {
-    const result = await dialog.showMessageBox(parent, {
+    return (await review(parent)) && !parent.isDestroyed() && dashboardDocument(event) === document
+  } catch {
+    return false
+  } finally {
+    confirming = false
+  }
+}
+
+export function confirmDashboardAction(
+  event: IpcMainInvokeEvent,
+  parent: BrowserWindow | undefined,
+  action: { message: string; detail: string; confirm: string }
+) {
+  return reviewDashboardAction(event, parent, async (window) => {
+    const result = await dialog.showMessageBox(window, {
       type: 'warning',
       title: 'Wren',
       message: action.message,
@@ -36,10 +50,6 @@ export async function confirmDashboardAction(
       defaultId: 0,
       noLink: true
     })
-    return result.response === 1 && !parent.isDestroyed() && dashboardDocument(event) === document
-  } catch {
-    return false
-  } finally {
-    confirming = false
-  }
+    return result.response === 1
+  })
 }

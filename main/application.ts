@@ -28,6 +28,7 @@ import {
   showUnhandledExceptionDialog
 } from './windows/dialog'
 import { confirmDashboardAction, dashboardDocument } from './windows/dialog/dashboardConsent'
+import { confirmPrivacyPayment, decidePrivacyPayment } from './windows/dialog/privacyPayment'
 import { openContractVerificationResult, openExternal } from './windows/window'
 import { openBlockExplorer } from './windows/explorer'
 import Erc20Contract from './contracts/erc20'
@@ -727,6 +728,17 @@ handleRenderer('yearn:revokeWorkflow', async (e, request) => yearnMutation(() =>
 handleRenderer('send:resolveRecipient', async (e, value) => send.resolveRecipient(value))
 handleRenderer('send:maxAmount', async (e, request) => send.maxAmount(request))
 handleRenderer('send:queue', async (e, draft) => send.queue(draft))
+handleRenderer('privacyPools:view', async (_event, scope) =>
+  (await import('./privacyPools')).privacyPoolsView(scope)
+)
+handleRenderer('privacyPools:action', async (event, action) =>
+  (await import('./privacyPools')).privacyPoolsAction(action, (quote, signal) =>
+    confirmPrivacyPayment(event, windows.dashboardDialogParent(event.sender), action.chainId, quote, signal)
+  )
+)
+handleRenderer('privacyPools:decidePayment', (event, quoteId, approved) =>
+  decidePrivacyPayment(event, quoteId, approved)
+)
 handleRenderer('send:quoteSweep', async (e, request) => {
   try {
     return { success: true as const, ...(await provider.quoteSweep(request)) }

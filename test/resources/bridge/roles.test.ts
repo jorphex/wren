@@ -54,6 +54,14 @@ test('limits Activity history actions to the tray renderer', () => {
   }
 })
 
+test('separates the dashboard payout draft from the wallet panel decision', () => {
+  expect(hasRendererCapability('dash', 'invoke', ['privacyPools:action'])).toBe(true)
+  expect(hasRendererCapability('tray', 'invoke', ['privacyPools:action'])).toBe(false)
+  expect(hasRendererCapability('tray', 'invoke', ['privacyPools:decidePayment'])).toBe(true)
+  expect(hasRendererCapability('dash', 'invoke', ['privacyPools:decidePayment'])).toBe(false)
+  expect(hasRendererCapability('onboard', 'invoke', ['privacyPools:decidePayment'])).toBe(false)
+})
+
 test('limits generated-wallet secret lifecycle RPCs to the dashboard role', () => {
   for (const method of [
     'reserveGeneratedWallet',

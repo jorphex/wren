@@ -7,10 +7,12 @@ import DialogSurface from '../../../resources/Components/DialogSurface'
 import link from '../../../resources/link'
 import { estimateMaxFeeUSD, gasFeeWarningDetails } from '../../../resources/domain/transaction/feeWarning'
 import { externalServiceEnabled } from '../../../resources/domain/externalServices'
+import { resolveLocalAddressIdentity } from '../../../resources/domain/addressBook/identity'
 import { capitalize } from '../../../resources/utils'
 import wrenIcon from '../../../asset/brand/exports/app/wren-app-icon-512.png'
 import ExtensionConnectNotification from './ExtensionConnect'
 import NativeConnectNotification from './NativeConnect'
+import PrivacyPaymentReview from './PrivacyPaymentReview'
 import { WREN_LICENSE_URL, WREN_SUPPORT_URL } from '../../../resources/constants'
 import {
   EXTENSION_OWNER_PREFIX,
@@ -566,7 +568,22 @@ export class Notify extends React.Component {
   render() {
     const notify = this.store('view.notify')
 
-    if (notify === 'mainnet') {
+    if (notify === 'privacyPoolPayment') {
+      const { chainId, quote } = this.store('view.notifyData')
+      const recipientIdentity = resolveLocalAddressIdentity(
+        this.store('main.addressBook'),
+        this.store('main.accounts'),
+        quote.recipient
+      )
+      return (
+        <PrivacyPaymentReview
+          key={quote.id}
+          chainId={chainId}
+          quote={quote}
+          recipientIdentity={recipientIdentity}
+        />
+      )
+    } else if (notify === 'mainnet') {
       return this.renderDialog(this.mainnet())
     } else if (notify === 'betaDisclosure') {
       return this.renderDialog(this.betaDisclosure(), false)

@@ -44,7 +44,8 @@ const trayOnlyInvokeChannels = new Set([
   'activity:clear',
   'activity:details',
   'activity:history',
-  'approvals:history'
+  'approvals:history',
+  'privacyPools:decidePayment'
 ])
 
 const dashboardOnlyRpcMethods = new Set([
@@ -94,6 +95,7 @@ export const hasRendererCapability = (
       channel.startsWith('signers:') ||
       channel.startsWith('deployment:') ||
       channel.startsWith('inspector:') ||
+      channel.startsWith('privacyPools:') ||
       channel.startsWith('send:'))
   ) {
     return rendererRole === 'dash'

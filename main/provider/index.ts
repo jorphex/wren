@@ -5,6 +5,7 @@ import { v4 as uuid } from 'uuid'
 import { isAddress, keccak256 } from 'ethers'
 import { recoverTypedSignature, SignTypedDataVersion } from '@metamask/eth-sig-util'
 import { addHexPrefix, intToHex } from '@ethereumjs/util'
+import { isPoolKeyPayload } from '../privacyPools/key'
 
 import store from '../store'
 import { requireStoreAction } from '../store/action'
@@ -2489,7 +2490,8 @@ export class Provider extends EventEmitter {
     rawPayload: RPC.SignTypedData.Request,
     version: SignTypedDataVersion | undefined,
     targetChain: Chain,
-    res: RPCRequestCallback
+    res: RPCRequestCallback,
+    poolKeyRequest = false
   ) {
     // ensure param order is [address, data, ...] regardless of version
     if (!Array.isArray(rawPayload.params)) {
@@ -2536,6 +2538,14 @@ export class Provider extends EventEmitter {
     }
     version = typedMessage.version
 
+    const poolKey = isPoolKeyPayload(from, typedMessage)
+    if (
+      poolKeyRequest !== poolKey ||
+      (poolKey && payload._origin !== originIdForName(WREN_INTERNAL_ORIGIN))
+    ) {
+      return resError({ code: 4100, message: 'Unlock the shielded balance from Wren' }, payload, res)
+    }
+
     const targetAccount = accounts.get(from.toLowerCase())
 
     if (!targetAccount) {
@@ -2571,6 +2581,7 @@ export class Provider extends EventEmitter {
     }
 
     const context = getTypedDataContext(typedMessage, targetChain.id)
+    if (poolKey) context.privacyPoolsKey = true
     if (context.eip3009 && context.eip3009.authorizer.toLowerCase() !== targetAccount.address.toLowerCase()) {
       return resError(
         { code: -32602, message: 'Invalid params: authorization owner does not match signing address' },

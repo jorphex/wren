@@ -3,6 +3,7 @@ export const externalServices = [
   'artwork',
   'contractLookups',
   'earn',
+  'privacyPools',
   'ipfs',
   'offchainEns',
   'updates',

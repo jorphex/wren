@@ -26,6 +26,7 @@ import { ApprovalType } from '../../../resources/constants'
 import { bindRequestSignal } from '../../../main/provider/requestSignal'
 import { cancelDisabledExternalRequests } from '../../../main/externalServices'
 import { createAccountPermission } from '../../../main/provider/permissions'
+import { poolKeyPayload } from '../../../main/privacyPools/key'
 import {
   FRAME_SEND_ORIGIN,
   WREN_DEPLOY_ORIGIN,
@@ -5191,6 +5192,45 @@ describe('#send', () => {
       send({ method: 'eth_signTypedData', params })
 
       verifyRequest(SignTypedDataVersion.V4, typedData)
+    })
+
+    it.each(['eth_signTypedData', 'eth_signTypedData_v3', 'eth_signTypedData_v4'])(
+      'rejects a dapp request for the Privacy Pools key through %s',
+      (method) => {
+        store.set('main.permissions', address, { [defaultOriginId]: grant() })
+        const response = jest.fn()
+        const payload = poolKeyPayload(address)
+        send({ method, params: [JSON.stringify({ ...payload, ignored: 'extra data' }), address] }, response)
+
+        expect(response).toHaveBeenCalledWith(
+          expect.objectContaining({ error: expect.objectContaining({ code: 4100 }) })
+        )
+        expect(accountRequests).toHaveLength(0)
+      }
+    )
+
+    it('opens the Privacy Pools review through the trusted wallet path', () => {
+      const data = poolKeyPayload(address)
+      provider.signTypedData(
+        {
+          id: 1,
+          jsonrpc: '2.0',
+          method: 'eth_signTypedData_v4',
+          _origin: originIdForName(WREN_INTERNAL_ORIGIN),
+          params: [address, data]
+        },
+        SignTypedDataVersion.V4,
+        { type: 'ethereum', id: 1 },
+        jest.fn(),
+        true
+      )
+
+      expect(accountRequests).toHaveLength(1)
+      expect(accountRequests[0]).toMatchObject({
+        type: 'signTypedData',
+        account: address,
+        context: { privacyPoolsKey: true }
+      })
     })
 
     it('creates a main-owned EIP-2612 permit request with approval state', () => {

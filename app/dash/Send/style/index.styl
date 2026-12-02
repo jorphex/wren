@@ -1344,3 +1344,94 @@ button.sendSweepSelectAll.wrenControl
 
   .sendFeeValue
     grid-row 1
+
+.sendComposer.privateSend
+  .sendContactPicker
+    min-height 0
+    overflow-y auto
+
+  p.sendRowHint, .sendRecipientFeedback
+    white-space normal
+    overflow-wrap anywhere
+
+  .sendAssetList
+    flex none
+    margin-top 0
+
+  .sendFeeRow
+    grid-template-columns minmax(0, 1fr) minmax(0, 2fr)
+    align-items center
+
+    .dropdown
+      width 100%
+      min-width 0
+
+    &.privateSendRecoveryRow
+      grid-template-columns auto minmax(0, 1fr)
+
+  .privateSendHeader, .privateSendBalanceHeading, .privateSendManagement, .privateSendActions
+    display flex
+    align-items center
+    gap var(--wren-space-3)
+
+  .privateSendHeader
+    flex none
+    margin 0 24px
+    padding-block var(--wren-space-2)
+
+    h2
+      flex 1
+      margin 0
+      font-size var(--wren-type-body)
+      outline none
+
+  .privateSendBalanceHeading, .privateSendManagement
+    justify-content space-between
+    flex-wrap wrap
+
+  .privateSendBalanceHeading .dropdown
+    min-width 108px
+
+  .privateSendBalanceRow
+    grid-template-columns 36px minmax(0, 1fr) minmax(0, auto)
+    cursor default
+
+    &:hover
+      background transparent
+
+    .sendAssetIdentity > span, .sendAssetBalance > strong
+      white-space normal
+      overflow-wrap anywhere
+
+  .privateSendBalanceStatus
+    margin 0
+    padding var(--wren-space-4) var(--wren-space-3)
+    color var(--wren-text-secondary)
+    font-size var(--wren-type-small)
+
+  .privateSendChoices
+    display grid
+    grid-template-columns repeat(2, minmax(0, 1fr))
+    gap var(--wren-space-3)
+
+  .privateSendActions
+    flex-wrap wrap
+
+    > p
+      margin 0
+
+  .sendLedger > p, .privateSendReceipt
+    margin-block 0
+
+  details
+    color var(--wren-text-secondary)
+    font-size var(--wren-type-small)
+
+    summary
+      cursor pointer
+
+    code
+      overflow-wrap anywhere
+
+  .privateSendReceipt
+    color var(--wren-success)

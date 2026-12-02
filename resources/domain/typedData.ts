@@ -70,6 +70,7 @@ export interface TypedDataContext {
   risks: TypedDataRisk[]
   permit2?: Permit2Authority
   eip3009?: Eip3009Authorization
+  privacyPoolsKey?: true
 }
 
 interface UnknownRecord extends Record<string, unknown> {

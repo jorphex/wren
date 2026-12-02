@@ -195,6 +195,8 @@ Configured RPCs and signer connections stay available.
 | Purpose                 | Service                   | Shared data                                                        |
 | ----------------------- | ------------------------- | ------------------------------------------------------------------ |
 | EVM RPC                 | PublicNode                | IP address, queries, calldata, and submitted transactions          |
+| Privacy Pools           | 0xbow                     | IP address, chain queries, and relayed payout details              |
+| Pool proof files        | Pinata or IPFS.io         | IP address and the requested circuit content ID                    |
 | USD prices              | DefiLlama; GeckoTerminal  | IP address, network and token IDs; no wallet address               |
 | IPFS token metadata     | IPFS.io or custom gateway | IP address and the requested content ID and path                   |
 | Earn catalog            | Yearn Kong                | A fixed catalog request; no account data                           |
@@ -204,6 +206,11 @@ Configured RPCs and signer connections stay available.
 | Off-chain ENS           | Resolver's gateway        | IP address and name or address lookup                              |
 | Desktop updates         | GitHub                    | IP address and release requests                                    |
 | Trezor                  | Suite Desktop, local      | Selected device, address paths, messages and proposed transactions |
+
+Privacy Pools uses the configured RPC for public deposits, note discovery, and
+public recovery. With external services paused, recovery uses the proof files
+cached on this device. A profile without cached proof files needs one download
+with services enabled. Opening with services paused may require an archive RPC.
 
 GeckoTerminal supplies Robinhood Chain prices and fills missing quotes on supported
 networks. Lookups run from the desktop and resume after rate limits. Previous
