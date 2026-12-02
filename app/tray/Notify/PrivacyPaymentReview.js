@@ -34,34 +34,36 @@ export default function PrivacyPaymentReview({ chainId, quote, recipientIdentity
         <h2 className='signingReviewTitle' id='wren-notify-title'>
           {title}
         </h2>
+        {quote.legacyNativeEth ? <p className='signingReviewTechnical'>Native ETH note</p> : null}
         <section className='signingPermissionCard'>
           <div className='signingPermitLimit'>
             <div>
-              <span className='signingAuthorityLabel'>Recipient gets</span>
+              <span className='signingAuthorityLabel'>
+                {quote.legacyNativeEth ? 'Recipient gets' : 'Minimum received'}
+              </span>
               <strong>{amount(quote.receiveAmount)}</strong>
             </div>
           </div>
           <ReviewAddress address={quote.recipient} label='Recipient' source={recipientIdentity} />
           <div className='signingPermissionDates'>
             <div>
-              <span className='signingAuthorityLabel'>Relayer fee</span>
+              <span className='signingAuthorityLabel'>{quote.legacyNativeEth ? 'Fee' : 'Estimated fee'}</span>
               <strong>{amount(quote.fee)}</strong>
             </div>
             <div>
-              <span className='signingAuthorityLabel'>From shielded balance</span>
+              <span className='signingAuthorityLabel'>
+                {quote.legacyNativeEth ? 'Debit' : 'Estimated debit'}
+              </span>
               <strong>{amount(quote.total)}</strong>
             </div>
           </div>
         </section>
         <p className='signingReviewTechnical'>The recipient and payout are public.</p>
         {quote.publicLinkRisk ? (
-          <p className='signingReviewTechnical'>
-            Timing or amount can make this payment easier to link to a deposit.
-          </p>
+          <p className='signingReviewTechnical'>Timing or amount may link this payout to a deposit.</p>
         ) : null}
         <ReviewDetails label='Quote details'>
           <p>Expires at {new Date(quote.expiresAt).toLocaleTimeString()}.</p>
-          {quote.asset === 'USDC' ? <p>USDC amounts use the current share conversion rate.</p> : null}
         </ReviewDetails>
       </div>
       <div className='privacyPaymentActions'>

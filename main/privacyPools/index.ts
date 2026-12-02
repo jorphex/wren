@@ -1,5 +1,6 @@
 import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { SignTypedDataVersion } from '@metamask/eth-sig-util'
 import { formatUnits, toQuantity } from 'ethers'
 import {
@@ -18,14 +19,16 @@ import store from '../store'
 import { externalAllowed, externalRequestSignal } from '../externalServices'
 import { isSignerReady, isWatchOnlyAccountType } from '../../resources/domain/signer'
 import { originIdForName, WREN_INTERNAL_ORIGIN } from '../../resources/domain/origin'
-import type {
-  PrivacyPoolAction,
-  PrivacyPoolAsset,
-  PrivacyPoolChain,
-  PrivacyPoolQuote,
-  PrivacyPoolResult,
-  PrivacyPoolView
+import {
+  privacyPoolAssets,
+  type PrivacyPoolAction,
+  type PrivacyPoolAsset,
+  type PrivacyPoolChain,
+  type PrivacyPoolQuote,
+  type PrivacyPoolResult,
+  type PrivacyPoolView
 } from '../../resources/domain/privacyPools'
+import { nativeAsset } from './deployments'
 import { poolKeyPayload } from './key'
 import { createRelayJournal, type RelayReservation } from './journal'
 import { createPoolSession } from './session'
@@ -39,14 +42,14 @@ import {
 } from './operations'
 
 const origin = originIdForName(WREN_INTERNAL_ORIGIN)
-const assets = ['ETH', 'USDC'] as const
 const empty = {
   synced: false,
   balances: [],
   recoverable: [],
-  sharesToRedeem: '0',
+  sharesToRedeem: { ETH: '0', USDC: '0' },
+  poolStats: [],
   relay: 'idle'
-} satisfies Pick<PrivacyPoolView, 'synced' | 'balances' | 'recoverable' | 'sharesToRedeem' | 'relay'>
+} satisfies Omit<PrivacyPoolView, 'supported' | 'unlocked'>
 
 type Scope = Pick<PrivacyPoolAction, 'account' | 'chainId'>
 type Context = ReturnType<typeof selection>
@@ -329,30 +332,49 @@ async function reconcile(session: Session, operation: PoolOperations) {
 async function refresh(session: Session, operation: PoolOperations) {
   assertCurrent(session)
   session.data = { ...session.data, synced: false }
+  const stats = externalAllowed('privacyPools')
+    ? Promise.race([operation.poolStatistics().catch(() => []), delay(2500, [], { ref: false })])
+    : []
   const notes = await operation.sync()
-  const quantity = async (asset: PrivacyPoolAsset, amount: bigint) =>
-    displayAmount(asset, asset === 'USDC' && amount ? await operation.redeemValue(amount) : amount)
+  const quantity = async (asset: PrivacyPoolAsset, items: Note[], single = false) => {
+    const combine = (a: bigint, b: bigint) => (single ? (a > b ? a : b) : a + b)
+    let native = 0n
+    let shares = 0n
+    for (const note of items) {
+      if (note.tokenId.toLowerCase() === nativeAsset) native = combine(native, BigInt(note.value))
+      else shares = combine(shares, BigInt(note.value))
+    }
+    const underlying = shares ? await operation.redeemValue(asset, shares) : 0n
+    return displayAmount(asset, combine(native, underlying))
+  }
   const balances = await Promise.all(
-    assets.map(async (asset) => {
+    privacyPoolAssets.map(async (asset) => {
       const held = notes.filter((note) => operation.assetFor(note) === asset)
       const approved = held.filter((note) => note.status === 'ACTIVE')
-      const sum = (items: Note[]) => items.reduce((total, note) => total + BigInt(note.value), 0n)
-      const largest = approved.reduce(
-        (max, note) => (BigInt(note.value) > max ? BigInt(note.value) : max),
-        0n
-      )
       const [available, availableInOnePayment, pending, rejected] = await Promise.all([
-        quantity(asset, sum(approved)),
-        quantity(asset, largest),
-        quantity(asset, sum(held.filter((note) => note.status === 'PENDING'))),
-        quantity(asset, sum(held.filter((note) => note.status === 'REJECTED')))
+        quantity(asset, approved),
+        quantity(asset, approved, true),
+        quantity(
+          asset,
+          held.filter((note) => note.status === 'PENDING')
+        ),
+        quantity(
+          asset,
+          held.filter((note) => note.status === 'REJECTED')
+        )
       ])
       return { asset, available, availableInOnePayment, pending, rejected }
     })
   )
+  const recoveryNotes = notes.filter(operation.recoverable)
+  const [recoveryValues, ethShares, usdcShares] = await Promise.all([
+    operation.recoveryValues(recoveryNotes),
+    operation.sharesBalance('ETH'),
+    operation.sharesBalance('USDC')
+  ])
   const recoveryIds = new Map<string, Note>()
   const recoverable: PrivacyPoolView['recoverable'] = []
-  for (const note of notes.filter(operation.recoverable)) {
+  for (const { note, value } of recoveryValues) {
     const asset = operation.assetFor(note)
     if (!asset) continue
     const id = randomUUID()
@@ -360,17 +382,18 @@ async function refresh(session: Session, operation: PoolOperations) {
     recoverable.push({
       id,
       asset,
-      amount: await quantity(asset, BigInt(note.value)),
+      amount: displayAmount(asset, value),
       createdAt: noteTimestamp(note.createdAtBlock),
       reference: hex32(note.commitment).slice(-8)
     })
   }
-  const sharesToRedeem = formatUnits(await operation.sharesBalance(), 18)
+  const sharesToRedeem = { ETH: formatUnits(ethShares, 18), USDC: formatUnits(usdcShares, 18) }
   const { relay, hash } = await reconcile(session, operation)
+  const poolStats = await stats
   assertCurrent(session)
   session.notes = notes
   session.recoveryIds = recoveryIds
-  session.data = { balances, recoverable, sharesToRedeem, relay, synced: true }
+  session.data = { balances, recoverable, sharesToRedeem, poolStats, relay, synced: true }
   return hash
 }
 
@@ -442,6 +465,9 @@ export async function privacyPoolsAction(
         session.reservation &&
         (session.reservation.commitment !== payment.reservation.commitment ||
           session.reservation.amount !== payment.reservation.amount ||
+          (session.reservation.addFeeOnTop ?? true) !== (payment.reservation.addFeeOnTop ?? true) ||
+          (session.reservation.tokenId !== undefined &&
+            session.reservation.tokenId !== payment.reservation.tokenId) ||
           session.reservation.recipient !== payment.reservation.recipient)
       ) {
         throw new PoolActionError('The previous payment remains unresolved')
@@ -480,7 +506,7 @@ export async function privacyPoolsAction(
         session.reservation = null
       }
     } else if (request.action === 'redeem') {
-      hash = await operation.redeem(request.mode)
+      hash = await operation.redeem(request.asset, request.mode)
     }
     await refresh(session, operation).catch(() => {})
     return success(hash ? { hash } : {})

@@ -1,7 +1,8 @@
 import { z } from 'zod'
 
 const PrivacyPoolChainSchema = z.union([z.literal(1), z.literal(8453)])
-export const PrivacyPoolAssetSchema = z.enum(['ETH', 'USDC'])
+export const privacyPoolAssets = ['ETH', 'USDC'] as const
+export const PrivacyPoolAssetSchema = z.enum(privacyPoolAssets)
 export type PrivacyPoolChain = z.infer<typeof PrivacyPoolChainSchema>
 export type PrivacyPoolAsset = z.infer<typeof PrivacyPoolAssetSchema>
 
@@ -28,11 +29,17 @@ export const PrivacyPoolActionSchema = z.discriminatedUnion('action', [
     purpose: z.enum(['send', 'unshield']),
     asset: PrivacyPoolAssetSchema,
     amount: PrivacyPoolAmountSchema,
-    recipient: address
+    recipient: address,
+    addFeeOnTop: z.boolean().optional()
   }),
   z.strictObject({ ...scope, action: z.literal('confirm'), quoteId: id }),
   z.strictObject({ ...scope, action: z.literal('recover'), noteId: id }),
-  z.strictObject({ ...scope, action: z.literal('redeem'), mode: z.enum(['underlying', 'aToken']) })
+  z.strictObject({
+    ...scope,
+    action: z.literal('redeem'),
+    asset: PrivacyPoolAssetSchema,
+    mode: z.enum(['underlying', 'aToken'])
+  })
 ])
 export type PrivacyPoolAction = z.infer<typeof PrivacyPoolActionSchema>
 
@@ -58,7 +65,14 @@ export const PrivacyPoolViewSchema = z.strictObject({
       reference: z.string().regex(/^[\da-f]{8}$/i)
     })
   ),
-  sharesToRedeem: PrivacyPoolAmountSchema,
+  sharesToRedeem: z.record(PrivacyPoolAssetSchema, PrivacyPoolAmountSchema),
+  poolStats: z.array(
+    z.strictObject({
+      asset: PrivacyPoolAssetSchema,
+      deposits: z.number().int().nonnegative(),
+      balance: PrivacyPoolAmountSchema
+    })
+  ),
   relay: z.enum(['idle', 'checking', 'retry', 'settled', 'unreadable'])
 })
 export type PrivacyPoolView = z.infer<typeof PrivacyPoolViewSchema>
@@ -71,6 +85,7 @@ const PrivacyPoolQuoteSchema = z.strictObject({
   receiveAmount: PrivacyPoolAmountSchema,
   fee: PrivacyPoolAmountSchema,
   total: PrivacyPoolAmountSchema,
+  legacyNativeEth: z.boolean(),
   expiresAt: z.number().int().positive(),
   publicLinkRisk: z.boolean()
 })

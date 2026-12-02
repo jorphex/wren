@@ -137,16 +137,21 @@ it('opens Privacy Pools without a public balance and sends the Base USDC quote t
     synced: true,
     balances: [{ asset: 'USDC', available: '60', availableInOnePayment: '42', pending: '12', rejected: '0' }],
     recoverable: [],
-    sharesToRedeem: '0',
+    sharesToRedeem: { ETH: '0', USDC: '0' },
+    poolStats: [
+      { asset: 'ETH', deposits: 78, balance: '0.763218455' },
+      { asset: 'USDC', deposits: 83, balance: '59719.225335' }
+    ],
     relay: 'idle'
   }
   const price = {
     id: maxRequestId,
     purpose: 'send',
     asset: 'USDC',
-    receiveAmount: '15',
+    receiveAmount: '14.5',
     fee: '0.5',
-    total: '15.5',
+    total: '15',
+    legacyNativeEth: false,
     recipient,
     expiresAt: Date.now() + 60000,
     publicLinkRisk: true
@@ -180,6 +185,12 @@ it('opens Privacy Pools without a public balance and sends the Base USDC quote t
   )
   fireEvent.click(screen.getByRole('button', { name: 'Open shielded balance' }))
   expect(await screen.findByText('12 USDC pending screening')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Shield' }))
+  expect(screen.getByText(/78 total deposits.*ETH in pool/)).toBeTruthy()
+  expect(screen.queryByRole('checkbox', { name: 'Add fee on top' })).toBeNull()
+  fireEvent.click(within(screen.getByRole('group', { name: 'Asset' })).getByRole('button', { name: 'USDC' }))
+  expect(screen.getByText(/83 total deposits.*USDC in pool/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Balance' }))
   fireEvent.click(
     within(screen.getByRole('group', { name: 'Send mode' })).getByRole('button', { name: 'Send' })
   )
@@ -192,10 +203,11 @@ it('opens Privacy Pools without a public balance and sends the Base USDC quote t
   fireEvent.click(screen.getByRole('button', { name: 'Private Send' }))
   expect(screen.queryByText('12 USDC pending screening')).toBeNull()
   expect(screen.queryByRole('group', { name: 'Send mode' })).toBeNull()
-  expect(screen.getByText('Up to 42 USDC per payment before fees')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Choose an asset' }))
-  fireEvent.click(screen.getByRole('button', { name: /USDC/ }))
+  expect(screen.getByText('42 USDC per payment incl. fee')).toBeTruthy()
   fireEvent.change(screen.getByLabelText('Recipient amount'), { target: { value: '15' } })
+  const feeOption = screen.getByRole('checkbox', { name: 'Add fee on top' })
+  expect(feeOption.checked).toBe(true)
+  fireEvent.click(feeOption)
   fireEvent.change(screen.getByLabelText('Recipient address'), { target: { value: 'garden.eth' } })
   expect(screen.getByRole('alert').textContent).toBe('Enter a valid 0x address or choose a saved recipient.')
   fireEvent.click(screen.getByRole('button', { name: 'Choose recipient' }))
@@ -203,7 +215,7 @@ it('opens Privacy Pools without a public balance and sends the Base USDC quote t
   expect(resolveSendRecipient).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Balance' }))
   fireEvent.click(screen.getByRole('button', { name: 'Private Send' }))
-  expect(screen.getByLabelText('Recipient amount').value).toBe('15')
+  expect(screen.getByLabelText('Amount including fee').value).toBe('15')
   expect(screen.getByLabelText('Recipient address').value).toBe(recipient)
   fireEvent.click(screen.getByRole('button', { name: 'Review payment' }))
 
@@ -214,7 +226,8 @@ it('opens Privacy Pools without a public balance and sends the Base USDC quote t
     purpose: 'send',
     asset: 'USDC',
     amount: '15',
-    recipient
+    recipient,
+    addFeeOnTop: false
   })
   expect(await screen.findByText(/Transaction confirmed/)).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Confirm private send' })).toBeNull()
@@ -224,6 +237,22 @@ it('opens Privacy Pools without a public balance and sends the Base USDC quote t
     chainId: 8453,
     quoteId: price.id
   })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Unshield' }))
+  expect(screen.getByRole('checkbox', { name: 'Add fee on top' }).checked).toBe(true)
+  fireEvent.change(screen.getByLabelText('Recipient amount'), { target: { value: '15' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Review payment' }))
+  expect(link.invoke).toHaveBeenCalledWith('privacyPools:action', {
+    action: 'quote',
+    account,
+    chainId: 8453,
+    purpose: 'unshield',
+    asset: 'USDC',
+    amount: '15',
+    recipient: account,
+    addFeeOnTop: true
+  })
+  expect(await screen.findByText(/Transaction confirmed/)).toBeTruthy()
 })
 
 it('keeps public recovery available when the previous payment record is unreadable', async () => {
@@ -232,7 +261,8 @@ it('keeps public recovery available when the previous payment record is unreadab
     unlocked: true,
     synced: true,
     balances: [],
-    sharesToRedeem: '0',
+    sharesToRedeem: { ETH: '0', USDC: '0' },
+    poolStats: [],
     relay: 'unreadable',
     recoverable: [
       { id: retainedRequestId, asset: 'ETH', amount: '0.05', createdAt: null, reference: '11aa22bb' }

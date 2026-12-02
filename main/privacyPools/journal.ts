@@ -9,11 +9,14 @@ import {
 } from '../../resources/domain/privacyPools'
 
 const hex32 = z.string().regex(/^0x[\da-f]{64}$/i)
+const address = z.string().regex(/^0x[\da-f]{40}$/i)
 const reservation = z.strictObject({
   asset: PrivacyPoolAssetSchema,
   purpose: z.enum(['send', 'unshield']),
   amount: PrivacyPoolAmountSchema,
-  recipient: z.string().regex(/^0x[\da-f]{40}$/i),
+  addFeeOnTop: z.boolean().optional(),
+  tokenId: address.optional(),
+  recipient: address,
   commitment: hex32,
   nullifier: hex32,
   expiresAt: z.number().int().positive(),

@@ -10,23 +10,30 @@ import {
   type WithdrawalRelayerQuote
 } from '@0xbow/privacy-pools-v2-sdk'
 import { Interface, ZeroAddress, formatUnits, getAddress, toBeHex, type Result } from 'ethers'
-import type {
-  PrivacyPoolAction,
-  PrivacyPoolAsset,
-  PrivacyPoolChain,
-  PrivacyPoolQuote
+import { parseAbi } from 'viem'
+import { z } from 'zod'
+import {
+  privacyPoolAssets,
+  type PrivacyPoolAction,
+  type PrivacyPoolAsset,
+  type PrivacyPoolChain,
+  type PrivacyPoolQuote,
+  type PrivacyPoolView
 } from '../../resources/domain/privacyPools'
 import { parseTokenDecimalAmount } from '../../resources/domain/token/amount'
-import { nativeAsset, nativeRelayer, poolContracts, usdcDeployments } from './deployments'
+import { aspUrl, nativeAsset, nativeRelayer, poolContracts, yieldRoutes } from './deployments'
 import type { RelayReservation } from './journal'
 import type { PoolSession } from './session'
 
+const previewRedeem = 'function previewRedeem(uint256) view returns (uint256)'
+const previewRedeemAbi = parseAbi([previewRedeem])
 const token = new Interface([
   'function balanceOf(address) view returns (uint256)',
   'function allowance(address,address) view returns (uint256)',
   'function approve(address,uint256) returns (bool)',
+  'function convertToShares(uint256) view returns (uint256)',
   'function previewWithdraw(uint256) view returns (uint256)',
-  'function previewRedeem(uint256) view returns (uint256)',
+  previewRedeem,
   'function redeem(uint256,address,address) returns (uint256)'
 ])
 const router = new Interface([
@@ -43,6 +50,22 @@ const entrypoint = new Interface([
 const spentNullifiers = new Interface(['function spentNullifiers(uint256) view returns (uint256)'])
 const same = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
 const hex = (value: bigint) => toBeHex(value) as Hex
+const address = z.string().regex(/^0x[\da-f]{40}$/i)
+const uint = z
+  .string()
+  .regex(/^\d{1,78}$/)
+  .transform(BigInt)
+const estimateSchema = z.object({ feeAmount: uint, amountSent: uint, amountReceived: uint })
+const poolStatsSchema = z.object({
+  assets: z.array(
+    z.object({
+      asset: address,
+      chainId: z.string(),
+      entrypoint: address,
+      allTime: z.object({ totalDepositsCount: z.number().int().nonnegative(), tvl: uint })
+    })
+  )
+})
 export const hex32 = (value: string) => toBeHex(BigInt(value), 32) as Hex
 export const units = (asset: PrivacyPoolAsset) => (asset === 'ETH' ? 18 : 6)
 export const displayAmount = (asset: PrivacyPoolAsset, value: bigint) => formatUnits(value, units(asset))
@@ -65,11 +88,11 @@ export interface PreparedPayment {
 export function createPoolOperations(
   chainId: PrivacyPoolChain,
   owner: Address,
-  { session, rpc, relayer, hash, keys, artifacts, client }: PoolSession,
+  { session, rpc, relayer, hash, keys, artifacts, client, httpClient }: PoolSession,
   read: ReadRpc,
   submit: (tx: PreparedTransaction) => Promise<Hex>
 ) {
-  const usdc = usdcDeployments[chainId]
+  const deployments = yieldRoutes[chainId]
   const vault = new EvmPoolVaultChainAdapter({
     rpcInteractor: rpc,
     contractAddress: poolContracts.poolAddress
@@ -89,10 +112,14 @@ export function createPoolOperations(
   const readUint = async (abi: Interface, to: string, name: string, values: unknown[]) =>
     BigInt((await readContract(abi, to, name, values))[0])
 
-  const assetId = (asset: PrivacyPoolAsset) => (asset === 'ETH' ? nativeAsset : usdc.ppUSDC)
-  const redeemValue = (shares: bigint) => readUint(token, usdc.ppUSDC, 'previewRedeem', [shares])
-  const sharesBalance = () => readUint(token, usdc.ppUSDC, 'balanceOf', [owner])
-  const routeValue = (shares: bigint) => readUint(router, usdc.ppRouter, 'quoteWithdraw', [shares])
+  const redeemValue = (asset: PrivacyPoolAsset, shares: bigint) =>
+    readUint(token, deployments[asset].share, 'previewRedeem', [shares])
+  const sharesBalance = (asset: PrivacyPoolAsset) =>
+    readUint(token, deployments[asset].share, 'balanceOf', [owner])
+  const routeValue = (asset: PrivacyPoolAsset, shares: bigint) =>
+    readUint(router, deployments[asset].router, 'quoteWithdraw', [shares])
+  const reservationToken = (item: RelayReservation) =>
+    item.tokenId ?? (item.asset === 'ETH' ? nativeAsset : deployments.USDC.share)
   const nullifierFor = (note: Note) => hex32(hash.hash([keys.privateNullifyingKey, note.commitment]))
   function amountRaw(asset: PrivacyPoolAsset, amount: string) {
     const value = parseTokenDecimalAmount(amount, units(asset))
@@ -101,8 +128,8 @@ export function createPoolOperations(
   }
   const assetFor = (note: Note): PrivacyPoolAsset | undefined => {
     if (!note.isOwned || !same(note.ownerAddress, owner)) return
-    if (same(note.tokenId, nativeAsset)) return 'ETH'
-    if (same(note.tokenId, usdc.ppUSDC)) return 'USDC'
+    if (same(note.tokenId, deployments.ETH.share) || same(note.tokenId, nativeAsset)) return 'ETH'
+    if (same(note.tokenId, deployments.USDC.share)) return 'USDC'
     return undefined
   }
   const recoverable = (note: Note) =>
@@ -111,9 +138,9 @@ export function createPoolOperations(
       note.status === NoteStatus.PENDING ||
       note.status === NoteStatus.REJECTED)
 
-  function checkedYield() {
-    const api = session.yieldFor(usdc.ppUSDC)
-    if (!api) throw new Error('Missing Privacy Pools USDC route')
+  function checkedYield(asset: PrivacyPoolAsset) {
+    const api = session.yieldFor(deployments[asset].share)
+    if (!api) throw new Error('Missing Privacy Pools yield route')
     return api
   }
 
@@ -136,29 +163,27 @@ export function createPoolOperations(
 
   async function shield(asset: PrivacyPoolAsset, amount: string) {
     const value = amountRaw(asset, amount)
-    const id = assetId(asset)
-    const [enabled, min] = await readContract(entrypoint, poolContracts.entrypointAddress, 'assets', [id])
+    const deployment = deployments[asset]
+    const [enabled, min] = await readContract(entrypoint, poolContracts.entrypointAddress, 'assets', [
+      deployment.share
+    ])
     if (enabled !== true) throw new PoolActionError(`${asset} deposits are unavailable on this network`)
-    const yieldApi = asset === 'USDC' ? checkedYield() : undefined
-    const budget = await yieldApi?.deposit.sizeSharesForBudget(value)
-    if ((budget?.shares ?? value) < BigInt(min)) throw new PoolActionError('Amount is below the pool minimum')
+    const yieldApi = checkedYield(asset)
+    const { shares } = await yieldApi.deposit.sizeSharesForBudget(value)
+    if (shares < BigInt(min)) throw new PoolActionError('Amount is below the pool minimum')
     await loadRecoveryCircuit()
     await register()
-    const prepared =
-      yieldApi && budget
-        ? await yieldApi.deposit.prepareYieldDeposit({ value: budget.shares, maxUnderlyingIn: value })
-        : await session.prepareDeposit({ tokenId: id, value: hex(value) })
-    const depositTarget = yieldApi ? usdc.ppRouter : poolContracts.entrypointAddress
-    if (!same(prepared.depositTx.to, depositTarget)) throw new Error('Unexpected deposit target')
-    if (yieldApi ? BigInt(prepared.depositTx.value) !== 0n : BigInt(prepared.depositTx.value) < value) {
+    const prepared = await yieldApi.deposit.prepareYieldDeposit({ value: shares, maxUnderlyingIn: value })
+    if (!same(prepared.depositTx.to, deployment.router)) throw new Error('Unexpected deposit target')
+    if (BigInt(prepared.depositTx.value) !== (asset === 'ETH' ? value : 0n)) {
       throw new Error('Unexpected deposit value')
     }
     for (const tx of prepared.approvalTxs) {
       const approval = token.decodeFunctionData('approve', tx.data)
       if (
-        !yieldApi ||
-        !same(tx.to, usdc.underlying) ||
-        !same(approval[0], usdc.ppRouter) ||
+        asset !== 'USDC' ||
+        !same(tx.to, deployment.underlying) ||
+        !same(approval[0], deployment.router) ||
         BigInt(approval[1]) > value ||
         BigInt(tx.value) !== 0n
       )
@@ -171,115 +196,171 @@ export function createPoolOperations(
     return receipt.txHash
   }
 
+  async function paymentQuote(
+    route: RelayerInfo,
+    tokenId: Address,
+    recipient: Address,
+    requested: bigint,
+    cap: bigint,
+    addFeeOnTop: boolean
+  ) {
+    const params = {
+      asset: tokenId,
+      recipient,
+      extraGas: false,
+      inputs: 1,
+      outputs: 1
+    }
+    const signedQuote = async (spend: bigint) => {
+      if (spend <= 0n) throw new PoolActionError('The amount must cover the relayer fee')
+      const quote = await relayer.getWithdrawalQuote(route, {
+        ...params,
+        amount: spend.toString(),
+        commit: true
+      })
+      const { feeCommitment: commitment } = quote
+      const payoutRoute = payout.decode(commitment.data)
+      const fee = uint.parse(quote.feeAmount)
+      const total = spend + fee
+      if (
+        (cap !== 0n && fee > cap) ||
+        !same(commitment.asset, tokenId) ||
+        !same(commitment.recipient, recipient) ||
+        !same(payoutRoute.recipient, recipient) ||
+        BigInt(commitment.feeAmount) !== fee ||
+        payoutRoute.feeAmount !== fee ||
+        payoutRoute.nativeGas !== 0n ||
+        BigInt(commitment.amountSent) !== total ||
+        BigInt(quote.amountSent) !== total ||
+        BigInt(commitment.amountReceived) !== spend ||
+        BigInt(quote.amountReceived) !== spend ||
+        commitment.extraGas ||
+        commitment.expiration <= Date.now()
+      )
+        throw new PoolActionError('Privacy Pools returned an invalid quote')
+      return { quote, fee, spend, total }
+    }
+    if (addFeeOnTop) return signedQuote(requested)
+
+    // The SDK's withdrawal response requires a signature. A noncommitting estimate has none.
+    const estimate = estimateSchema.parse(
+      await httpClient.post(`${route.url}/v1/quote/${route.chainType}/${route.chainId}/receive`, {
+        ...params,
+        amount: requested.toString(),
+        commit: false
+      })
+    )
+    if (estimate.amountReceived !== requested || estimate.amountSent !== requested + estimate.feeAmount)
+      throw new PoolActionError('Privacy Pools returned an invalid fee estimate')
+    let payment = await signedQuote(requested - estimate.feeAmount)
+    if (payment.total > requested) payment = await signedQuote(requested - payment.fee)
+    if (payment.total > requested) throw new PoolActionError('The fee changed. Review a fresh quote')
+    return payment
+  }
+
   async function preparePayment(
     intent: Pick<
       Extract<PrivacyPoolAction, { action: 'quote' }>,
-      'asset' | 'purpose' | 'recipient' | 'amount'
+      'asset' | 'purpose' | 'recipient' | 'amount' | 'addFeeOnTop'
     >,
     notes: Note[],
     uuid: string,
     reserved?: RelayReservation
   ): Promise<PreparedPayment> {
-    const { asset, purpose, amount } = intent
+    const { asset, purpose, amount, addFeeOnTop = true } = intent
     const recipient = getAddress(intent.recipient) as Address
     if (recipient === ZeroAddress) throw new PoolActionError('Enter an Ethereum recipient address')
     const requested = amountRaw(asset, amount)
-    const tokenId = assetId(asset)
-    const spend =
-      asset === 'ETH' ? requested : await readUint(token, usdc.ppUSDC, 'previewWithdraw', [requested])
-    const service = nativeRelayer(chainId)
-    const route = asset === 'ETH' ? service : { ...service, processorAddress: usdc.ppRouter }
-    const inputs = notes.filter(
+    const deployment = deployments[asset]
+    const candidates = notes.filter(
       (note) =>
         assetFor(note) === asset &&
         note.status === NoteStatus.ACTIVE &&
-        (!reserved || hex32(note.commitment) === reserved.commitment) &&
-        BigInt(note.value) >= spend
+        (!reserved || hex32(note.commitment) === reserved.commitment)
     )
-    if (!inputs.length) throw new PoolActionError('No approved deposit covers this payment')
-    await Promise.all([
-      artifacts.getWasm('transact_1x1'),
-      artifacts.getProvingKey('transact_1x1'),
-      artifacts.getVerificationKey('transact_1x1')
-    ])
-    const quote = await relayer.getWithdrawalQuote(route, {
-      asset: tokenId,
-      recipient,
-      amount: spend.toString(),
-      commit: true,
-      extraGas: false,
-      inputs: 1,
-      outputs: 1
-    })
-    const { feeCommitment: commitment } = quote
-    const payoutRoute = payout.decode(commitment.data)
-    const fee = BigInt(quote.feeAmount)
-    const total = spend + fee
-    const [enabled, , , cap] = await readContract(entrypoint, poolContracts.entrypointAddress, 'assets', [
-      tokenId
-    ])
-    const expiresAt = commitment.expiration
-    if (
-      enabled !== true ||
-      fee < 0n ||
-      (BigInt(cap) !== 0n && fee > BigInt(cap)) ||
-      !same(commitment.asset, tokenId) ||
-      !same(commitment.recipient, recipient) ||
-      !same(payoutRoute.recipient, recipient) ||
-      BigInt(commitment.feeAmount) !== fee ||
-      payoutRoute.feeAmount !== fee ||
-      payoutRoute.nativeGas !== 0n ||
-      BigInt(commitment.amountSent) !== total ||
-      BigInt(quote.amountSent) !== total ||
-      BigInt(commitment.amountReceived) !== spend ||
-      BigInt(quote.amountReceived) !== spend ||
-      commitment.extraGas ||
-      expiresAt <= Date.now()
-    )
-      throw new PoolActionError('Privacy Pools returned an invalid quote')
-    const note = inputs.reduce<Note | undefined>(
-      (best, input) =>
-        BigInt(input.value) < total || (best && BigInt(best.value) <= BigInt(input.value)) ? best : input,
-      undefined
-    )
-    if (!note) throw new PoolActionError('No approved deposit covers the payment and fee')
-    const receive = asset === 'ETH' ? spend : await routeValue(spend)
-    if (receive < requested)
-      throw new PoolActionError('The USDC redemption rate changed. Request a fresh quote')
-    const quotedTotal = asset === 'ETH' ? total : await routeValue(total)
-    if (quotedTotal < receive) throw new Error('Unexpected USDC debit')
-    const firstSeen = Number(BigInt(note.createdAtBlock)) * 1000
-    const publicLinkRisk = Date.now() - firstSeen < 24 * 60 * 60 * 1000 || total === BigInt(note.value)
-    const view = {
-      id: uuid,
-      asset,
-      purpose,
-      recipient,
-      expiresAt,
-      publicLinkRisk,
-      receiveAmount: displayAmount(asset, receive),
-      fee: displayAmount(asset, quotedTotal - receive),
-      total: displayAmount(asset, quotedTotal)
-    }
-    return {
-      view,
-      relayer: route,
-      quote,
-      tokenId,
-      spend,
-      receive,
-      reservation: {
-        asset,
-        amount,
-        purpose,
+    const tokens: Address[] = asset === 'ETH' ? [deployment.share, nativeAsset] : [deployment.share]
+    const service = nativeRelayer(chainId)
+
+    for (const tokenId of tokens) {
+      if (reserved && !same(tokenId, reservationToken(reserved))) continue
+      const inputs = candidates.filter((note) => same(note.tokenId, tokenId))
+      if (!inputs.length) continue
+      const legacy = tokenId === nativeAsset
+      const shares = legacy
+        ? requested
+        : await readUint(token, tokenId, addFeeOnTop ? 'previewWithdraw' : 'convertToShares', [requested])
+      if (shares === 0n || !inputs.some((note) => BigInt(note.value) >= shares)) continue
+      const [enabled, , , cap] = await readContract(entrypoint, poolContracts.entrypointAddress, 'assets', [
+        tokenId
+      ])
+      if (enabled !== true) continue
+      await Promise.all([
+        artifacts.getWasm('transact_1x1'),
+        artifacts.getProvingKey('transact_1x1'),
+        artifacts.getVerificationKey('transact_1x1')
+      ])
+      const route = legacy ? service : { ...service, processorAddress: deployment.router }
+      const { quote, fee, spend, total } = await paymentQuote(
+        route,
+        tokenId,
         recipient,
-        expiresAt,
-        receive: receive.toString(),
-        fee: fee.toString(),
-        commitment: hex32(note.commitment),
-        nullifier: nullifierFor(note)
+        shares,
+        BigInt(cap),
+        addFeeOnTop
+      )
+      const note = inputs.reduce<Note | undefined>(
+        (best, input) =>
+          BigInt(input.value) < total || (best && BigInt(best.value) <= BigInt(input.value)) ? best : input,
+        undefined
+      )
+      if (!note) continue
+      const [receive, quotedTotal] = legacy
+        ? [spend, total]
+        : await Promise.all([routeValue(asset, spend), routeValue(asset, total)])
+      if (
+        receive === 0n ||
+        quotedTotal < receive ||
+        (addFeeOnTop ? receive < requested : quotedTotal > requested)
+      )
+        throw new PoolActionError('The payout changed. Review a fresh quote')
+      const expiresAt = quote.feeCommitment.expiration
+      const firstSeen = Number(BigInt(note.createdAtBlock)) * 1000
+      const publicLinkRisk = Date.now() - firstSeen < 24 * 60 * 60 * 1000 || total === BigInt(note.value)
+
+      return {
+        view: {
+          id: uuid,
+          asset,
+          purpose,
+          recipient,
+          expiresAt,
+          publicLinkRisk,
+          legacyNativeEth: legacy,
+          receiveAmount: displayAmount(asset, receive),
+          fee: displayAmount(asset, quotedTotal - receive),
+          total: displayAmount(asset, quotedTotal)
+        },
+        relayer: route,
+        quote,
+        tokenId,
+        spend,
+        receive,
+        reservation: {
+          asset,
+          amount,
+          addFeeOnTop,
+          tokenId,
+          purpose,
+          recipient,
+          expiresAt,
+          receive: receive.toString(),
+          fee: fee.toString(),
+          commitment: hex32(note.commitment),
+          nullifier: nullifierFor(note)
+        }
       }
     }
+    throw new PoolActionError('No approved deposit covers the payment and fee')
   }
 
   function paymentConfirmed(item: RelayReservation, receipt: { status: boolean; logs: TxLog[] }) {
@@ -289,8 +370,10 @@ export function createPoolOperations(
     ) {
       return false
     }
+    const tokenId = reservationToken(item)
+    const deployment = deployments[item.asset]
     return receipt.logs.some((log) => {
-      if (item.asset === 'ETH') {
+      if (item.asset === 'ETH' && same(tokenId, nativeAsset)) {
         if (!same(log.address, nativeRelayer(chainId).processorAddress)) return false
         const event = nativePayout.parseLog(log)
         return (
@@ -301,12 +384,12 @@ export function createPoolOperations(
           BigInt(event.args[4]) === BigInt(item.fee)
         )
       }
-      if (!same(log.address, usdc.ppRouter)) return false
+      if (!same(tokenId, deployment.share) || !same(log.address, deployment.router)) return false
       const event = router.parseLog(log)
       return (
         !!event &&
-        same(event.args[0], usdc.ppUSDC) &&
-        same(event.args[1], usdc.underlying) &&
+        same(event.args[0], deployment.share) &&
+        same(event.args[1], deployment.underlying) &&
         same(event.args[2], item.recipient) &&
         BigInt(event.args[4]) >= BigInt(item.receive) &&
         (BigInt(event.args[6]) === BigInt(item.fee) || BigInt(event.args[6]) === 0n)
@@ -318,7 +401,7 @@ export function createPoolOperations(
     const { reservation, spend, tokenId, relayer: route, quote } = payment
     const recipient = reservation.recipient as Address
     const inputCommitments = [reservation.commitment as Hex]
-    if (reservation.asset === 'ETH') {
+    if (same(tokenId, nativeAsset)) {
       const receipt = await session.relayWithdraw({
         inputCommitments,
         tokenId,
@@ -330,7 +413,7 @@ export function createPoolOperations(
       return receipt.txHash
     }
     const total = BigInt(quote.amountSent)
-    const prepared = await checkedYield().withdraw.prepareYieldWithdrawRelay({
+    const prepared = await checkedYield(reservation.asset).withdraw.prepareYieldWithdrawRelay({
       inputCommitments,
       amount: total,
       amountOut: total,
@@ -339,7 +422,7 @@ export function createPoolOperations(
       slippageBps: 0n
     })
     if (prepared.quotedUnderlyingOut < payment.receive)
-      throw new PoolActionError('The USDC quote changed. Review a fresh quote')
+      throw new PoolActionError('The payout changed. Review a fresh quote')
     const txHash = await relayer.relayWithdrawal(route, {
       ...prepared.relayParams,
       minUnderlyingOut: hex(payment.receive)
@@ -366,33 +449,77 @@ export function createPoolOperations(
     return receipt.txHash
   }
 
-  async function redeem(mode: 'underlying' | 'aToken') {
-    const shares = await sharesBalance()
-    if (!shares) throw new PoolActionError('This wallet has no ppUSDC shares to redeem')
+  async function redeem(asset: PrivacyPoolAsset, mode: 'underlying' | 'aToken') {
+    const { share, zap } = deployments[asset]
+    const shares = await sharesBalance(asset)
+    if (!shares) throw new PoolActionError(`This wallet has no pp${asset} shares to redeem`)
     if (mode === 'aToken') {
       return (
         await submitAndWait({
-          to: usdc.ppUSDC,
+          to: share,
           value: '0x0',
           data: token.encodeFunctionData('redeem', [shares, owner, owner]) as Hex
         })
       ).txHash
     }
-    const allowance = await readUint(token, usdc.ppUSDC, 'allowance', [owner, usdc.zap])
+    const allowance = await readUint(token, share, 'allowance', [owner, zap])
     if (allowance < shares) {
       await submitAndWait({
-        to: usdc.ppUSDC,
+        to: share,
         value: '0x0',
-        data: token.encodeFunctionData('approve', [usdc.zap, shares]) as Hex
+        data: token.encodeFunctionData('approve', [zap, shares]) as Hex
       })
     }
     return (
       await submitAndWait({
-        to: usdc.zap,
+        to: zap,
         value: '0x0',
         data: router.encodeFunctionData('redeemToUnderlying', [shares, owner]) as Hex
       })
     ).txHash
+  }
+
+  async function recoveryValues(notes: Note[]) {
+    const shares = notes.filter((note) => !same(note.tokenId, nativeAsset))
+    const values = shares.length
+      ? await client.multicall({
+          multicallAddress: '0xcA11bde05977b3631167028862bE2a173976CA11',
+          allowFailure: false,
+          contracts: shares.map((note) => ({
+            address: note.tokenId,
+            abi: previewRedeemAbi,
+            functionName: 'previewRedeem',
+            args: [BigInt(note.value)]
+          }))
+        })
+      : []
+    let index = 0
+    return notes.map((note) => {
+      const value = same(note.tokenId, nativeAsset) ? BigInt(note.value) : values[index++]
+      if (value === undefined) throw new Error('Missing recovery preview')
+      return { note, value }
+    })
+  }
+
+  async function poolStatistics(): Promise<PrivacyPoolView['poolStats']> {
+    const { assets } = poolStatsSchema.parse(
+      await httpClient.get(`${aspUrl}/${chainId}/public/asset-statistics/all`)
+    )
+    const stats: PrivacyPoolView['poolStats'] = []
+    for (const asset of privacyPoolAssets) {
+      const row = assets.find(
+        (item) =>
+          item.chainId === String(chainId) &&
+          same(item.entrypoint, poolContracts.entrypointAddress) &&
+          same(item.asset, deployments[asset].share)
+      )
+      if (row) {
+        const { totalDepositsCount, tvl } = row.allTime
+        const balance = tvl ? await redeemValue(asset, tvl) : 0n
+        stats.push({ asset, deposits: totalDepositsCount, balance: displayAmount(asset, balance) })
+      }
+    }
+    return stats
   }
 
   return {
@@ -405,6 +532,8 @@ export function createPoolOperations(
     shield,
     recover,
     redeem,
+    recoveryValues,
+    poolStatistics,
     async sync() {
       // Scan the unsettled range from before discovery, which applies the SDK's finality gate.
       const finalized = await rpc.getFinalizedBlockNumber()

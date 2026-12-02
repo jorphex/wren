@@ -171,6 +171,50 @@
 .sendAvailableHint
   flex none
 
+.privateSendFeeOption
+  position relative
+  display flex
+  width fit-content
+  min-height 36px
+  grid-column 1 / -1
+  grid-row 4
+  align-items center
+  gap var(--wren-space-2)
+  color var(--wren-text-primary)
+  font-size var(--wren-type-caption)
+  cursor pointer
+
+  input
+    position absolute
+    inset 0
+    width 100%
+    height 100%
+    margin 0
+    opacity 0
+    cursor inherit
+
+    &:focus-visible + .privateSendCheckbox
+      outline 2px solid var(--wren-focus)
+      outline-offset 2px
+
+    &:checked + .privateSendCheckbox
+      border-color var(--wren-accent-primary-hover)
+      background var(--wren-accent-primary)
+
+    &:disabled + .privateSendCheckbox
+      opacity .55
+
+  .privateSendCheckbox
+    display grid
+    width 16px
+    height 16px
+    box-sizing border-box
+    place-items center
+    border 1px solid var(--wren-border-strong)
+    border-radius 3px
+    color var(--wren-text-inverse)
+    background var(--wren-surface-inset)
+
 .sendMaxReason
   overflow hidden
   min-width 0

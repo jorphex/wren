@@ -12,6 +12,8 @@ it('restores the exact reserved payment with its account key and rejects tampere
     asset: 'USDC',
     purpose: 'send',
     amount: '15.2',
+    addFeeOnTop: false,
+    tokenId: '0x4a5B11c3898367664D94B43bE1DcEA163BB1D094',
     receive: '15200000',
     fee: '1234567',
     recipient: `0x${'cc'.repeat(20)}`,

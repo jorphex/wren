@@ -11,9 +11,12 @@ import { compactAccountAddress } from '../Accounts/address'
 import RecipientPicker from './RecipientPicker'
 
 const chains = { 1: 'Ethereum', 8453: 'Base' }
+const poolAssets = ['ETH', 'USDC']
 const networkOptions = Object.entries(chains).map(([id, text]) => ({ text, value: Number(id) }))
 const lastNetworkByWallet = new Map()
 const recoveryDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+const depositCount = new Intl.NumberFormat()
+const poolAmount = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 5 })
 const titles = {
   balance: 'Shielded balance',
   send: 'Private Send',
@@ -59,7 +62,7 @@ function PoolAccount({
 }) {
   const [view, setView] = useState(null)
   const [screen, setScreen] = useState('balance')
-  const [picker, setPicker] = useState('')
+  const [choosingRecipient, setChoosingRecipient] = useState(false)
   const [lastAsset, setLastAsset] = useState('ETH')
   const [drafts, setDrafts] = useState({})
   const [destination, setDestination] = useState(account.id)
@@ -71,10 +74,10 @@ function PoolAccount({
   const alive = useRef(false)
   const running = useRef(false)
   const heading = useRef(null)
-  const route = picker || screen
+  const route = choosingRecipient ? 'recipient' : screen
   const previousScreen = useRef(route)
   const scope = { account: account.id, chainId }
-  const { asset = lastAsset, amount = '', recipient = '' } = drafts[screen] || {}
+  const { asset = lastAsset, amount = '', recipient = '', addFeeOnTop = true } = drafts[screen] || {}
 
   useEffect(() => {
     alive.current = true
@@ -109,7 +112,7 @@ function PoolAccount({
       const spendable = balances.find((balance) => Number(balance.available) > 0)
       if (spendable) setLastAsset(spendable.asset)
     }
-    setPicker('')
+    setChoosingRecipient(false)
     setScreen(next)
     setNoteId('')
     setError('')
@@ -199,18 +202,18 @@ function PoolAccount({
   const validDraft = validAmount && (shielding || validRecipient)
   const quantity = (value, symbol) => (hideBalances ? '••••' : value) + ' ' + symbol
   const recoverable = view?.recoverable || []
+  const redeemable = poolAssets.filter((symbol) => Number(view?.sharesToRedeem?.[symbol]) > 0)
+  const poolStats = services && view?.poolStats?.find((row) => row.asset === asset)
   const selectedNote =
     recoverable.length === 1 ? recoverable[0] : recoverable.find((note) => note.id === noteId)
 
   function review(event) {
     event.preventDefault()
-    if (home || recovering || picker || !canPay || !validDraft) return
+    if (home || recovering || choosingRecipient || !canPay || !validDraft) return
     if (shielding) return run('shield', { asset, amount })
-    return run('quote', { asset, amount, recipient: destinationAddress, purpose: screen })
+    return run('quote', { asset, amount, recipient: destinationAddress, purpose: screen, addFeeOnTop })
   }
 
-  const choosingAsset = picker === 'asset'
-  const choosingRecipient = picker === 'recipient'
   const mainAction = hasFunds ? 'send' : 'shield'
   const secondaryAction = hasFunds || checkScreening ? 'shield' : 'send'
   const assetMark = (symbol) => ({
@@ -219,10 +222,7 @@ function PoolAccount({
     primaryColor: chainId === 1 ? 'wren-chain-ethereum' : 'wren-chain-base',
     artworkKey: symbol === 'USDC' ? 'base-yvusdc-h' : undefined
   })
-  const paymentHint =
-    paymentLimit === available
-      ? quantity(available, asset) + ' available'
-      : 'Up to ' + quantity(paymentLimit, asset) + ' per payment before fees'
+  const paymentHint = quantity(paymentLimit, asset) + ' per payment incl. fee'
 
   return (
     <form
@@ -244,13 +244,13 @@ function PoolAccount({
           <Button
             variant='Ghost'
             disabled={Boolean(busy)}
-            aria-label={picker ? 'Back to ' + titles[screen] : 'Balance'}
-            onClick={() => (picker ? setPicker('') : changeScreen('balance'))}
+            aria-label={choosingRecipient ? 'Back to ' + titles[screen] : 'Balance'}
+            onClick={() => (choosingRecipient ? setChoosingRecipient(false) : changeScreen('balance'))}
           >
             <Icon name='back' size={17} />
           </Button>
           <h2 ref={heading} tabIndex={-1}>
-            {choosingAsset ? 'Choose an asset' : choosingRecipient ? 'Choose recipient' : titles[screen]}
+            {choosingRecipient ? 'Choose recipient' : titles[screen]}
           </h2>
           <span className='sendRowHint'>{chains[chainId]}</span>
         </div>
@@ -263,7 +263,7 @@ function PoolAccount({
           currentAccount={account.id}
           onSelect={(address) => {
             updateDraft({ recipient: address })
-            setPicker('')
+            setChoosingRecipient(false)
           }}
         />
       ) : (
@@ -417,7 +417,7 @@ function PoolAccount({
                         </Button>
                       </div>
                     </details>
-                    {unreadable || recoverable.length > 0 || Number(view.sharesToRedeem) > 0 ? (
+                    {unreadable || recoverable.length > 0 || redeemable.length > 0 ? (
                       <Button
                         variant='Ghost'
                         disabled={Boolean(busy)}
@@ -430,32 +430,6 @@ function PoolAccount({
                 </>
               ) : null}
             </>
-          ) : choosingAsset ? (
-            <div className='sendAssetList'>
-              {['ETH', 'USDC'].map((symbol) => (
-                <button
-                  type='button'
-                  key={symbol}
-                  className='sendAssetOption'
-                  aria-pressed={asset === symbol}
-                  onClick={() => {
-                    setLastAsset(symbol)
-                    updateDraft({ asset: symbol })
-                    setPicker('')
-                  }}
-                >
-                  <AssetMark appearance='plain' asset={assetMark(symbol)} />
-                  <span className='sendAssetIdentity'>
-                    <strong>{symbol}</strong>
-                    <span>{chains[chainId]}</span>
-                  </span>
-                  <span />
-                  <span className='sendAssetSelection'>
-                    {asset === symbol ? <Icon name='check' size={15} /> : null}
-                  </span>
-                </button>
-              ))}
-            </div>
           ) : recovering ? (
             <>
               {recoverable.length ? (
@@ -492,19 +466,28 @@ function PoolAccount({
               <p className='sendRowHint'>
                 Recovery returns a full deposit to {name(account)} and publicly links it to that wallet.
               </p>
-              {Number(view.sharesToRedeem) > 0 ? (
-                <details>
-                  <summary>{quantity(view.sharesToRedeem, 'ppUSDC')} to redeem</summary>
-                  <div className='privateSendActions'>
-                    <Button disabled={!canAct} onClick={() => run('redeem', { mode: 'underlying' })}>
-                      Redeem to USDC
-                    </Button>
-                    <Button disabled={!canAct} onClick={() => run('redeem', { mode: 'aToken' })}>
-                      Redeem to Aave USDC
-                    </Button>
-                  </div>
-                </details>
-              ) : null}
+              {redeemable.map((symbol) => {
+                const underlying = symbol === 'ETH' ? 'WETH' : 'USDC'
+                return (
+                  <details key={symbol}>
+                    <summary>{quantity(view.sharesToRedeem[symbol], 'pp' + symbol)} to redeem</summary>
+                    <div className='privateSendActions'>
+                      <Button
+                        disabled={!canAct}
+                        onClick={() => run('redeem', { asset: symbol, mode: 'underlying' })}
+                      >
+                        Redeem to {underlying}
+                      </Button>
+                      <Button
+                        disabled={!canAct}
+                        onClick={() => run('redeem', { asset: symbol, mode: 'aToken' })}
+                      >
+                        Redeem to Aave {underlying}
+                      </Button>
+                    </div>
+                  </details>
+                )
+              })}
             </>
           ) : (
             <>
@@ -516,26 +499,26 @@ function PoolAccount({
               ) : null}
               <div className='sendLedgerRow sendAssetRow'>
                 <span className='sendRowLabel'>Asset</span>
-                <button
-                  type='button'
-                  className='sendRowValue sendAssetValue'
-                  aria-label='Choose an asset'
-                  disabled={Boolean(busy)}
-                  onClick={() => setPicker('asset')}
-                >
-                  <span className='sendAssetIdentityCluster'>
-                    <AssetMark appearance='plain' asset={assetMark(asset)} />
-                    <span>
-                      <strong>{asset}</strong>
-                      <small>{chains[chainId]}</small>
-                    </span>
-                  </span>
-                  <Icon name='next' size={17} />
-                </button>
+                <div aria-label='Asset' className='wrenSegmented wrenInsetChoices' role='group'>
+                  {poolAssets.map((symbol) => (
+                    <button
+                      type='button'
+                      key={symbol}
+                      aria-pressed={asset === symbol}
+                      disabled={Boolean(busy)}
+                      onClick={() => {
+                        setLastAsset(symbol)
+                        updateDraft({ asset: symbol })
+                      }}
+                    >
+                      {symbol}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className='sendLedgerRow sendInputRow sendAmountRow'>
                 <label className='sendRowLabel' htmlFor='pool-amount'>
-                  {shielding ? 'Amount to shield' : 'Recipient amount'}
+                  {shielding ? 'Amount to shield' : addFeeOnTop ? 'Recipient amount' : 'Amount including fee'}
                 </label>
                 <span className='sendInputWrap wrenInputGroup'>
                   <input
@@ -551,7 +534,34 @@ function PoolAccount({
                   />
                   <span className='sendAmountSymbol'>{asset}</span>
                 </span>
-                {!shielding ? <span className='sendRowHint'>{paymentHint}</span> : null}
+                {shielding ? (
+                  poolStats ? (
+                    <span className='sendRowHint sendAmountHints'>
+                      <span>
+                        {depositCount.format(poolStats.deposits)} total{' '}
+                        {poolStats.deposits === 1 ? 'deposit' : 'deposits'}
+                        {' · '}
+                        {poolAmount.format(Number(poolStats.balance))} {asset} in pool
+                      </span>
+                    </span>
+                  ) : null
+                ) : (
+                  <>
+                    <span className='sendRowHint'>{paymentHint}</span>
+                    <label className='privateSendFeeOption'>
+                      <input
+                        type='checkbox'
+                        checked={addFeeOnTop}
+                        disabled={Boolean(busy)}
+                        onChange={(event) => updateDraft({ addFeeOnTop: event.target.checked })}
+                      />
+                      <span className='privateSendCheckbox' aria-hidden='true'>
+                        {addFeeOnTop ? <Icon name='check' size={12} /> : null}
+                      </span>
+                      Add fee on top
+                    </label>
+                  </>
+                )}
               </div>
               {screen === 'send' ? (
                 <div className={`sendLedgerRow sendInputRow${recipientError ? ' sendRowError' : ''}`}>
@@ -580,7 +590,7 @@ function PoolAccount({
                       title='Choose recipient'
                       className='sendInlineAction'
                       disabled={Boolean(busy)}
-                      onClick={() => setPicker('recipient')}
+                      onClick={() => setChoosingRecipient(true)}
                     >
                       <Icon name='contacts' size={16} />
                     </button>
@@ -617,7 +627,7 @@ function PoolAccount({
           )}
         </div>
       )}
-      {!picker ? (
+      {!choosingRecipient ? (
         <div className='sendActionShelf'>
           {home ? (
             unlocked ? (

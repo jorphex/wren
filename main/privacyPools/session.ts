@@ -34,7 +34,7 @@ import {
   nativeRelayer,
   poolContracts,
   relayerUrl,
-  yieldDeployment
+  yieldDeployments
 } from './deployments'
 
 const reads = new Set([
@@ -94,6 +94,7 @@ async function readBody(response: Response) {
 function createPoolHttpClient(options: PoolSessionOptions): IHTTPClient {
   const relayPath = `/v1/relay/evm/${options.chainId}/withdrawal`
   const quotePath = `/v1/quote/evm/${options.chainId}/receive`
+  const statsPath = `/${options.chainId}/public/asset-statistics/all`
   const read = async (address: string, binary: boolean, method: 'GET' | 'POST', body?: unknown) => {
     const url = new URL(address)
     const artifact = binary && artifactOrigins.has(url.origin) && /^\/ipfs\/[A-Za-z0-9]+$/.test(url.pathname)
@@ -106,7 +107,7 @@ function createPoolHttpClient(options: PoolSessionOptions): IHTTPClient {
     }
     const signal = AbortSignal.any([
       options.signal,
-      AbortSignal.timeout(artifact ? 90_000 : 25_000),
+      AbortSignal.timeout(artifact ? 90_000 : url.pathname === statsPath ? 2500 : 25_000),
       options.servicesSignal()
     ])
     signal.throwIfAborted()
@@ -296,11 +297,11 @@ export async function createPoolSession(options: PoolSessionOptions) {
     .withMerkleService(merkle)
     .withCryptoService(crypto)
     .withGroth16Prover(createPoolProver(signal))
-    .withYieldDeployment(yieldDeployment(chainId))
+    .withYieldDeployments(yieldDeployments(chainId))
     .create()
   if (!(session instanceof EvmPoolSession)) throw new Error('Expected an EVM Privacy Pools session')
   signal.throwIfAborted()
-  return { session, keys, rpc, relayer, hash, artifacts, client }
+  return { session, keys, rpc, relayer, hash, artifacts, client, httpClient }
 }
 
 export type PoolSession = Awaited<ReturnType<typeof createPoolSession>>

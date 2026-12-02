@@ -79,6 +79,7 @@ it('reserves the reviewed input before submission and preserves its retry after 
       receiveAmount: '0.01',
       fee: '0.001',
       total: '0.011',
+      legacyNativeEth: true,
       expiresAt: nextExpiry,
       publicLinkRisk: false
     }
@@ -87,6 +88,8 @@ it('reserves the reviewed input before submission and preserves its retry after 
   jest.mocked(createPoolOperations).mockReturnValue({
     sync: async () => [],
     recoverable: () => false,
+    recoveryValues: async () => [],
+    poolStatistics: async () => [],
     sharesBalance: async () => 0n,
     spent,
     preparePayment,
@@ -164,7 +167,13 @@ it('reserves the reviewed input before submission and preserves its retry after 
 
 it('allows recovery and redemption with an unreadable journal and blocks private payments', async () => {
   const scope = { account: `0x${'11'.repeat(20)}`, chainId: 1 } as const
-  const note = { commitment: `0x${'33'.repeat(32)}`, status: 'ACTIVE', value: '1000', createdAtBlock: '0x2' }
+  const note = {
+    commitment: `0x${'33'.repeat(32)}`,
+    status: 'ACTIVE',
+    value: '1000',
+    createdAtBlock: '0x2',
+    tokenId: '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+  }
   const txHash = `0x${'44'.repeat(32)}`
   const journal = {
     read: jest.fn().mockRejectedValue(new Error('Invalid journal')),
@@ -185,6 +194,8 @@ it('allows recovery and redemption with an unreadable journal and blocks private
     sync: async () => [note],
     assetFor: () => 'ETH',
     recoverable: () => true,
+    recoveryValues: async () => [{ note, value: 1000n }],
+    poolStatistics: async () => [],
     sharesBalance: async () => 0n,
     recover,
     redeem,
@@ -218,12 +229,12 @@ it('allows recovery and redemption with an unreadable journal and blocks private
       success: true,
       hash: txHash
     })
-    expect(await run({ ...scope, action: 'redeem', mode: 'underlying' })).toMatchObject({
+    expect(await run({ ...scope, action: 'redeem', asset: 'ETH', mode: 'underlying' })).toMatchObject({
       success: true,
       hash: txHash
     })
     expect(recover).toHaveBeenCalledWith(note)
-    expect(redeem).toHaveBeenCalledWith('underlying')
+    expect(redeem).toHaveBeenCalledWith('ETH', 'underlying')
     for (const disabled of [preparePayment, relay, shield, journal.write, journal.clear]) {
       expect(disabled).not.toHaveBeenCalled()
     }
