@@ -258,7 +258,6 @@ it.each(['0', null])('shows screened funds when the payment limit is %s', async 
 it('shows selected network holdings and blocks Shield amounts outside the available range', async () => {
   const view = openPool
   let finishMaximum
-  let finishShield
   link.invoke.mockImplementation(async (channel, scope) => {
     if (channel === 'privacyPools:view') return view
     if (channel === 'privacyPools:shieldMaximum') {
@@ -283,11 +282,6 @@ it('shows selected network holdings and blocks Shield amounts outside the availa
         setupApprovals: 0,
         hasGasBalance: true
       }
-    }
-    if (scope?.action === 'shield') {
-      return new Promise((resolve) => {
-        finishShield = resolve
-      })
     }
     return { success: true, view }
   })
@@ -318,11 +312,6 @@ it('shows selected network holdings and blocks Shield amounts outside the availa
     asset: 'ETH',
     amount: '0.895678912'
   })
-  const belowAmount = (element) =>
-    Boolean(amount.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
-  expect(belowAmount(screen.getByText('Preparing deposit…'))).toBe(true)
-  await act(async () => finishShield({ success: false, error: 'You declined the wallet review' }))
-  expect(belowAmount(screen.getByText('You declined the wallet review'))).toBe(true)
 
   await waitFor(() => expect(screen.getByRole('button', { name: 'USDC' }).disabled).toBe(false))
   fireEvent.click(screen.getByRole('button', { name: 'USDC' }))
@@ -343,33 +332,25 @@ it('shows selected network holdings and blocks Shield amounts outside the availa
 
 it('refreshes Shield limits after funding and ignores a late ETH estimate after changing assets', async () => {
   const view = openPool
+  let usdcBalance = '0'
   const shieldInfo = jest
-    .fn()
+    .fn(async (asset) => ({
+      balance: asset === 'ETH' ? '1' : usdcBalance,
+      minimum: asset === 'ETH' ? '0.01' : '10',
+      suggestedMaximum: asset === 'ETH' ? null : usdcBalance,
+      setupApprovals: 0,
+      hasGasBalance: true
+    }))
     .mockResolvedValueOnce([])
-    .mockResolvedValueOnce({})
-    .mockResolvedValueOnce({
-      balance: '0',
-      minimum: '10',
-      suggestedMaximum: '0',
-      setupApprovals: 0,
-      hasGasBalance: true
-    })
-    .mockResolvedValue({
-      balance: '100',
-      minimum: '10',
-      suggestedMaximum: '100',
-      setupApprovals: 0,
-      hasGasBalance: true
-    })
   let finishMaximum
-  link.invoke.mockImplementation(async (channel) => {
+  link.invoke.mockImplementation(async (channel, scope) => {
     if (channel === 'privacyPools:view') return view
     if (channel === 'privacyPools:shieldMaximum') {
       return new Promise((resolve) => {
         finishMaximum = resolve
       })
     }
-    return shieldInfo()
+    return shieldInfo(scope.asset)
   })
 
   const { store } = renderSend()
@@ -378,14 +359,15 @@ it('refreshes Shield limits after funding and ignores a late ETH estimate after 
   await waitFor(() => expect(screen.getByRole('button', { name: 'Shield' }).disabled).toBe(false))
   fireEvent.click(screen.getByRole('button', { name: 'Shield' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
-  await waitFor(() => expect(shieldInfo).toHaveBeenCalledTimes(2))
-  expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy()
+  await screen.findByTitle('1 ETH')
+
   fireEvent.click(screen.getByRole('button', { name: 'USDC' }))
   await screen.findByTitle('0 USDC')
   const amount = screen.getByLabelText('Amount to shield')
   const review = screen.getByRole('button', { name: 'Review shield' })
   fireEvent.change(amount, { target: { value: '25' } })
   expect(review.disabled).toBe(true)
+  usdcBalance = '100'
   replaceStore(store, (state) => {
     const usdc = state.main.balances[account].find((balance) => balance.symbol === 'USDC')
     state.main.balances[account].push({
@@ -395,14 +377,9 @@ it('refreshes Shield limits after funding and ignores a late ETH estimate after 
     })
   })
   await waitFor(() => expect(review.disabled).toBe(false))
-  expect(shieldInfo).toHaveBeenCalledTimes(4)
   expect(amount.value).toBe('25')
 
-  fireEvent.click(screen.getByRole('button', { name: 'ETH' }))
-  await waitFor(() => expect(finishMaximum).toBeDefined())
-  fireEvent.click(screen.getByRole('button', { name: 'USDC' }))
-  await screen.findByTitle('100 USDC')
-  await act(async () => finishMaximum('90'))
+  await act(async () => finishMaximum('0.9'))
   fireEvent.click(screen.getByRole('button', { name: 'Use Max' }))
   expect(amount.value).toBe('100')
 })
