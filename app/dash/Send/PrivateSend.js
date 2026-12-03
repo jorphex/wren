@@ -64,10 +64,10 @@ function shieldDisplay(value, markApproximate = false) {
   return prefix + (visible ? `${whole}.${visible}` : whole)
 }
 
-function Button({ children, variant = 'Secondary', large = false, ...props }) {
+function Button({ children, variant = 'Secondary', large = false, compact = false, ...props }) {
   return (
     <button
-      className={'wrenControl wrenControl' + variant + (large ? ' wrenControlLarge wrenHeroPrimary' : '')}
+      className={`wrenControl wrenControl${variant}${large ? ' wrenControlLarge wrenHeroPrimary' : ''}${compact ? ' wrenControlCompact' : ''}`}
       type='button'
       {...props}
     >
@@ -295,6 +295,8 @@ function PoolAccount({
   const poolStats = services && view?.poolStats?.find((row) => row.asset === asset)
   const selectedNote =
     recoverable.length === 1 ? recoverable[0] : recoverable.find((note) => note.id === noteId)
+  const showScreeningAction = hasPendingScreening && hasFunds
+  const showRecoveryAction = unreadable || recoverable.length > 0 || redeemable.length > 0
 
   function review(event) {
     event.preventDefault()
@@ -321,13 +323,34 @@ function PoolAccount({
   const paymentHint =
     paymentLimit === null
       ? 'Payment limit unavailable.'
-      : quantity(paymentLimit, asset) + ' per payment incl. fee'
+      : quantity(paymentLimit, asset) + ' from one deposit, incl. fee'
   const refreshing = busy === 'refresh'
   const paymentCheckLabel = refreshing ? 'Checking payment…' : 'Check payment status'
   const screeningLabel = refreshing ? 'Checking screening…' : 'Check screening'
   const refreshLabel = refreshing ? 'Checking balance…' : 'Refresh balance'
   const activeProgress = busy === 'shield' && shieldProgress[stage]
   const busyMessage = activeProgress || (refreshing && home ? '' : progress[busy])
+  const actionError = error && error !== amountError && !showPaymentStatus ? error : ''
+  const actionFeedback =
+    busyMessage || status || actionError ? (
+      <div className='privateSendFeedback'>
+        {busyMessage ? (
+          <p className={activeProgress ? 'privateSendProgress' : 'sendRowHint'} role='status'>
+            {busyMessage}
+          </p>
+        ) : null}
+        {status ? (
+          <p className='sendRowHint' role='status'>
+            {status}
+          </p>
+        ) : null}
+        {actionError ? (
+          <p className='sendComposerError' role='alert'>
+            {actionError}
+          </p>
+        ) : null}
+      </div>
+    ) : null
   const amountFeedback = amountError ? (
     <span className='sendAmountError' id='pool-amount-error' role='alert'>
       {amountError}
@@ -401,21 +424,7 @@ function PoolAccount({
         />
       ) : (
         <div className='sendLedger'>
-          {busyMessage ? (
-            <p className={activeProgress ? 'privateSendProgress' : 'sendRowHint'} role='status'>
-              {busyMessage}
-            </p>
-          ) : null}
-          {status ? (
-            <p className='sendRowHint' role='status'>
-              {status}
-            </p>
-          ) : null}
-          {error && error !== amountError && !showPaymentStatus ? (
-            <p className='sendComposerError' role='alert'>
-              {error}
-            </p>
-          ) : null}
+          {!shielding ? actionFeedback : null}
           {showPaymentStatus ? (
             <div className='privateSendActions'>
               <p className='sendRowHint' role={error ? 'alert' : 'status'}>
@@ -529,8 +538,29 @@ function PoolAccount({
                     </Button>
                   </div>
                   <div className='privateSendManagement'>
-                    <details>
-                      <summary>Balance details</summary>
+                    {showScreeningAction || showRecoveryAction ? (
+                      <div className='privateSendActions' role='group' aria-label='Balance actions'>
+                        {showScreeningAction ? (
+                          <Button
+                            compact
+                            aria-live='polite'
+                            disabled={!canCheck}
+                            onClick={() => run('refresh')}
+                          >
+                            {screeningLabel}
+                          </Button>
+                        ) : null}
+                        {showRecoveryAction ? (
+                          <Button compact disabled={Boolean(busy)} onClick={() => changeScreen('recover')}>
+                            Recover funds
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    <details className='privateSendBalanceDetails'>
+                      <summary>
+                        Balance details <Icon name='chevron-right' size={16} />
+                      </summary>
                       <p>
                         Controlled by {name(account)} <code>{account.id}</code>
                       </p>
@@ -559,25 +589,6 @@ function PoolAccount({
                         </Button>
                       </div>
                     </details>
-                    {hasPendingScreening && hasFunds ? (
-                      <Button
-                        variant='Ghost'
-                        aria-live='polite'
-                        disabled={!canCheck}
-                        onClick={() => run('refresh')}
-                      >
-                        {screeningLabel}
-                      </Button>
-                    ) : null}
-                    {unreadable || recoverable.length > 0 || redeemable.length > 0 ? (
-                      <Button
-                        variant='Ghost'
-                        disabled={Boolean(busy)}
-                        onClick={() => changeScreen('recover')}
-                      >
-                        Recover funds
-                      </Button>
-                    ) : null}
                   </div>
                 </>
               ) : null}
@@ -799,6 +810,7 @@ function PoolAccount({
                   {asset === 'USDC' && 'USDC may need a token approval.'}
                 </p>
               ) : null}
+              {shielding ? actionFeedback : null}
               {screen === 'send' ? (
                 <div className={`sendLedgerRow sendInputRow${recipientError ? ' sendRowError' : ''}`}>
                   <label className='sendRowLabel' htmlFor='pool-recipient'>

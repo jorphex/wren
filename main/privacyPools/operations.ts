@@ -105,7 +105,18 @@ export interface PreparedPayment {
 export function createPoolOperations(
   chainId: PrivacyPoolChain,
   owner: Address,
-  { session, rpc, relayer, hash, keys, artifacts, client, httpClient, receiptDetails }: PoolSession,
+  {
+    session,
+    rpc,
+    relayer,
+    hash,
+    keys,
+    aspClient,
+    artifacts,
+    client,
+    httpClient,
+    receiptDetails
+  }: PoolSession,
   read: ReadRpc,
   submit: (tx: PreparedTransaction) => Promise<Hex>
 ) {
@@ -115,6 +126,8 @@ export function createPoolOperations(
     contractAddress: poolContracts.poolAddress
   })
   const payout = new EvmPayoutRoutingCodec()
+  let lastUnsettledFrom: bigint | undefined
+  const observedSpends = new Map<Hex, Hex>()
 
   const readContract = async (
     abi: Interface,
@@ -551,7 +564,8 @@ export function createPoolOperations(
   async function relay(payment: PreparedPayment) {
     const { reservation, spend, tokenId, relayer: route, quote } = payment
     const recipient = reservation.recipient as Address
-    const inputCommitments = [reservation.commitment as Hex]
+    const commitment = hex32(reservation.commitment)
+    const inputCommitments = [commitment]
     if (same(tokenId, nativeAsset)) {
       const receipt = await session.relayWithdraw({
         inputCommitments,
@@ -561,6 +575,7 @@ export function createPoolOperations(
         selectedQuote: { relayerInfo: route, quote }
       })
       if (!paymentConfirmed(reservation, receipt)) throw new Error('Unverified private payment receipt')
+      observedSpends.set(commitment, receipt.blockNumber)
       return { hash: receipt.txHash, receipt: await receiptDetails(receipt.txHash, receipt.blockNumber) }
     }
     const total = BigInt(quote.amountSent)
@@ -582,6 +597,7 @@ export function createPoolOperations(
     if (!same(receipt.txHash, txHash) || !paymentConfirmed(reservation, receipt)) {
       throw new Error('Unverified private payment receipt')
     }
+    observedSpends.set(commitment, receipt.blockNumber)
     return { hash: txHash, receipt: await receiptDetails(txHash, receipt.blockNumber) }
   }
 
@@ -689,31 +705,124 @@ export function createPoolOperations(
     recoveryValues,
     poolStatistics,
     async sync() {
-      // Scan the unsettled range from before discovery, which applies the SDK's finality gate.
+      // Use the boundary from before discovery so recent SDK updates are included.
       const finalized = await rpc.getFinalizedBlockNumber()
-      const fromBlock =
+      const unsettledFrom =
         finalized.status === 'finalized'
           ? BigInt(finalized.blockNumber) + 1n
           : finalized.status === 'unsupported'
             ? BigInt(await rpc.getBlockNumber()) - 63n // The SDK uses 64 confirmations without a finalized tag.
             : undefined
+      // A replacement spend can be included before the new finality boundary.
+      const reorgFrom =
+        lastUnsettledFrom !== undefined && unsettledFrom !== undefined && lastUnsettledFrom < unsettledFrom
+          ? lastUnsettledFrom
+          : unsettledFrom
       await session.discoverNotes()
-      const notes = (await session.exportAccount()).notes.filter((note) => assetFor(note) !== undefined)
-      if (!notes.some(recoverable)) return notes
-      if (fromBlock === undefined) throw new PoolActionError('Could not check recent public recoveries')
+      const account = await session.exportAccount()
+      const notes = account.notes.filter((note) => assetFor(note) !== undefined)
+      const recentSpends = notes
+        .filter(
+          (note): note is Note & { spentAtBlock: Hex } =>
+            note.status === NoteStatus.SPENT && note.spentAtBlock !== null
+        )
+        .map((note) => {
+          const commitment = hex32(note.commitment)
+          const observed = observedSpends.get(commitment)
+          return { note, commitment, observed, block: BigInt(observed ?? note.spentAtBlock) }
+        })
+        .filter(({ block }) => reorgFrom === undefined || block >= reorgFrom)
+      if (!recentSpends.length && !notes.some(recoverable)) {
+        if (unsettledFrom !== undefined) lastUnsettledFrom = unsettledFrom
+        return notes
+      }
+      const fromBlock = recentSpends.length ? reorgFrom : unsettledFrom
+      if (fromBlock === undefined) throw new PoolActionError('Could not check recent pool activity')
       const head = await rpc.getBlockNumber()
-      if (fromBlock > BigInt(head)) return notes
-      const events = await vault.fetchRagequitEvents(hex(fromBlock > 0n ? fromBlock : 0n), head)
+      const headBlock = BigInt(head)
+      if (fromBlock > headBlock) return notes
+      const start = hex(fromBlock > 0n ? fromBlock : 0n)
+      const [recoveries, payments] = await Promise.all([
+        vault.fetchRagequitEvents(start, head),
+        vault.fetchTransactedEvents(start, head)
+      ])
       const exits = new Map(
-        events
+        recoveries
           .filter((event) => same(event.ragequitter, owner))
-          .map((event) => [hex32(event.commitment), hex32(event.nullifierHash)])
+          .map((event) => [hex32(event.commitment), event])
       )
+      const exitBlockFor = (note: Note, nullifier: Hex) => {
+        const exit = exits.get(hex32(note.commitment))
+        return exit && hex32(exit.nullifierHash) === nullifier ? exit.blockNumber : undefined
+      }
+      const spent = new Map(
+        payments.flatMap(({ blockNumber, nullifierHashes }) =>
+          nullifierHashes.map((nullifier) => [hex32(nullifier), blockNumber] as const)
+        )
+      )
+      const updates = new Map<Hex, Note>()
+      const orphaned: Note[] = []
+      for (const { note, commitment, observed, block } of recentSpends) {
+        const nullifier = nullifierFor(note)
+        const paymentBlock = spent.get(nullifier)
+        if (paymentBlock) {
+          observedSpends.set(commitment, paymentBlock)
+          if (BigInt(paymentBlock) !== BigInt(note.spentAtBlock)) {
+            updates.set(note.commitment, { ...note, spentAtBlock: paymentBlock })
+          }
+          continue
+        }
+        const exitBlock = exitBlockFor(note, nullifier)
+        if (exitBlock) {
+          updates.set(note.commitment, { ...note, status: NoteStatus.EXIT_PENDING, spentAtBlock: exitBlock })
+        } else if (observed && block <= headBlock) {
+          // Missing recent logs only prove a rollback for a spend Wren previously verified.
+          orphaned.push(note)
+        }
+      }
+      if (orphaned.length) {
+        const [leaves, commitments] = await Promise.all([
+          aspClient.getAssociationSetLeaves().catch(() => []),
+          Promise.all(
+            orphaned.map(async (note) => ({
+              note,
+              timestamp: await vault.getCommitmentValue(note.commitment)
+            }))
+          )
+        ])
+        const screened = new Set(leaves.map(hex32))
+        for (const { note, timestamp } of commitments) {
+          if (timestamp === 0n) continue
+          updates.set(note.commitment, {
+            ...note,
+            createdAtBlock: hex(timestamp),
+            spentAtBlock: null,
+            status: screened.has(hex32(hash.hash([note.label]))) ? NoteStatus.ACTIVE : NoteStatus.PENDING
+          })
+        }
+      }
+      if (updates.size) {
+        // Rebuild SDK lineages along with note status. Its SPENT transition is terminal.
+        await session.importAccount({
+          ...account,
+          notes: account.notes.map((note) => updates.get(note.commitment) ?? note)
+        })
+      }
+      if (recentSpends.every(({ block }) => block <= headBlock)) {
+        lastUnsettledFrom = unsettledFrom
+      }
       return notes.map((note) => {
-        const nullifier = recoverable(note) && exits.get(hex32(note.commitment))
-        return nullifier && nullifier === nullifierFor(note)
-          ? { ...note, status: NoteStatus.EXIT_PENDING }
-          : note
+        const updated = updates.get(note.commitment)
+        if (updated) return updated
+        if (!recoverable(note)) return note
+        const nullifier = nullifierFor(note)
+        const paymentBlock = spent.get(nullifier)
+        if (paymentBlock) {
+          observedSpends.set(hex32(note.commitment), paymentBlock)
+          return { ...note, status: NoteStatus.SPENT, spentAtBlock: paymentBlock }
+        }
+        if (exitBlockFor(note, nullifier)) return { ...note, status: NoteStatus.EXIT_PENDING }
+        return note
       })
     },
     async confirmed(reservation: RelayReservation) {

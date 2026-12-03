@@ -1,9 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Cluster, ClusterBox } from '../../../resources/Components/Cluster'
 import DialogSurface from '../../../resources/Components/DialogSurface'
-import { ReviewDetails } from '../../../resources/Components/SigningReview'
+import { DisplayValue } from '../../../resources/Components/DisplayValue'
+import { ReviewDecisionAccount, ReviewDetails } from '../../../resources/Components/SigningReview'
 import useCopiedMessage from '../../../resources/Hooks/useCopiedMessage'
-import { privacyPoolUsdcAddresses } from '../../../resources/domain/privacyPoolAmounts'
+import { privacyPoolDecimals, privacyPoolUsdcAddresses } from '../../../resources/domain/privacyPoolAmounts'
+import { parseTokenDecimalAmount } from '../../../resources/domain/token/amount'
 import link from '../../../resources/link'
 import AccountViewFrame from '../Account/AccountView'
 import { TransactionReviewBody } from '../Account/Requests/TransactionRequest'
@@ -55,6 +57,9 @@ export default function PrivacyPaymentReview({
   status,
   hasExplorer,
   nativeCurrency,
+  currencyRate,
+  sourceName,
+  sourceAddress,
   pricesEnabled
 }) {
   const [busy, setBusy] = useState(false)
@@ -72,7 +77,8 @@ export default function PrivacyPaymentReview({
     chainId,
     ...(quote.asset === 'ETH' ? { native: true } : { address: privacyPoolUsdcAddresses[chainId] })
   }
-  const amount = (value) => value + ' ' + quote.asset
+  const decimals = privacyPoolDecimals(quote.asset)
+  const rawAmount = (amount) => parseTokenDecimalAmount(amount, decimals)?.toString()
 
   useLayoutEffect(() => {
     if (monitoring && !busy && !dialog.current?.contains(document.activeElement)) backButton.current?.focus()
@@ -117,15 +123,13 @@ export default function PrivacyPaymentReview({
                   <TransactionTransferOverview
                     label={unshield ? 'Unshield' : 'Private send'}
                     asset={asset}
-                    amount={
-                      <div className='displayValue'>
-                        <span className='displayValueMain'>{quote.receiveAmount}</span>
-                        <span className='displayValueSymbol'>{quote.asset}</span>
-                      </div>
-                    }
-                  >
-                    {quote.legacyNativeEth ? 'Recipient receives' : 'Minimum received'}
-                  </TransactionTransferOverview>
+                    symbol={quote.asset}
+                    amount={rawAmount(quote.receiveAmount)}
+                    decimals={decimals}
+                    currencyRate={currencyRate}
+                    displayFullPrecision
+                    caption={quote.legacyNativeEth ? 'Recipient receives' : 'Minimum received'}
+                  />
                 </TransactionSummary>
               </Cluster>
             </ClusterBox>
@@ -141,10 +145,26 @@ export default function PrivacyPaymentReview({
               </Cluster>
             </ClusterBox>
             {!monitoring ? (
-              <p className='signingReviewTechnical'>
-                The recipient and payout are public.
-                {quote.publicLinkRisk ? ' Timing or amount may link this payout to a deposit.' : ''}
-              </p>
+              <>
+                {[
+                  [quote.legacyNativeEth ? 'Relayer fee' : 'Est. relayer fee', quote.fee],
+                  [quote.legacyNativeEth ? 'Shielded debit' : 'Est. debit', quote.total]
+                ].map(([label, amount]) => (
+                  <div className='transactionReviewPayoutRow' key={label}>
+                    <span className='transactionReviewMetaLabel'>{label}</span>
+                    <DisplayValue
+                      value={rawAmount(amount)}
+                      valueDataParams={{ decimals, displayFullPrecision: true }}
+                      currencySymbol={quote.asset}
+                      currencySymbolPosition='last'
+                    />
+                  </div>
+                ))}
+                <p className='signingReviewTechnical'>
+                  The recipient and payout are public.
+                  {quote.publicLinkRisk ? ' Timing or amount may link this payout to a deposit.' : ''}
+                </p>
+              </>
             ) : null}
             {(!monitoring || quote.legacyNativeEth) && (
               <ReviewDetails>
@@ -182,24 +202,21 @@ export default function PrivacyPaymentReview({
         </TransactionFooter>
       ) : (
         <div className='signingDecisionShelf'>
-          <div className='signingDecisionSummary'>
+          <div className='signingDecisionSummary' role='group' aria-label='Source account and network fee'>
+            <ReviewDecisionAccount
+              address={sourceAddress}
+              name={sourceName}
+              label='From shielded balance'
+              addressName='shielded balance account address'
+            />
             <div className='signingDecisionFee'>
-              <span className='signingReviewLabel'>
-                {quote.legacyNativeEth ? 'Relayer fee' : 'Est. relayer fee'}
-              </span>
-              <strong className='signingDecisionFeeValue'>{amount(quote.fee)}</strong>
-            </div>
-            <div className='signingDecisionFee'>
-              <span className='signingReviewLabel'>
-                {quote.legacyNativeEth ? 'Shielded debit' : 'Est. shielded debit'}
-              </span>
-              <strong className='signingDecisionFeeValue'>{amount(quote.total)}</strong>
+              <span className='signingReviewLabel'>Network fee</span>
+              <strong className='signingDecisionFeeValue'>Paid by relayer</strong>
             </div>
           </div>
           <TransactionFooter>
             <TransactionApproval
               approveLabel={unshield ? 'Unshield' : 'Send privately'}
-              declineLabel='Cancel'
               focusDecline
               approveDisabled={busy}
               declineDisabled={busy}

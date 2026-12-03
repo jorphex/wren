@@ -8,6 +8,8 @@ import link from '../../../resources/link'
 import { estimateMaxFeeUSD, gasFeeWarningDetails } from '../../../resources/domain/transaction/feeWarning'
 import { externalServiceEnabled } from '../../../resources/domain/externalServices'
 import { resolveLocalAddressIdentity } from '../../../resources/domain/addressBook/identity'
+import { toTokenId } from '../../../resources/domain/balance'
+import { privacyPoolUsdcAddresses } from '../../../resources/domain/privacyPoolAmounts'
 import { capitalize } from '../../../resources/utils'
 import wrenIcon from '../../../asset/brand/exports/app/wren-app-icon-512.png'
 import ExtensionConnectNotification from './ExtensionConnect'
@@ -569,7 +571,17 @@ export class Notify extends React.Component {
     const notify = this.store('view.notify')
 
     if (notify === 'privacyPoolPayment') {
-      const { chainId, quote, status } = this.store('view.notifyData')
+      const { account, chainId, quote, status } = this.store('view.notifyData')
+      const source = account ? this.store('main.accounts', account) : undefined
+      const nativeCurrency = this.store('main.networksMeta.ethereum', chainId, 'nativeCurrency')
+      const currencyRate =
+        quote.asset === 'ETH'
+          ? nativeCurrency?.usd
+          : this.store(
+              'main.rates',
+              toTokenId({ chainId, address: privacyPoolUsdcAddresses[chainId] }),
+              'usd'
+            )
       const recipientIdentity = resolveLocalAddressIdentity(
         this.store('main.addressBook'),
         this.store('main.accounts'),
@@ -581,11 +593,12 @@ export class Notify extends React.Component {
           chainId={chainId}
           quote={quote}
           status={status}
+          sourceAddress={account}
+          sourceName={source?.name || source?.ensName}
+          currencyRate={currencyRate}
           hasExplorer={Boolean(this.store('main.networks.ethereum', chainId, 'explorer'))}
           recipientIdentity={recipientIdentity}
-          nativeCurrency={
-            status?.receipt && this.store('main.networksMeta.ethereum', chainId, 'nativeCurrency')
-          }
+          nativeCurrency={nativeCurrency}
           pricesEnabled={externalServiceEnabled(this.store('main.externalServices'), 'prices')}
         />
       )

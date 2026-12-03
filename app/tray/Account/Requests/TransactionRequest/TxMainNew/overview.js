@@ -247,48 +247,61 @@ export const TransactionSummary = ({ origin, network, background, children }) =>
   </ClusterRow>
 )
 
-export const TransactionTransferOverview = ({ label, asset, amount, children }) => (
-  <div className='_txDescriptionTransfer'>
-    <span className='_txDescriptionAction'>{label}</span>
-    <div className='transactionReviewAmountLine'>
-      {asset ? <AssetMark asset={asset} className='transactionReviewAssetMark' showChain={false} /> : null}
-      {amount}
-    </div>
-    {children ? <div className='_txDescriptionFiat'>{children}</div> : null}
-  </div>
-)
-
-const SendOverview = ({ req, symbol, decimals, amount: ammt, currencyRate, isTestnet, asset }) => {
+export const TransactionTransferOverview = ({
+  label,
+  asset,
+  amount,
+  symbol,
+  decimals,
+  currencyRate,
+  isTestnet,
+  displayFullPrecision,
+  caption
+}) => {
   const pricesEnabled = externalServiceEnabled(useContext(ExternalServicesContext), 'prices')
-  const amount = ammt || req.data.value
+  const showFiat =
+    pricesEnabled && !isTestnet && Number.isFinite(currencyRate?.price) && currencyRate.price > 0
   return (
-    <TransactionTransferOverview
-      label='Send'
-      asset={asset}
-      amount={
+    <div className='_txDescriptionTransfer'>
+      <span className='_txDescriptionAction'>{label}</span>
+      <div className='transactionReviewAmountLine'>
+        {asset ? <AssetMark asset={asset} className='transactionReviewAssetMark' showChain={false} /> : null}
         <DisplayValue
           type='ether'
           value={amount}
-          valueDataParams={{ decimals }}
+          valueDataParams={{ decimals, displayFullPrecision }}
           currencySymbol={symbol}
           currencySymbolPosition='last'
         />
-      }
-    >
-      {pricesEnabled && currencyRate && !isTestnet ? (
-        <>
-          <span aria-hidden='true'>≈</span>
-          <DisplayValue
-            type='fiat'
-            value={amount}
-            valueDataParams={{ currencyRate, decimals, isTestnet }}
-            currencySymbol='$'
-          />
-        </>
+      </div>
+      {showFiat || caption ? (
+        <div className='_txDescriptionFiat'>
+          {showFiat ? (
+            <>
+              <span aria-hidden='true'>≈</span>
+              <DisplayValue
+                type='fiat'
+                value={amount}
+                valueDataParams={{ currencyRate, decimals, isTestnet }}
+                currencySymbol='$'
+              />
+            </>
+          ) : null}
+          {caption ? (
+            <span className='transactionReviewAmountCaption'>
+              {showFiat ? '· ' : null}
+              {caption}
+            </span>
+          ) : null}
+        </div>
       ) : null}
-    </TransactionTransferOverview>
+    </div>
   )
 }
+
+const SendOverview = ({ req, amount, ...props }) => (
+  <TransactionTransferOverview label='Send' amount={amount || req.data.value} {...props} />
+)
 
 export const YearnOverview = ({ action, vaultName, amountRaw, symbol, decimals, asset }) => {
   const unlimitedApproval =

@@ -1,6 +1,6 @@
 import Restore from 'react-restore'
 
-import { ReviewAddress } from '../../../resources/Components/SigningReview'
+import { ReviewDecisionAccount } from '../../../resources/Components/SigningReview'
 import { safeNetworkMetadata } from '../../../resources/domain/networkMetadata'
 import TxFee from '../Account/Requests/TransactionRequest/TxFee'
 import { preparationData } from '../Account/Requests/WalletCallsRequest'
@@ -22,11 +22,7 @@ export const SigningDecisionSummary = Restore.connect(function SigningDecisionSu
   const preparation = req.type === 'walletCalls' ? preparationData(req) : undefined
   return (
     <div className='signingDecisionSummary' role='group' aria-label='Signing account and fee'>
-      <div className='signingDecisionAccount'>
-        <span className='signingReviewLabel'>Signing with</span>
-        <strong>{account.name || 'Account'}</strong>
-      </div>
-      <ReviewAddress address={address} name='signing account address' />
+      <ReviewDecisionAccount address={address} name={account.name} />
       {req.type === 'transaction' && network ? <TxFee req={req} summary readOnly={readOnly} /> : null}
       {preparation ? (
         <div className='signingDecisionFee'>

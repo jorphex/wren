@@ -88,6 +88,7 @@ function getDisplay(bn: BigNumber, type: string, decimals: number, displayFullVa
 type DisplayValueDataParams = {
   currencyRate?: Rate
   displayFullValue?: boolean
+  displayFullPrecision?: boolean
   decimals: number
   isTestnet: boolean
 }
@@ -126,7 +127,8 @@ export function displayValueData(sourceValue: SourceValue, params: DisplayValueD
     currencyRate,
     decimals = 18,
     isTestnet = false,
-    displayFullValue = false
+    displayFullValue = false,
+    displayFullPrecision = false
   } = (params || {}) as DisplayValueDataParams
 
   const bn = BigNumber(sourceValue, isHexString(sourceValue) ? 16 : undefined)
@@ -152,6 +154,7 @@ export function displayValueData(sourceValue: SourceValue, params: DisplayValueD
       const value = bn.shiftedBy(-decimals)
       const getDisplayedDecimals = () => {
         if (!displayDecimals) return 0
+        if (displayFullPrecision) return decimals
 
         const [preDecimalStr = '0'] = value.toFixed(1, BigNumber.ROUND_FLOOR).split('.')
         const numNonDecimals = preDecimalStr === '0' ? 0 : preDecimalStr.length
@@ -163,7 +166,7 @@ export function displayValueData(sourceValue: SourceValue, params: DisplayValueD
 
       return {
         value,
-        ...getDisplay(value, 'ether', getDisplayedDecimals(), displayFullValue)
+        ...getDisplay(value, 'ether', getDisplayedDecimals(), displayFullValue || displayFullPrecision)
       }
     },
     gwei: () => {

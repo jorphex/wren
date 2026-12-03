@@ -138,6 +138,9 @@
         font-weight 450
         line-height 18px
 
+      .transactionReviewAmountCaption
+        font-family var(--wren-font-ui)
+
     .transactionReviewSummaryStatus
       width 100%
       max-width none
@@ -261,6 +264,7 @@
       text-align left
 
   .transactionReviewFeeRow,
+  .transactionReviewPayoutRow,
   .transactionReviewNonceRow
     display grid
     width 100%
@@ -273,6 +277,9 @@
 
   .transactionReviewNonceRow
     grid-template-columns var(--wren-review-label-column) minmax(0, 1fr) auto
+
+  .transactionReviewPayoutRow > .displayValue
+    justify-self start
 
   .transactionReviewFeeValue,
   .transactionNonceDetails

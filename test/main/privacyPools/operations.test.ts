@@ -1,9 +1,109 @@
-import { EvmPayoutRoutingCodec, NoteStatus, type Note } from '@0xbow/privacy-pools-v2-sdk'
+import { EvmPayoutRoutingCodec, NoteManager, NoteStatus, type Note } from '@0xbow/privacy-pools-v2-sdk'
 import { Interface, formatUnits, parseEther, toQuantity } from 'ethers'
 import { shieldAmountError } from '../../../resources/domain/privacyPoolAmounts'
 import { nativeAsset, yieldRoutes } from '../../../main/privacyPools/deployments'
 import { createPoolOperations } from '../../../main/privacyPools/operations'
 import type { PoolSession } from '../../../main/privacyPools/session'
+
+it('reconciles recent spend logs before and after SDK discovery records the spends', async () => {
+  const owner = `0x${'11'.repeat(20)}` as const
+  const noteManager = new NoteManager({})
+  const commitments = ['0x01', '0x02', '0x03', '0x04', '0x05', '0x06', '0x07'] as const
+  for (const commitment of commitments) {
+    noteManager.addNote({
+      tokenId: nativeAsset,
+      ownerAddress: owner,
+      commitment,
+      label: commitment,
+      isOwned: true,
+      status: NoteStatus.ACTIVE,
+      value: '0x3e8',
+      createdAtBlock: '0x01',
+      spentAtBlock: null,
+      noteAddressHash: `0x${'01'.repeat(32)}`,
+      noteSecret: '0x06',
+      txHash: `0x${'11'.repeat(32)}`
+    })
+  }
+  const readCommitment = jest.fn(async ({ args }: { args: bigint[]; functionName: string }) =>
+    args[0] === 3n ? 0n : 1n
+  )
+  const getAssociationSetLeaves = jest.fn(async () => ['0x01'])
+  const importAccount = jest.fn(noteManager.importState.bind(noteManager))
+  const transacted = (blockNumber: string, nullifierHashes: bigint[]) => ({
+    eventName: 'Transacted',
+    blockNumber,
+    args: { outputCommitments: [], nullifierHashes, asset: nativeAsset, withdrawnValue: 1000n, caller: owner }
+  })
+  let logsAvailable = true
+  let finalizedBlock = '0x5'
+  let logs: { eventName: string; blockNumber: string; args: object }[] = [
+    transacted('0x07', [1n, 2n, 3n, 5n, 6n])
+  ]
+  const operation = createPoolOperations(
+    1,
+    owner,
+    {
+      keys: { privateNullifyingKey: '0x06' },
+      hash: { hash: (inputs: string[]) => inputs.at(-1) },
+      aspClient: { getAssociationSetLeaves },
+      session: {
+        discoverNotes: jest.fn(),
+        exportAccount: async () => noteManager.exportState(),
+        importAccount
+      },
+      rpc: {
+        getFinalizedBlockNumber: async () => ({ status: 'finalized', blockNumber: finalizedBlock }),
+        getBlockNumber: async () => '0x8',
+        getLogsPaginated: async ({ events, fromBlock }) => {
+          if (!logsAvailable) throw new Error('RPC unavailable')
+          return logs.filter(
+            (log) => log.eventName === events[0].name && BigInt(log.blockNumber) >= fromBlock
+          )
+        },
+        readContract: readCommitment
+      }
+    } as unknown as PoolSession,
+    jest.fn(),
+    jest.fn()
+  )
+  noteManager.updateNoteStatus('0x04', NoteStatus.SPENT, '0x05')
+  noteManager.updateNoteStatus('0x07', NoteStatus.SPENT, '0x07')
+  expect((await operation.sync()).every((note) => !operation.recoverable(note))).toBe(true)
+  expect(noteManager.getNote('0x01').status).toBe(NoteStatus.ACTIVE)
+  for (const commitment of ['0x01', '0x02', '0x03', '0x05', '0x06'] as const) {
+    noteManager.updateNoteStatus(commitment, NoteStatus.SPENT, '0x07')
+  }
+  logsAvailable = false
+  await expect(operation.sync()).rejects.toThrow('RPC unavailable')
+  expect(importAccount).not.toHaveBeenCalled()
+  logsAvailable = true
+  finalizedBlock = '0x6'
+  logs = [
+    transacted('0x06', [2n]),
+    {
+      eventName: 'Ragequit',
+      blockNumber: '0x06',
+      args: { ragequitter: owner, asset: nativeAsset, commitment: 6n, nullifierHash: 6n, label: 6n }
+    }
+  ]
+  const notes = await operation.sync()
+  expect(notes.map((note) => note.status)).toEqual([
+    NoteStatus.ACTIVE,
+    NoteStatus.SPENT,
+    NoteStatus.SPENT,
+    NoteStatus.SPENT,
+    NoteStatus.PENDING,
+    NoteStatus.EXIT_PENDING,
+    NoteStatus.SPENT
+  ])
+  expect(notes[0].spentAtBlock).toBeNull()
+  expect(notes[4].spentAtBlock).toBeNull()
+  expect(noteManager.getNotes()).toEqual(notes)
+  expect(await operation.sync()).toEqual(notes)
+  expect(readCommitment.mock.calls.map(([call]) => call.args[0])).toEqual([1n, 3n, 5n, 3n])
+  expect(readCommitment.mock.calls.every(([call]) => call.functionName === 'commitments')).toBe(true)
+})
 
 it.each([1, 8453] as const)(
   'checks live Shield limits before preparing a deposit on chain %i',

@@ -14,7 +14,8 @@ import { reviewDashboardAction } from './dashboardConsent'
 type PaymentStatus =
   PrivacyPoolPaymentProgress | { phase: 'submitting' } | { phase: 'failed'; error: string; hash?: string }
 
-type PaymentNotification = { chainId: PrivacyPoolChain; quote: PrivacyPoolQuote; status?: PaymentStatus }
+type PaymentScope = { chainId: PrivacyPoolChain; account: string }
+type PaymentNotification = PaymentScope & { quote: PrivacyPoolQuote; status?: PaymentStatus }
 
 type PendingPayment = {
   quote: PrivacyPoolQuote
@@ -98,7 +99,7 @@ export function updatePrivacyPayment(quoteId: string, status: PaymentStatus | nu
 export function confirmPrivacyPayment(
   event: IpcMainInvokeEvent,
   parent: BrowserWindow | undefined,
-  chainId: PrivacyPoolChain,
+  scope: PaymentScope,
   quote: PrivacyPoolQuote,
   signal: AbortSignal
 ) {
@@ -129,7 +130,7 @@ export function confirmPrivacyPayment(
         if (accepted) {
           notify(
             'privacyPoolPayment',
-            { chainId, quote, status: { phase: 'submitting' } } satisfies PaymentNotification,
+            { ...scope, quote, status: { phase: 'submitting' } } satisfies PaymentNotification,
             { id: quote.id, replaceId: quote.id }
           )
         } else {
@@ -150,7 +151,7 @@ export function confirmPrivacyPayment(
       const replaceId = completedPaymentId()
       notify(
         'privacyPoolPayment',
-        { chainId, quote },
+        { ...scope, quote },
         replaceId ? { id: quote.id, replaceId } : { id: quote.id }
       )
       watcher = store.observer(() => {

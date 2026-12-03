@@ -258,6 +258,7 @@ it.each(['0', null])('shows screened funds when the payment limit is %s', async 
 it('shows selected network holdings and blocks Shield amounts outside the available range', async () => {
   const view = openPool
   let finishMaximum
+  let finishShield
   link.invoke.mockImplementation(async (channel, scope) => {
     if (channel === 'privacyPools:view') return view
     if (channel === 'privacyPools:shieldMaximum') {
@@ -282,6 +283,11 @@ it('shows selected network holdings and blocks Shield amounts outside the availa
         setupApprovals: 0,
         hasGasBalance: true
       }
+    }
+    if (scope?.action === 'shield') {
+      return new Promise((resolve) => {
+        finishShield = resolve
+      })
     }
     return { success: true, view }
   })
@@ -312,6 +318,11 @@ it('shows selected network holdings and blocks Shield amounts outside the availa
     asset: 'ETH',
     amount: '0.895678912'
   })
+  const belowAmount = (element) =>
+    Boolean(amount.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(belowAmount(screen.getByText('Preparing deposit…'))).toBe(true)
+  await act(async () => finishShield({ success: false, error: 'You declined the wallet review' }))
+  expect(belowAmount(screen.getByText('You declined the wallet review'))).toBe(true)
 
   await waitFor(() => expect(screen.getByRole('button', { name: 'USDC' }).disabled).toBe(false))
   fireEvent.click(screen.getByRole('button', { name: 'USDC' }))

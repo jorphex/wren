@@ -45,6 +45,24 @@ export const ReviewAddress = ({ address, label, name, source, matchingPositions 
   )
 }
 
+export const ReviewDecisionAccount = ({
+  address,
+  name,
+  label = 'Signing with',
+  addressName = 'signing account address'
+}) => {
+  if (!address) return null
+  return (
+    <>
+      <div className='signingDecisionAccount'>
+        <span className='signingReviewLabel'>{label}</span>
+        <strong>{name || 'Account'}</strong>
+      </div>
+      <ReviewAddress address={address} name={addressName} />
+    </>
+  )
+}
+
 export const ReviewDetails = ({ children, label = 'Advanced details', initiallyOpen = false }) => {
   const ref = useRef()
   useEffect(() => {

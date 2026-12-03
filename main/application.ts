@@ -752,7 +752,7 @@ handleRenderer('privacyPools:action', async (event, action) => {
       return confirmPrivacyPayment(
         event,
         windows.dashboardDialogParent(event.sender),
-        action.chainId,
+        { chainId: action.chainId, account: action.account },
         quote,
         signal
       )

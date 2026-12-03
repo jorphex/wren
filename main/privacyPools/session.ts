@@ -1,5 +1,7 @@
 import {
   APP_IDENTIFIER,
+  ASPClient,
+  ASPRegistryInteractor,
   AUTH_TYPE_DIRECT_KEY,
   AddressSchema,
   CryptoService,
@@ -302,6 +304,14 @@ export async function createPoolSession(options: PoolSessionOptions) {
   const hash = await PoseidonHashService.create()
   const crypto = new CryptoService()
   const merkle = new MerkleService({ hashService: hash })
+  const aspClient = new ASPClient({
+    providers: [asp],
+    merkleService: merkle,
+    aspRegistryInteractor: new ASPRegistryInteractor({
+      rpcInteractor: rpc,
+      contractAddress: poolContracts.aspRegistryAddress
+    })
+  })
   const seeds = await verifiedLeafSeeds(chainId, client, asp, merkle)
   const keystore = createEvmKeystoreInteractor(
     {
@@ -359,6 +369,7 @@ export async function createPoolSession(options: PoolSessionOptions) {
     .withWalletInteractor(wallet)
     .withHttpClient(httpClient)
     .withAspDataProvider(asp)
+    .withAspClient(aspClient)
     .withCircuitArtifacts(artifacts)
     .withRelayerInteractor(relayer)
     .withHashService(hash)
@@ -369,7 +380,7 @@ export async function createPoolSession(options: PoolSessionOptions) {
     .create()
   if (!(session instanceof EvmPoolSession)) throw new Error('Expected an EVM Privacy Pools session')
   signal.throwIfAborted()
-  return { session, keys, rpc, relayer, hash, artifacts, client, httpClient, receiptDetails }
+  return { session, keys, rpc, relayer, hash, aspClient, artifacts, client, httpClient, receiptDetails }
 }
 
 export type PoolSession = Awaited<ReturnType<typeof createPoolSession>>

@@ -1416,6 +1416,9 @@ button.sendSweepSelectAll.wrenControl
     grid-row 1
 
 .sendComposer.privateSend
+  .sendAmountRow
+    order 0
+
   .sendContactPicker
     min-height 0
     overflow-y auto
@@ -1428,6 +1431,16 @@ button.sendSweepSelectAll.wrenControl
     color var(--wren-text-primary)
     font-size var(--wren-type-small)
     font-weight 600
+
+  .privateSendFeedback
+    display grid
+    gap var(--wren-space-2)
+
+    > p
+      margin 0
+
+    .sendComposerError
+      margin-inline 0
 
   .sendAssetList
     flex none
@@ -1444,7 +1457,7 @@ button.sendSweepSelectAll.wrenControl
     &.privateSendRecoveryRow
       grid-template-columns auto minmax(0, 1fr)
 
-  .privateSendHeader, .privateSendBalanceHeading, .privateSendManagement, .privateSendActions
+  .privateSendHeader, .privateSendBalanceHeading, .privateSendActions
     display flex
     align-items center
     gap var(--wren-space-3)
@@ -1460,7 +1473,7 @@ button.sendSweepSelectAll.wrenControl
       font-size var(--wren-type-body)
       outline none
 
-  .privateSendBalanceHeading, .privateSendManagement
+  .privateSendBalanceHeading
     justify-content space-between
     flex-wrap wrap
 
@@ -1488,6 +1501,25 @@ button.sendSweepSelectAll.wrenControl
     display grid
     grid-template-columns repeat(2, minmax(0, 1fr))
     gap var(--wren-space-3)
+
+  .privateSendManagement
+    display grid
+    gap var(--wren-space-2)
+
+  .privateSendBalanceDetails
+    > summary
+      display flex
+      align-items center
+      justify-content space-between
+      padding-inline var(--wren-space-1)
+      border-top 1px solid var(--wren-ledger-rule)
+      list-style none
+
+      &::-webkit-details-marker
+        display none
+
+    &[open] > summary svg
+      transform rotate(90deg)
 
   .privateSendActions
     flex-wrap wrap
