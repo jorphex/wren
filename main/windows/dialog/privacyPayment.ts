@@ -1,9 +1,20 @@
 import type { BrowserWindow, IpcMainInvokeEvent, WebContents } from 'electron'
 
-import type { PrivacyPoolChain, PrivacyPoolQuote } from '../../../resources/domain/privacyPools'
+import type {
+  PrivacyPoolChain,
+  PrivacyPoolPaymentProgress,
+  PrivacyPoolQuote
+} from '../../../resources/domain/privacyPools'
+import { originIdForName, WREN_PRIVACY_POOLS_ORIGIN } from '../../../resources/domain/origin'
+import { RequestMode } from '../../accounts/types'
 import store from '../../store'
 import { requireStoreAction } from '../../store/action'
 import { reviewDashboardAction } from './dashboardConsent'
+
+type PaymentStatus =
+  PrivacyPoolPaymentProgress | { phase: 'submitting' } | { phase: 'failed'; error: string; hash?: string }
+
+type PaymentNotification = { chainId: PrivacyPoolChain; quote: PrivacyPoolQuote; status?: PaymentStatus }
 
 type PendingPayment = {
   quote: PrivacyPoolQuote
@@ -12,25 +23,76 @@ type PendingPayment = {
 }
 
 let pending: PendingPayment | undefined
+const poolOrigin = originIdForName(WREN_PRIVACY_POOLS_ORIGIN)
+
+export function hasPrivacyPoolsWalletReview() {
+  const queue = store('view.notifyQueue') as { type: string }[]
+  if (queue.some(({ type }) => type === 'privacyPoolPayment')) return true
+  const [crumb] = store('windows.panel.nav') as {
+    view: string
+    data?: { accountId?: string; requestId?: string }
+  }[]
+  const { accountId, requestId } = crumb?.data ?? {}
+  if (crumb?.view !== 'requestView' || !accountId || !requestId) return false
+  const request = store('main.accounts', accountId, 'requests', requestId)
+  return request?.origin === poolOrigin && request.mode !== RequestMode.Monitor
+}
+
+function completedPaymentId() {
+  if (store('view.notify') !== 'privacyPoolPayment') return undefined
+  const { status } = store('view.notifyData') as PaymentNotification
+  if (status?.phase === 'confirmed' || status?.phase === 'failed') return store('view.notifyId') as string
+  return undefined
+}
+
+export function dismissCompletedPrivacyPayment() {
+  const id = completedPaymentId()
+  if (id) updatePrivacyPayment(id, null)
+}
 
 const sendIsOpen = () =>
   store('windows.dash.showing') === true &&
   (store('windows.dash.nav') as Array<{ view: string }>)[0]?.view === 'send'
 
-export function decidePrivacyPayment(event: IpcMainInvokeEvent, quoteId: string, approved: boolean) {
-  const review = pending
+export function decidePrivacyPayment(
+  event: IpcMainInvokeEvent,
+  quoteId: string,
+  decision: boolean | 'dismiss'
+) {
   if (
-    !review ||
-    review.quote.id !== quoteId ||
-    event.sender !== review.tray ||
     !event.senderFrame ||
     event.senderFrame !== event.sender.mainFrame ||
     store('view.notifyId') !== quoteId
   )
     return false
 
-  review.finish(approved)
+  if (decision === 'dismiss') {
+    if (
+      store('view.notify') !== 'privacyPoolPayment' ||
+      !(store('view.notifyData') as PaymentNotification).status
+    )
+      return false
+    updatePrivacyPayment(quoteId, null)
+    return true
+  }
+
+  const review = pending
+  if (!review || review.quote.id !== quoteId || event.sender !== review.tray) return false
+  review.finish(decision)
   return true
+}
+
+export function updatePrivacyPayment(quoteId: string, status: PaymentStatus | null) {
+  const queue = store('view.notifyQueue') as { id: string; type: string; data: PaymentNotification }[]
+  const review = queue.find(({ id, type }) => id === quoteId && type === 'privacyPoolPayment')?.data
+  if (!review?.status) return
+  const notify = requireStoreAction('notify')
+  if (!status) {
+    notify('', {}, { expectedId: quoteId })
+    return
+  }
+  if (status.phase === 'failed' && 'hash' in review.status) status = { ...status, hash: review.status.hash }
+  notify('privacyPoolPayment', { ...review, status }, { id: quoteId, replaceId: quoteId })
 }
 
 export function confirmPrivacyPayment(
@@ -64,9 +126,17 @@ export function confirmPrivacyPayment(
         tray.off('destroyed', cancel)
         window.off('hide', cancel)
         signal.removeEventListener('abort', cancel)
-        notify('', {}, { expectedId: quote.id })
-        if (focused && sendIsOpen() && !owner.isDestroyed() && !window.isDestroyed() && window.isFocused())
-          owner.focus()
+        if (accepted) {
+          notify(
+            'privacyPoolPayment',
+            { chainId, quote, status: { phase: 'submitting' } } satisfies PaymentNotification,
+            { id: quote.id, replaceId: quote.id }
+          )
+        } else {
+          notify('', {}, { expectedId: quote.id })
+          if (focused && sendIsOpen() && !owner.isDestroyed() && !window.isDestroyed() && window.isFocused())
+            owner.focus()
+        }
         resolve(accepted)
       }
 
@@ -77,7 +147,12 @@ export function confirmPrivacyPayment(
       tray.once('destroyed', cancel)
       window.once('hide', cancel)
       signal.addEventListener('abort', cancel, { once: true })
-      notify('privacyPoolPayment', { chainId, quote }, { id: quote.id })
+      const replaceId = completedPaymentId()
+      notify(
+        'privacyPoolPayment',
+        { chainId, quote },
+        replaceId ? { id: quote.id, replaceId } : { id: quote.id }
+      )
       watcher = store.observer(() => {
         const activeId = store('view.notifyId')
         const queue = store('view.notifyQueue') as Array<{ id: string }>

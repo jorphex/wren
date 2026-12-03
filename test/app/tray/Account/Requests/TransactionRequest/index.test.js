@@ -57,7 +57,16 @@ import {
 import TxApproval from '../../../../../../app/tray/Footer/RequestCommand/TxApproval'
 import link from '../../../../../../resources/link'
 import { erc20Interface } from '../../../../../../resources/contracts'
-import { FRAME_SEND_DISPLAY_NAME, FRAME_SEND_ORIGIN } from '../../../../../../resources/domain/origin'
+import {
+  FRAME_SEND_DISPLAY_NAME,
+  FRAME_SEND_ORIGIN,
+  WREN_PRIVACY_POOLS_ORIGIN,
+  originIdForName
+} from '../../../../../../resources/domain/origin'
+import {
+  privacyPoolKeystore,
+  privacyPoolReviewCall
+} from '../../../../../../resources/domain/privacyPoolContracts'
 import { TxClassification } from '../../../../../../main/accounts/types'
 
 jest.mock('../../../../../../main/store/persist')
@@ -67,6 +76,16 @@ const TxRequest = Restore.connect(TxRequestComponent, store)
 const TxRecipient = Restore.connect(TxRecipientComponent, store)
 
 const account = '0xDAFEA492D9c6733ae3d56b7Ed1ADB60692c98Bc5'
+
+it('keeps Privacy Pools setup labels scoped to their managed origin and contract', () => {
+  const req = {
+    origin: originIdForName(WREN_PRIVACY_POOLS_ORIGIN),
+    data: { chainId: '0x1', to: privacyPoolKeystore, data: '0x735aeddc', value: '0x0' }
+  }
+  expect(privacyPoolReviewCall(req)).toBe('setAuthPolicy')
+  expect(privacyPoolReviewCall({ ...req, origin: 'external' })).toBeUndefined()
+  expect(privacyPoolReviewCall({ ...req, data: { ...req.data, to: account } })).toBeUndefined()
+})
 
 describe('trace-backed fallback preview', () => {
   const token = '0x2222222222222222222222222222222222222222'

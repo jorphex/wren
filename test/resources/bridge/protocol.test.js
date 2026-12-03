@@ -122,7 +122,8 @@ describe('renderer bridge protocol', () => {
       ['shellContent', 'conceal'],
       ['shellContent', 'reveal'],
       ['shellJoined', 'true'],
-      ['shellJoined', 'false']
+      ['shellJoined', 'false'],
+      ['privacyPoolProgress', 'token-approval', `0x${'11'.repeat(20)}`, 8453]
     ]) {
       expect(
         decodeBridgeMessage(
@@ -155,6 +156,9 @@ describe('renderer bridge protocol', () => {
     expect(response('flex', ['shellContent', 'visible'])).toBeNull()
     expect(response('flex', ['shellJoined', true])).toBeNull()
     expect(response('flex', ['shellJoined', 'true', 'animate'])).toBeNull()
+    expect(response('flex', ['privacyPoolProgress', 'unknown', `0x${'11'.repeat(20)}`, 1])).toBeNull()
+    expect(response('flex', ['privacyPoolProgress', 'deposit', `0x${'11'.repeat(20)}`, 2])).toBeNull()
+    expect(response('flex', ['privacyPoolProgress', 'setup', 'not-an-account', 1])).toBeNull()
     expect(response('dapp', [])).toBeNull()
   })
 
@@ -238,6 +242,8 @@ describe('renderer bridge protocol', () => {
       'deployment:prepare',
       'deployment:queue',
       'inspector:inspect',
+      'privacyPools:shieldInfo',
+      'privacyPools:shieldMaximum',
       'send:maxAmount',
       'send:queue',
       'send:quoteSweep',

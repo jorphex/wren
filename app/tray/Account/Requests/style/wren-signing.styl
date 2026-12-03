@@ -209,6 +209,13 @@
     > ._txMainInner > ._txLabel
       display none
 
+  .transactionReviewPoolDetail
+    display block
+    margin-top var(--wren-space-1)
+    color var(--wren-text-secondary)
+    font-size var(--wren-type-small)
+    font-weight 400
+
   .transactionReviewRecipient
     .cluster
       margin 0
@@ -233,18 +240,25 @@
       min-width 0
       padding var(--wren-space-1) 0
 
-    .clusterAddressRecipient,
-    .clusterAddressRecipientLabeled
-      align-items flex-start
-      justify-content flex-start
-      text-align left
-
     .clusterAddressEvidence
       color var(--wren-accent-primary-hover)
 
     .clusterRow + .clusterRow
       margin 0
       border-top 1px solid var(--wren-ledger-rule)
+
+    .transactionReviewRecipientContact
+      align-items center
+      padding-block var(--wren-space-2)
+      padding-inline-start calc(var(--wren-review-label-column) + var(--wren-space-4))
+
+  .transactionReviewRecipient,
+  .transactionReviewTransferRecipient
+    .clusterAddressRecipient,
+    .clusterAddressRecipientLabeled
+      align-items flex-start
+      justify-content flex-start
+      text-align left
 
   .transactionReviewFeeRow,
   .transactionReviewNonceRow

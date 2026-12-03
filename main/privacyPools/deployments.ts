@@ -4,12 +4,14 @@ import {
   type PrivacyPoolAsset,
   type PrivacyPoolChain
 } from '../../resources/domain/privacyPools'
+import { privacyPoolUsdcAddresses } from '../../resources/domain/privacyPoolAmounts'
+import { privacyPoolKeystore, privacyPoolRouters } from '../../resources/domain/privacyPoolContracts'
 
 export const nativeAsset = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
 export const poolContracts = {
   poolAddress: '0x0Eb42804BF897662aF851370eaeAdcDBEC1b97ed',
   entrypointAddress: '0xca1e072236D231130059eeA6Bfceb7F4e9a1F0C3',
-  keystoreAddress: '0x6E463391c79b7e1A88eF26E0B023f9A6C9938a71',
+  keystoreAddress: privacyPoolKeystore,
   aspRegistryAddress: '0x259C0BEa1d783c202509BD3b2688d23b8AEf58B0',
   relaySwapsAddress: '0xd0395c08DD8eA7671a7A65bDca8E473e8E8260a8'
 } satisfies DeploymentAddresses
@@ -31,13 +33,13 @@ export const yieldRoutes = {
     ETH: {
       underlying: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
       share: '0x66051920D25af4E3596A8a46309F4D045F9D83B7',
-      router: '0x77613D670BB9fD48A9898D0eac8ebf21B566F960',
+      router: privacyPoolRouters[1].ETH,
       zap: '0x33c1eEf370bBb447414156CFc4fDABD434776EAf'
     },
     USDC: {
-      underlying: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+      underlying: privacyPoolUsdcAddresses[1],
       share: '0xC246aFb23482fF9596E9cee5f1f678eFe0EB1ad6',
-      router: '0xe76E793d776c1e207aD7a7fa7C57d27420d85110',
+      router: privacyPoolRouters[1].USDC,
       zap: '0x9Ea986BcDF6784D85B518b15bEEE1E65b585817B'
     }
   },
@@ -45,13 +47,13 @@ export const yieldRoutes = {
     ETH: {
       underlying: '0x4200000000000000000000000000000000000006',
       share: '0x319aBEE703b5f6c3dB9c2f126475ef49B20Fdd49',
-      router: '0xc0FBB5D5936a6f089C1B30Ff0Fd0BEAd27b9F766',
+      router: privacyPoolRouters[8453].ETH,
       zap: '0x6C17bE9c864254CA4b2d36223f31AdE94B4d64c2'
     },
     USDC: {
-      underlying: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+      underlying: privacyPoolUsdcAddresses[8453],
       share: '0x4a5B11c3898367664D94B43bE1DcEA163BB1D094',
-      router: '0xaaE55aFcF94c1604C5713CD19510c5140e8Afa0e',
+      router: privacyPoolRouters[8453].USDC,
       zap: '0x34F9F5c4788a60eae7A8901d83E0bbe56Ab43251'
     }
   }

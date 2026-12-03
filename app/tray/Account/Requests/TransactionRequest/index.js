@@ -14,7 +14,19 @@ import link from '../../../../../resources/link'
 import { erc20Interface } from '../../../../../resources/contracts'
 import { ReviewDetails } from '../../../../../resources/Components/SigningReview'
 import { getAccessListPresentation, TransactionDataRow } from './TxMainNew/overview'
+import { privacyPoolReviewCall } from '../../../../../resources/domain/privacyPoolContracts'
 import ReviewAcknowledgements from '../ReviewAcknowledgements'
+
+export function TransactionReviewBody({ context, children }) {
+  return (
+    <div className='approveTransaction'>
+      {context}
+      <div className='approveTransactionPayload'>
+        <div className='_txBody'>{children}</div>
+      </div>
+    </div>
+  )
+}
 
 export class TransactionRequest extends React.Component {
   isReadOnly(req) {
@@ -103,61 +115,59 @@ export class TransactionRequest extends React.Component {
         inert={declined || undefined}
       >
         {req.type === 'transaction' ? (
-          <div className='approveTransaction'>
-            {queueContext ? (
-              <div className='transactionReviewQueueContext' role='status'>
-                <span>{`${queueContext.pendingSignatures} pending ${
-                  queueContext.pendingSignatures === 1 ? 'signature' : 'signatures'
-                }`}</span>
-                <strong>{`${readOnly ? 'Queued' : 'Current'} request ${queueContext.position} of ${
-                  queueContext.total
-                } · ${
-                  readOnly
-                    ? 'waiting for earlier requests'
-                    : queueContext.position === 1
-                      ? 'oldest pending'
-                      : queueContext.position === queueContext.total
-                        ? 'newest pending'
-                        : 'FIFO order'
-                }`}</strong>
+          <TransactionReviewBody
+            context={
+              queueContext ? (
+                <div className='transactionReviewQueueContext' role='status'>
+                  <span>{`${queueContext.pendingSignatures} pending ${
+                    queueContext.pendingSignatures === 1 ? 'signature' : 'signatures'
+                  }`}</span>
+                  <strong>{`${readOnly ? 'Queued' : 'Current'} request ${queueContext.position} of ${
+                    queueContext.total
+                  } · ${
+                    readOnly
+                      ? 'waiting for earlier requests'
+                      : queueContext.position === 1
+                        ? 'oldest pending'
+                        : queueContext.position === queueContext.total
+                          ? 'newest pending'
+                          : 'FIFO order'
+                  }`}</strong>
+                </div>
+              ) : readOnly ? (
+                <div className='transactionReviewQueueContext' role='status'>
+                  <span>Read-only</span>
+                  <strong>Waiting for earlier requests</strong>
+                </div>
+              ) : null
+            }
+          >
+            <TxMain i={0} {...this.props} req={req} chain={chain} />
+            {approval ? actions : null}
+            <TxRecipient i={1} {...this.props} req={req} readOnly={readOnly} />
+            {!approval ? actions : null}
+            <ReviewAcknowledgements req={req} readOnly={readOnly} />
+            <ReviewDetails initiallyOpen={feeInitiallyExpanded}>
+              <TxFee
+                i={2 + recognizedActions.length}
+                {...this.props}
+                req={req}
+                readOnly={readOnly}
+                initiallyExpanded={feeInitiallyExpanded}
+              />
+              <div className='_txMain transactionReviewNonce'>
+                <div className='transactionReviewNonceRow'>
+                  <span className='transactionReviewMetaLabel'>Nonce</span>
+                  <NonceControl req={req} hint='Transaction sequence' readOnly={readOnly} />
+                </div>
               </div>
-            ) : null}
-            {readOnly && !queueContext ? (
-              <div className='transactionReviewQueueContext' role='status'>
-                <span>Read-only</span>
-                <strong>Waiting for earlier requests</strong>
-              </div>
-            ) : null}
-            <div className='approveTransactionPayload'>
-              <div className='_txBody'>
-                <TxMain i={0} {...this.props} req={req} chain={chain} />
-                {approval ? actions : null}
-                <TxRecipient i={1} {...this.props} req={req} readOnly={readOnly} />
-                {!approval ? actions : null}
-                <ReviewAcknowledgements req={req} readOnly={readOnly} />
-                <ReviewDetails initiallyOpen={feeInitiallyExpanded}>
-                  <TxFee
-                    i={2 + recognizedActions.length}
-                    {...this.props}
-                    req={req}
-                    readOnly={readOnly}
-                    initiallyExpanded={feeInitiallyExpanded}
-                  />
-                  <div className='_txMain transactionReviewNonce'>
-                    <div className='transactionReviewNonceRow'>
-                      <span className='transactionReviewMetaLabel'>Nonce</span>
-                      <NonceControl req={req} hint='Transaction sequence' readOnly={readOnly} />
-                    </div>
-                  </div>
-                  {accessList ? <div className='signingReviewTechnical'>{accessList.label}</div> : null}
-                  <TransactionDataRow method={req.decodedData?.method} />
-                  {req.decodedData?.source ? (
-                    <div className='signingReviewTechnical'>ABI source: {req.decodedData.source}</div>
-                  ) : null}
-                </ReviewDetails>
-              </div>
-            </div>
-          </div>
+              {accessList ? <div className='signingReviewTechnical'>{accessList.label}</div> : null}
+              <TransactionDataRow method={privacyPoolReviewCall(req) || req.decodedData?.method} />
+              {req.decodedData?.source ? (
+                <div className='signingReviewTechnical'>ABI source: {req.decodedData.source}</div>
+              ) : null}
+            </ReviewDetails>
+          </TransactionReviewBody>
         ) : (
           <div className='unknownType'>{'Unknown: ' + req.type}</div>
         )}

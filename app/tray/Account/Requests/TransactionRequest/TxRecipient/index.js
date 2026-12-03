@@ -30,6 +30,43 @@ const YEARN_ACTION_LABELS = {
   'cancel-cooldown': 'Cancel Yearn cooldown'
 }
 
+export const TransactionRecipientRow = ({
+  address,
+  assessment,
+  copyLabel = 'Copy transaction recipient address',
+  copied,
+  identity,
+  label = 'To',
+  onCopy
+}) => (
+  <ClusterRow>
+    <ClusterValue ariaLabel={copyLabel} pointerEvents onClick={onCopy}>
+      <span className='transactionReviewMetaLabel transactionReviewRecipientLabel'>{label}</span>
+      <div className='clusterAddress'>
+        <AddressIdentity
+          address={address}
+          complete
+          matchingPositions={addressSafetyTarget(assessment, address)?.matchingPositions}
+          label={identity?.label}
+          revealOnHover={false}
+          source={identity?.source}
+        />
+        <span className='signingReviewCopyIcon'>
+          <Icon name='copy' size={16} />
+        </span>
+        <AddressSafetyStatus address={address} assessment={assessment} />
+      </div>
+      <span
+        aria-hidden='true'
+        className={`transactionReviewCopyFeedback${copied ? ' transactionReviewCopyFeedbackVisible' : ''}`}
+      >
+        Address copied
+      </span>
+    </ClusterValue>
+    <ClusterStatus>{copied ? 'Transaction recipient address copied' : ''}</ClusterStatus>
+  </ClusterRow>
+)
+
 class TxRecipient extends React.Component {
   constructor(...args) {
     super(...args)
@@ -62,7 +99,6 @@ class TxRecipient extends React.Component {
     const yearnData = yearnAction?.data || {}
     const savedContact = lookupAddressBookEntry(this.store('main.addressBook'), address)
     const canOpenContact = !this.props.readOnly && !req.status && req.recipientType === 'contract'
-    const addressSafety = addressSafetyTarget(req.addressSafety, address)
     const tokenAction = (req.recognizedActions || []).some(
       (action) => action.id === 'erc20:approve' || action.id === 'erc20:transfer'
     )
@@ -74,43 +110,17 @@ class TxRecipient extends React.Component {
     return (
       <ClusterBox className='transactionReviewRecipient' title={title} animationSlot={this.props.i}>
         <Cluster>
-          <ClusterRow>
-            <ClusterValue
-              ariaLabel='Copy transaction recipient address'
-              pointerEvents={true}
-              onClick={() => {
-                this.copyAddress(address)
-              }}
-            >
-              <span className='transactionReviewMetaLabel transactionReviewRecipientLabel'>
-                {tokenAction ? 'Token contract' : req.recipientType === 'contract' ? 'Contract' : 'To'}
-              </span>
-              <div className='clusterAddress'>
-                <AddressIdentity
-                  address={address}
-                  complete={true}
-                  matchingPositions={addressSafety?.matchingPositions}
-                  label={localIdentity?.label || ensName}
-                  revealOnHover={false}
-                  source={localIdentity?.source || (ensName ? 'ENS' : '')}
-                />
-                <span className='signingReviewCopyIcon'>
-                  <Icon name='copy' size={16} />
-                </span>
-                <AddressSafetyStatus address={address} assessment={req.addressSafety} />
-              </div>
-              <span
-                aria-hidden='true'
-                className={`transactionReviewCopyFeedback${this.state.copied ? ' transactionReviewCopyFeedbackVisible' : ''}`}
-              >
-                Address copied
-              </span>
-            </ClusterValue>
-            <ClusterStatus>{this.state.copied ? 'Transaction recipient address copied' : ''}</ClusterStatus>
-          </ClusterRow>
+          <TransactionRecipientRow
+            address={address}
+            assessment={req.addressSafety}
+            copied={this.state.copied}
+            identity={localIdentity || (ensName ? { label: ensName, source: 'ENS' } : undefined)}
+            label={tokenAction ? 'Token contract' : req.recipientType === 'contract' ? 'Contract' : 'To'}
+            onCopy={() => this.copyAddress(address)}
+          />
 
           {canOpenContact ? (
-            <ClusterRow>
+            <ClusterRow className='transactionReviewRecipientContact'>
               <button
                 type='button'
                 className='wrenControl wrenControlSecondary wrenControlCompact'

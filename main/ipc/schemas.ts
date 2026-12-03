@@ -4,8 +4,12 @@ import type { BridgeMethod } from '../../resources/bridge/roles'
 import { ExternalServiceSchema } from '../store/state/types/externalServices'
 import {
   PrivacyPoolActionSchema,
+  PrivacyPoolAmountSchema,
   PrivacyPoolResultSchema,
   PrivacyPoolScopeSchema,
+  PrivacyPoolShieldInfoSchema,
+  PrivacyPoolShieldMaximumSchema,
+  PrivacyPoolShieldScopeSchema,
   PrivacyPoolViewSchema
 } from '../../resources/domain/privacyPools'
 import { ShortcutSchema as StoredShortcutSchema } from '../store/state/types/shortcuts'
@@ -948,8 +952,10 @@ const invokeSchemas = {
   'send:quoteSweep': z.tuple([SweepQuoteRequestSchema]),
   'send:queueSweep': z.tuple([SweepQueueRequestSchema]),
   'privacyPools:view': z.tuple([PrivacyPoolScopeSchema]),
+  'privacyPools:shieldInfo': z.tuple([PrivacyPoolShieldScopeSchema]),
+  'privacyPools:shieldMaximum': z.tuple([PrivacyPoolScopeSchema, PrivacyPoolShieldMaximumSchema]),
   'privacyPools:action': z.tuple([PrivacyPoolActionSchema]),
-  'privacyPools:decidePayment': z.tuple([z.uuid(), z.boolean()]),
+  'privacyPools:decidePayment': z.tuple([z.uuid(), z.union([z.boolean(), z.literal('dismiss')])]),
   'send:resolveRecipient': z.tuple([z.string().trim().min(1).max(255)]),
   'tokens:find': z.tuple([TokenDiscoveryScopeSchema, DiscoveryPageSchema]),
   'tokens:trackDiscovered': z.tuple([TokenDiscoveryScopeSchema, AddressSchema]),
@@ -1206,6 +1212,8 @@ const invokeResultSchemas = {
   ]),
   'yearn:getCatalog': YearnCatalogResultSchema,
   'privacyPools:view': PrivacyPoolViewSchema,
+  'privacyPools:shieldInfo': PrivacyPoolShieldInfoSchema.nullable(),
+  'privacyPools:shieldMaximum': PrivacyPoolAmountSchema.nullable(),
   'privacyPools:action': PrivacyPoolResultSchema,
   'privacyPools:decidePayment': z.boolean(),
   'yearn:getPositions': YearnPositionsResultSchema,

@@ -28,7 +28,11 @@ import {
   showUnhandledExceptionDialog
 } from './windows/dialog'
 import { confirmDashboardAction, dashboardDocument } from './windows/dialog/dashboardConsent'
-import { confirmPrivacyPayment, decidePrivacyPayment } from './windows/dialog/privacyPayment'
+import {
+  confirmPrivacyPayment,
+  decidePrivacyPayment,
+  updatePrivacyPayment
+} from './windows/dialog/privacyPayment'
 import { openContractVerificationResult, openExternal } from './windows/window'
 import { openBlockExplorer } from './windows/explorer'
 import Erc20Contract from './contracts/erc20'
@@ -731,13 +735,46 @@ handleRenderer('send:queue', async (e, draft) => send.queue(draft))
 handleRenderer('privacyPools:view', async (_event, scope) =>
   (await import('./privacyPools')).privacyPoolsView(scope)
 )
-handleRenderer('privacyPools:action', async (event, action) =>
-  (await import('./privacyPools')).privacyPoolsAction(action, (quote, signal) =>
-    confirmPrivacyPayment(event, windows.dashboardDialogParent(event.sender), action.chainId, quote, signal)
-  )
+handleRenderer('privacyPools:shieldInfo', async (_event, scope) =>
+  (await import('./privacyPools')).privacyPoolsShieldInfo(scope)
 )
-handleRenderer('privacyPools:decidePayment', (event, quoteId, approved) =>
-  decidePrivacyPayment(event, quoteId, approved)
+handleRenderer('privacyPools:shieldMaximum', async (_event, scope, info) =>
+  (await import('./privacyPools')).privacyPoolsShieldMaximum(scope, info)
+)
+handleRenderer('privacyPools:action', async (event, action) => {
+  let reviewedQuoteId: string | undefined
+  const result = await (
+    await import('./privacyPools')
+  ).privacyPoolsAction(
+    action,
+    (quote, signal) => {
+      reviewedQuoteId = quote.id
+      return confirmPrivacyPayment(
+        event,
+        windows.dashboardDialogParent(event.sender),
+        action.chainId,
+        quote,
+        signal
+      )
+    },
+    (stage) => {
+      try {
+        event.senderFrame?.send('main:flex', 'privacyPoolProgress', stage, action.account, action.chainId)
+      } catch {
+        // The initiating dashboard can close while the transaction is in progress.
+      }
+    },
+    (progress) => {
+      if (reviewedQuoteId) updatePrivacyPayment(reviewedQuoteId, progress)
+    }
+  )
+  if (reviewedQuoteId && !result.success) {
+    updatePrivacyPayment(reviewedQuoteId, result.canceled ? null : { phase: 'failed', error: result.error })
+  }
+  return result
+})
+handleRenderer('privacyPools:decidePayment', (event, quoteId, decision) =>
+  decidePrivacyPayment(event, quoteId, decision)
 )
 handleRenderer('send:quoteSweep', async (e, request) => {
   try {

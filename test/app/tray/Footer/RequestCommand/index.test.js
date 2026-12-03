@@ -1,4 +1,5 @@
-import { getReceiptFeeUsd, RequestCommand } from '../../../../../app/tray/Footer/RequestCommand'
+import { RequestCommand } from '../../../../../app/tray/Footer/RequestCommand'
+import { transactionReceiptFacts } from '../../../../../app/tray/Footer/RequestCommand/TransactionFooter'
 import { transactionLifecyclePresentation } from '../../../../../app/tray/Footer/RequestCommand/TxBar'
 import { act, render, screen } from '../../../../componentSetup'
 import link from '../../../../../resources/link'
@@ -764,7 +765,26 @@ it('calculates receipt fees without losing integer precision', () => {
     gasUsed: '0x20000000000001',
     effectiveGasPrice: '0x3b9aca00'
   }
-  expect(getReceiptFeeUsd(receipt, transaction().data, 2000)).toBe('18014398509.48')
+  expect(
+    transactionReceiptFacts({
+      receipt,
+      transactionData: transaction().data,
+      nativeCurrency: { symbol: 'ETH', decimals: 18, usd: { price: 2000 } },
+      pricesEnabled: true
+    })
+  ).toContainEqual(['Network fee', '$18014398509.48'])
+})
+
+it('uses the native amount when dollar pricing is unavailable and labels a partial Base fee', () => {
+  const [, [label, value]] = transactionReceiptFacts({
+    chainId: 8453,
+    receipt: { blockNumber: '0x1', gasUsed: '0x5208', effectiveGasPrice: '0x3b9aca00' },
+    nativeCurrency: { symbol: 'ETH', decimals: 18 },
+    pricesEnabled: true
+  })
+  expect(label).toBe('Execution fee')
+  const { container } = render(value)
+  expect(container.textContent).toMatch(/0\.000021\s*ETH/)
 })
 
 it('keeps the pending signature cancellation action keyboard accessible', async () => {

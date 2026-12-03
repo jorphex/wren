@@ -1,9 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { isAddress, ZeroAddress } from 'ethers'
 import AssetMark from '../../../resources/Components/AssetMark'
 import Dropdown from '../../../resources/Components/Dropdown'
 import Icon from '../../../resources/Components/Icon'
 import link from '../../../resources/link'
+import { NATIVE_CURRENCY } from '../../../resources/constants'
+import {
+  privacyPoolAmountLimit,
+  privacyPoolDecimals,
+  privacyPoolUsdcAddresses,
+  shieldAmountError
+} from '../../../resources/domain/privacyPoolAmounts'
 import { isWatchOnlyAccountType } from '../../../resources/domain/signer'
 import { parseTokenDecimalAmount } from '../../../resources/domain/token/amount'
 import { isNetworkConnected } from '../../../resources/utils/chains'
@@ -12,6 +19,10 @@ import RecipientPicker from './RecipientPicker'
 
 const chains = { 1: 'Ethereum', 8453: 'Base' }
 const poolAssets = ['ETH', 'USDC']
+const amountPresets = {
+  ETH: ['0.01', '0.1', '1', '10', '100'],
+  USDC: ['20', '100', '1000', '5000', '10000']
+}
 const networkOptions = Object.entries(chains).map(([id, text]) => ({ text, value: Number(id) }))
 const lastNetworkByWallet = new Map()
 const recoveryDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
@@ -28,14 +39,30 @@ const progress = {
   open: 'Approve the unlock signature in Wren.',
   quote: 'Getting a payment quote…',
   retry: 'Getting a fresh quote…',
-  confirm: 'Review the payment in the wallet panel.',
-  shield: 'Review the deposit in Wren.',
+  confirm: 'Continue in the wallet panel.',
   recover: 'Review the public recovery in Wren.',
   redeem: 'Review the redemption in Wren.',
   refresh: 'Checking your shielded balance…'
 }
+const shieldProgress = {
+  preparing: 'Preparing deposit…',
+  setup: 'Approve the wallet setup requests in Wren.',
+  'token-approval': 'Approve USDC access in Wren.',
+  deposit: 'Review the deposit in Wren.',
+  confirming: 'Waiting for deposit confirmation…'
+}
 const unavailable = 'Privacy Pools is temporarily unavailable. Check your connection and try again.'
 const name = (account) => account.ensName || account.name || compactAccountAddress(account.id)
+const canRequestPayment = (balance) => Number(balance.availableInOnePayment ?? balance.screened) > 0
+
+function shieldDisplay(value, markApproximate = false) {
+  const [whole, fraction = ''] = value.split('.')
+  const visible = fraction.slice(0, 4).replace(/0+$/, '')
+  const truncated = /[1-9]/.test(fraction.slice(4))
+  if (whole === '0' && !visible && truncated) return '<0.0001'
+  const prefix = markApproximate && truncated ? '≈' : ''
+  return prefix + (visible ? `${whole}.${visible}` : whole)
+}
 
 function Button({ children, variant = 'Secondary', large = false, ...props }) {
   return (
@@ -56,6 +83,7 @@ function PoolAccount({
   chainId,
   hideBalances,
   online,
+  publicBalances,
   renderSendMode,
   services,
   setChainId
@@ -71,27 +99,31 @@ function PoolAccount({
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [confirmed, setConfirmed] = useState('')
+  const [shieldInfo, setShieldInfo] = useState(null)
+  const [shieldCheck, setShieldCheck] = useState(0)
+  const [stage, setStage] = useState('')
   const alive = useRef(false)
   const running = useRef(false)
   const heading = useRef(null)
   const route = choosingRecipient ? 'recipient' : screen
   const previousScreen = useRef(route)
   const scope = { account: account.id, chainId }
-  const { asset = lastAsset, amount = '', recipient = '', addFeeOnTop = true } = drafts[screen] || {}
+  const {
+    asset = lastAsset,
+    amount = '',
+    recipient = '',
+    addFeeOnTop = true,
+    useMax = false
+  } = drafts[screen] || {}
 
   useEffect(() => {
-    alive.current = true
-    link.invoke('privacyPools:view', { account: account.id, chainId }).then(
-      (result) => {
-        if (alive.current) setView(result)
-      },
-      () => {
-        if (alive.current) setError(unavailable)
+    const onProgress = (event, stage, wallet, chain) => {
+      if (event === 'privacyPoolProgress' && wallet === account.id && chain === chainId) {
+        setStage(stage)
       }
-    )
-    return () => {
-      alive.current = false
     }
+    link.on('flex', onProgress)
+    return () => link.off('flex', onProgress)
   }, [account.id, chainId])
 
   useEffect(() => {
@@ -101,16 +133,18 @@ function PoolAccount({
 
   function updateDraft(fields) {
     setDrafts((current) => ({ ...current, [screen]: { asset, ...current[screen], ...fields } }))
+    if (screen === 'shield') setError('')
   }
 
   function changeScreen(next) {
+    if (next === 'shield') setShieldCheck((check) => check + 1)
     if (
       (next === 'send' || next === 'unshield') &&
       !drafts[next] &&
-      !balances.some((balance) => balance.asset === lastAsset && Number(balance.available) > 0)
+      !balances.some((balance) => balance.asset === lastAsset && canRequestPayment(balance))
     ) {
-      const spendable = balances.find((balance) => Number(balance.available) > 0)
-      if (spendable) setLastAsset(spendable.asset)
+      const nextBalance = balances.find(canRequestPayment)
+      if (nextBalance) setLastAsset(nextBalance.asset)
     }
     setChoosingRecipient(false)
     setScreen(next)
@@ -126,6 +160,7 @@ function PoolAccount({
     setOperation(action)
     setError('')
     setStatus('')
+    setStage(action === 'shield' ? 'preparing' : '')
     if (action !== 'refresh') setConfirmed('')
     try {
       let result = await link.invoke('privacyPools:action', { ...scope, action, ...details })
@@ -142,6 +177,7 @@ function PoolAccount({
       if (!result.success) {
         if (result.canceled) setStatus(result.error)
         else setError(result.error)
+        if (action === 'shield') setShieldCheck((check) => check + 1)
         const current = await link.invoke('privacyPools:view', scope)
         if (alive.current) {
           setView(current)
@@ -167,8 +203,48 @@ function PoolAccount({
 
   const home = screen === 'balance'
   const shielding = screen === 'shield'
+  const chainBalances = publicBalances.filter((balance) => balance.chainId === chainId)
+  const ethBalance = chainBalances.find((balance) => balance.address === NATIVE_CURRENCY)?.balance
+  const usdcBalance =
+    asset === 'USDC'
+      ? chainBalances.find(
+          (balance) => balance.address.toLowerCase() === privacyPoolUsdcAddresses[chainId].toLowerCase()
+        )?.balance
+      : undefined
+  const shieldKey = `${asset}:${shieldCheck}:${ethBalance ?? ''}:${usdcBalance ?? ''}`
+  const checkedShield = shieldInfo?.key === shieldKey && online ? shieldInfo.info : undefined
+  useEffect(() => {
+    if (!shielding || !online) return
+    let current = true
+    const complete = async (result) => {
+      if (!current) return
+      // Successful replies are validated in main. The bridge wraps missing replies in empty containers.
+      const info = typeof result?.balance === 'string' ? result : null
+      setShieldInfo({ key: shieldKey, info })
+      if (asset !== 'ETH' || !info?.hasGasBalance || info.minimum === null) return
+      const { balance, minimum, setupApprovals } = info
+      const maximum = await link
+        .invoke(
+          'privacyPools:shieldMaximum',
+          { account: account.id, chainId },
+          { balance, minimum, setupApprovals }
+        )
+        .catch(() => null)
+      if (current && typeof maximum === 'string') {
+        setShieldInfo({ key: shieldKey, info: { ...info, suggestedMaximum: maximum } })
+      }
+    }
+    link
+      .invoke('privacyPools:shieldInfo', { account: account.id, chainId, asset })
+      .then(complete, () => complete(null))
+    return () => {
+      current = false
+    }
+  }, [account.id, asset, chainId, online, shieldKey, shielding])
+
   const recovering = screen === 'recover'
   const unlocked = view?.unlocked
+  const needsSync = unlocked && !view.synced
   const connected = online && view?.supported
   const canCheck = connected && !busy
   const canAct = canCheck && view?.synced
@@ -179,27 +255,40 @@ function PoolAccount({
   const unreadable = view?.relay === 'unreadable'
   const canPay = canAct && services && !previousPayment && !unreadable
   const balances = view?.balances || []
-  const hasFunds = balances.some((balance) => Number(balance.available) > 0)
-  const checkScreening =
-    services &&
-    !hasFunds &&
-    balances.some((balance) => Number(balance.pending) > 0) &&
-    !previousPayment &&
-    !unreadable
+  const hasFunds = balances.some(canRequestPayment)
+  const pendingScreening = balances.some((balance) => Number(balance.pending) > 0)
+  const hasPendingScreening = services && pendingScreening && !previousPayment && !unreadable
+  const checkScreening = hasPendingScreening && !hasFunds
+  const refreshFirst = checkingPayment || needsSync || checkScreening
   const funded = balances.filter((balance) =>
-    [balance.available, balance.pending, balance.rejected].some((value) => Number(value) > 0)
+    [balance.screened, balance.pending, balance.rejected].some((value) => Number(value) > 0)
   )
   const assetBalance = balances.find((balance) => balance.asset === asset)
-  const available = assetBalance?.available || '0'
-  const paymentLimit = assetBalance?.availableInOnePayment || available
+  const paymentLimit = assetBalance ? assetBalance.availableInOnePayment : '0'
   const destinationAddress = screen === 'send' ? recipient.trim() : destination
-  const validAmount = (parseTokenDecimalAmount(amount, asset === 'ETH' ? 18 : 6) || 0n) > 0n
+  const decimals = privacyPoolDecimals(asset)
+  const value = parseTokenDecimalAmount(amount, decimals)
+  const limit = parseTokenDecimalAmount(paymentLimit, decimals)
+  let amountError
+  if (shielding) {
+    if (checkedShield && (amount || checkedShield.minimum === null)) {
+      amountError = shieldAmountError(asset, amount, checkedShield)
+    }
+  } else if (amount) {
+    if (!value || value > privacyPoolAmountLimit) amountError = `Enter a valid ${asset} amount.`
+    else if (limit === 0n) amountError = `No spendable ${asset}.`
+    else if (limit !== undefined && value > limit) amountError = 'Exceeds the single-payment limit.'
+  }
+  const maxAmount = shielding ? checkedShield?.suggestedMaximum : paymentLimit
+  const canUseMax = shielding
+    ? Boolean(checkedShield && !shieldAmountError(asset, maxAmount, checkedShield))
+    : Boolean(limit && limit <= privacyPoolAmountLimit)
   const validRecipient =
     /^0x[\da-f]{40}$/i.test(destinationAddress) &&
     isAddress(destinationAddress) &&
     destinationAddress !== ZeroAddress
   const recipientError = screen === 'send' && destinationAddress && !validRecipient
-  const validDraft = validAmount && (shielding || validRecipient)
+  const validDraft = Boolean(value && !amountError && (shielding ? checkedShield : validRecipient))
   const quantity = (value, symbol) => (hideBalances ? '••••' : value) + ' ' + symbol
   const recoverable = view?.recoverable || []
   const redeemable = poolAssets.filter((symbol) => Number(view?.sharesToRedeem?.[symbol]) > 0)
@@ -211,7 +300,14 @@ function PoolAccount({
     event.preventDefault()
     if (home || recovering || choosingRecipient || !canPay || !validDraft) return
     if (shielding) return run('shield', { asset, amount })
-    return run('quote', { asset, amount, recipient: destinationAddress, purpose: screen, addFeeOnTop })
+    return run('quote', {
+      asset,
+      amount,
+      recipient: destinationAddress,
+      purpose: screen,
+      addFeeOnTop,
+      ...(useMax ? { useMax } : {})
+    })
   }
 
   const mainAction = hasFunds ? 'send' : 'shield'
@@ -222,7 +318,44 @@ function PoolAccount({
     primaryColor: chainId === 1 ? 'wren-chain-ethereum' : 'wren-chain-base',
     artworkKey: symbol === 'USDC' ? 'base-yvusdc-h' : undefined
   })
-  const paymentHint = quantity(paymentLimit, asset) + ' per payment incl. fee'
+  const paymentHint =
+    paymentLimit === null
+      ? 'Payment limit unavailable.'
+      : quantity(paymentLimit, asset) + ' per payment incl. fee'
+  const refreshing = busy === 'refresh'
+  const paymentCheckLabel = refreshing ? 'Checking payment…' : 'Check payment status'
+  const screeningLabel = refreshing ? 'Checking screening…' : 'Check screening'
+  const refreshLabel = refreshing ? 'Checking balance…' : 'Refresh balance'
+  const activeProgress = busy === 'shield' && shieldProgress[stage]
+  const busyMessage = activeProgress || (refreshing && home ? '' : progress[busy])
+  const amountFeedback = amountError ? (
+    <span className='sendAmountError' id='pool-amount-error' role='alert'>
+      {amountError}
+    </span>
+  ) : null
+
+  const syncIfNeeded = useEffectEvent((result) => {
+    if (online && result?.unlocked && !result.synced) void run('refresh')
+  })
+
+  useEffect(() => {
+    alive.current = true
+    let current = true
+    link.invoke('privacyPools:view', { account: account.id, chainId }).then(
+      (result) => {
+        if (!current || running.current) return
+        setView(result)
+        syncIfNeeded(result)
+      },
+      () => {
+        if (current) setError(unavailable)
+      }
+    )
+    return () => {
+      current = false
+      alive.current = false
+    }
+  }, [account.id, chainId, online])
 
   return (
     <form
@@ -268,9 +401,9 @@ function PoolAccount({
         />
       ) : (
         <div className='sendLedger'>
-          {busy && progress[busy] ? (
-            <p className='sendRowHint' role='status'>
-              {progress[busy]}
+          {busyMessage ? (
+            <p className={activeProgress ? 'privateSendProgress' : 'sendRowHint'} role='status'>
+              {busyMessage}
             </p>
           ) : null}
           {status ? (
@@ -278,7 +411,7 @@ function PoolAccount({
               {status}
             </p>
           ) : null}
-          {error && !showPaymentStatus ? (
+          {error && error !== amountError && !showPaymentStatus ? (
             <p className='sendComposerError' role='alert'>
               {error}
             </p>
@@ -295,11 +428,11 @@ function PoolAccount({
                 <Button disabled={!canAct || !services} onClick={() => run('retry')}>
                   Review retry
                 </Button>
-              ) : (
+              ) : !home ? (
                 <Button disabled={!canCheck} onClick={() => run('refresh')}>
-                  Check payment status
+                  {paymentCheckLabel}
                 </Button>
-              )}
+              ) : null}
             </div>
           ) : null}
           {view?.relay === 'settled' ? (
@@ -351,14 +484,17 @@ function PoolAccount({
                         {Number(balance.pending) > 0 ? (
                           <span>{quantity(balance.pending, balance.asset)} pending screening</span>
                         ) : null}
+                        {Number(balance.screened) > 0 && !canRequestPayment(balance) ? (
+                          <span>Payout unavailable</span>
+                        ) : null}
                       </span>
                       <span className='sendAssetBalance'>
-                        <strong>{quantity(balance.available, balance.asset)}</strong>
-                        <span>Available</span>
+                        <strong>{quantity(balance.screened, balance.asset)}</strong>
+                        <span>Screened</span>
                       </span>
                     </div>
                   ))
-                ) : (
+                ) : view && busy !== 'refresh' && !(checkingPayment && needsSync) ? (
                   <p className='privateSendBalanceStatus'>
                     {unlocked
                       ? view.synced
@@ -366,8 +502,13 @@ function PoolAccount({
                         : 'Refresh to check your shielded balance.'
                       : 'Approve a signature to open this wallet’s shielded balance.'}
                   </p>
-                )}
+                ) : null}
               </section>
+              {pendingScreening ? (
+                <p className='sendRowHint'>
+                  Privacy Pools reviews deposits before you can send or unshield them.
+                </p>
+              ) : null}
 
               {unlocked ? (
                 <>
@@ -395,7 +536,8 @@ function PoolAccount({
                       </p>
                       {funded.map((balance) => (
                         <div key={balance.asset}>
-                          {balance.availableInOnePayment !== balance.available ? (
+                          {Number(balance.availableInOnePayment) > 0 &&
+                          balance.availableInOnePayment !== balance.screened ? (
                             <p>
                               Largest payment from one deposit{' '}
                               {quantity(balance.availableInOnePayment, balance.asset)}
@@ -407,9 +549,9 @@ function PoolAccount({
                         </div>
                       ))}
                       <div className='privateSendActions'>
-                        {!checkScreening && !checkingPayment ? (
+                        {!needsSync && !hasPendingScreening && !checkingPayment ? (
                           <Button disabled={!canCheck} onClick={() => run('refresh')}>
-                            Refresh
+                            {refreshing ? 'Checking balance…' : 'Refresh'}
                           </Button>
                         ) : null}
                         <Button disabled={Boolean(busy)} onClick={() => run('lock')}>
@@ -417,6 +559,16 @@ function PoolAccount({
                         </Button>
                       </div>
                     </details>
+                    {hasPendingScreening && hasFunds ? (
+                      <Button
+                        variant='Ghost'
+                        aria-live='polite'
+                        disabled={!canCheck}
+                        onClick={() => run('refresh')}
+                      >
+                        {screeningLabel}
+                      </Button>
+                    ) : null}
                     {unreadable || recoverable.length > 0 || redeemable.length > 0 ? (
                       <Button
                         variant='Ghost'
@@ -454,9 +606,10 @@ function PoolAccount({
                       }))
                     ]}
                   />
-                  {selectedNote?.asset === 'USDC' ? (
+                  {selectedNote?.returnsShares ? (
                     <p className='sendRowHint'>
-                      USDC deposits return as ppUSDC shares. You can redeem them here.
+                      Returns pp{selectedNote.asset} shares. Redeem them here for{' '}
+                      {selectedNote.asset === 'ETH' ? 'WETH' : 'USDC'}.
                     </p>
                   ) : null}
                 </div>
@@ -497,8 +650,7 @@ function PoolAccount({
                   <code title={account.id}>{compactAccountAddress(account.id)}</code>
                 </p>
               ) : null}
-              <div className='sendLedgerRow sendAssetRow'>
-                <span className='sendRowLabel'>Asset</span>
+              <div>
                 <div aria-label='Asset' className='wrenSegmented wrenInsetChoices' role='group'>
                   {poolAssets.map((symbol) => (
                     <button
@@ -508,7 +660,7 @@ function PoolAccount({
                       disabled={Boolean(busy)}
                       onClick={() => {
                         setLastAsset(symbol)
-                        updateDraft({ asset: symbol })
+                        updateDraft({ asset: symbol, useMax: false })
                       }}
                     >
                       {symbol}
@@ -516,12 +668,16 @@ function PoolAccount({
                   ))}
                 </div>
               </div>
-              <div className='sendLedgerRow sendInputRow sendAmountRow'>
+              <div
+                className={`sendLedgerRow sendInputRow sendAmountRow${amountError ? ' sendRowError' : ''}`}
+              >
                 <label className='sendRowLabel' htmlFor='pool-amount'>
                   {shielding ? 'Amount to shield' : addFeeOnTop ? 'Recipient amount' : 'Amount including fee'}
                 </label>
-                <span className='sendInputWrap wrenInputGroup'>
+                <span className={`sendInputWrap wrenInputGroup${amountError ? ' wrenInputGroupError' : ''}`}>
                   <input
+                    aria-describedby={`pool-amount-hint${amountError ? ' pool-amount-error' : ''}`}
+                    aria-invalid={amountError ? true : undefined}
                     autoComplete='off'
                     className='sendAmountInput wrenInput'
                     id='pool-amount'
@@ -530,39 +686,119 @@ function PoolAccount({
                     maxLength={40}
                     placeholder='0.00'
                     value={amount}
-                    onChange={(event) => updateDraft({ amount: event.target.value })}
+                    onChange={(event) => updateDraft({ amount: event.target.value, useMax: false })}
                   />
                   <span className='sendAmountSymbol'>{asset}</span>
+                  <button
+                    className='sendMaxAction wrenControl wrenControlGhost wrenCommandLabel wrenControlCompact'
+                    disabled={!canPay || !canUseMax}
+                    onClick={() =>
+                      updateDraft(
+                        shielding
+                          ? { amount: maxAmount }
+                          : { amount: maxAmount, addFeeOnTop: false, useMax: true }
+                      )
+                    }
+                    title={shielding ? undefined : 'Use the single-payment limit including the fee'}
+                    type='button'
+                  >
+                    Use Max
+                  </button>
                 </span>
-                {shielding ? (
-                  poolStats ? (
-                    <span className='sendRowHint sendAmountHints'>
-                      <span>
-                        {depositCount.format(poolStats.deposits)} total{' '}
-                        {poolStats.deposits === 1 ? 'deposit' : 'deposits'}
-                        {' · '}
-                        {poolAmount.format(Number(poolStats.balance))} {asset} in pool
-                      </span>
-                    </span>
-                  ) : null
-                ) : (
-                  <>
-                    <span className='sendRowHint'>{paymentHint}</span>
-                    <label className='privateSendFeeOption'>
-                      <input
-                        type='checkbox'
-                        checked={addFeeOnTop}
+                <span className='sendRowHint poolAmountHints'>
+                  <span aria-label='Quick amounts' className='poolAmountPresets' role='group'>
+                    {amountPresets[asset].map((value) => (
+                      <button
+                        aria-label={`${value} ${asset}`}
+                        className='wrenControl wrenControlSecondary wrenControlCompact'
                         disabled={Boolean(busy)}
-                        onChange={(event) => updateDraft({ addFeeOnTop: event.target.checked })}
-                      />
-                      <span className='privateSendCheckbox' aria-hidden='true'>
-                        {addFeeOnTop ? <Icon name='check' size={12} /> : null}
+                        key={value}
+                        onClick={() => updateDraft({ amount: value, useMax: false })}
+                        type='button'
+                      >
+                        {Number(value) >= 1000 ? `${Number(value) / 1000}k` : value}
+                      </button>
+                    ))}
+                  </span>
+                  {shielding ? (
+                    <>
+                      {amountFeedback}
+                      <span className='sendAmountHints' id='pool-amount-hint'>
+                        {checkedShield ? (
+                          <span className='poolShieldLimits'>
+                            <span title={hideBalances ? undefined : `${checkedShield.balance} ${asset}`}>
+                              Balance{' '}
+                              <strong>{hideBalances ? '••••' : shieldDisplay(checkedShield.balance)}</strong>
+                            </span>
+                            {checkedShield.minimum ? (
+                              <span title={`${checkedShield.minimum} ${asset}`}>
+                                Min <strong>{shieldDisplay(checkedShield.minimum, true)}</strong>
+                              </span>
+                            ) : null}
+                            {canUseMax && !hideBalances && asset === 'ETH' ? (
+                              <span
+                                className='poolShieldMax'
+                                title={`Estimated maximum after gas · ${maxAmount} ETH`}
+                              >
+                                Est. max <strong>{shieldDisplay(maxAmount)}</strong>
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : checkedShield === null ? (
+                          <>
+                            <span>Couldn’t load balance and limits.</span>
+                            <button
+                              type='button'
+                              className='sendInlineAction'
+                              onClick={() => setShieldCheck((check) => check + 1)}
+                            >
+                              Retry
+                            </button>
+                          </>
+                        ) : online ? (
+                          <span role='status'>Checking balance and limits…</span>
+                        ) : null}
                       </span>
-                      Add fee on top
-                    </label>
-                  </>
-                )}
+                      {poolStats ? (
+                        <span>
+                          {depositCount.format(poolStats.deposits)} total{' '}
+                          {poolStats.deposits === 1 ? 'deposit' : 'deposits'}
+                          {' · '}
+                          {poolAmount.format(Number(poolStats.balance))} {asset} in pool
+                        </span>
+                      ) : null}
+                    </>
+                  ) : (
+                    <span className='sendAmountHints'>
+                      {amountFeedback}
+                      <span id='pool-amount-hint'>{paymentHint}</span>
+                    </span>
+                  )}
+                </span>
+                {!shielding ? (
+                  <label className='privateSendFeeOption'>
+                    <input
+                      type='checkbox'
+                      checked={addFeeOnTop}
+                      disabled={Boolean(busy)}
+                      onChange={(event) => updateDraft({ addFeeOnTop: event.target.checked, useMax: false })}
+                    />
+                    <span className='privateSendCheckbox' aria-hidden='true'>
+                      {addFeeOnTop ? <Icon name='check' size={12} /> : null}
+                    </span>
+                    Add fee on top
+                  </label>
+                ) : null}
               </div>
+              {shielding &&
+              checkedShield?.minimum &&
+              (checkedShield.setupApprovals > 0 || asset === 'USDC') ? (
+                <p className='sendRowHint'>
+                  {checkedShield.setupApprovals === 1 && 'One wallet setup approval before deposit. '}
+                  {checkedShield.setupApprovals === 2 && 'Two wallet setup approvals before deposit. '}
+                  {asset === 'USDC' && 'USDC may need a token approval.'}
+                </p>
+              ) : null}
               {screen === 'send' ? (
                 <div className={`sendLedgerRow sendInputRow${recipientError ? ' sendRowError' : ''}`}>
                   <label className='sendRowLabel' htmlFor='pool-recipient'>
@@ -634,12 +870,19 @@ function PoolAccount({
               <Button
                 variant='Primary'
                 large
-                disabled={checkScreening ? !canCheck : !canPay}
-                onClick={() => (checkScreening ? run('refresh') : changeScreen(mainAction))}
+                aria-live='polite'
+                disabled={refreshFirst ? !canCheck : !canPay}
+                onClick={() => (refreshFirst ? run('refresh') : changeScreen(mainAction))}
               >
-                {checkScreening ? 'Check screening' : titles[mainAction]}
+                {checkingPayment
+                  ? paymentCheckLabel
+                  : needsSync
+                    ? refreshLabel
+                    : checkScreening
+                      ? screeningLabel
+                      : titles[mainAction]}
               </Button>
-            ) : (
+            ) : view ? (
               <Button
                 variant='Primary'
                 large
@@ -648,7 +891,7 @@ function PoolAccount({
               >
                 Open shielded balance
               </Button>
-            )
+            ) : null
           ) : recovering ? (
             recoverable.length ? (
               <Button
@@ -677,6 +920,7 @@ export default function PrivateSend({
   addressBook,
   networks,
   hideBalances,
+  publicBalances,
   services,
   renderSendMode
 }) {
@@ -698,6 +942,7 @@ export default function PrivateSend({
       hideBalances={hideBalances}
       key={chainId}
       online={isNetworkConnected(networks?.[chainId])}
+      publicBalances={publicBalances}
       renderSendMode={renderSendMode}
       services={services}
       setChainId={setChainId}

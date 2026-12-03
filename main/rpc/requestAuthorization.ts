@@ -1,10 +1,12 @@
 import { permissionCovers } from '../provider/permissions'
 import {
   WREN_DEPLOY_ORIGIN,
+  WREN_PRIVACY_POOLS_ORIGIN,
   getManagedOriginNameForId,
   originIdForInvoker
 } from '../../resources/domain/origin'
 import { parseRpcQuantity } from '../../resources/domain/transaction/quantity'
+import { PrivacyPoolChainSchema } from '../../resources/domain/privacyPools'
 import { ExtensionCredentialSchema } from '../store/state/types/extensionCredential'
 import { NativePeerCredentialSchema } from '../store/state/types/peerCredential'
 import { OriginSchema } from '../store/state/types/origin'
@@ -14,7 +16,7 @@ type RequestOrigin = {
   chainId?: string
   data?: unknown
   deployment?: unknown
-  context?: { requestChainId?: string | number }
+  context?: { requestChainId?: string | number; privacyPoolsKey?: true }
   origin: string
   payload?: { chainId?: string; method?: string }
   replacement?: { kind?: string }
@@ -137,6 +139,17 @@ const managedRequestAuthorized = (
   managedOriginName: string,
   principal?: { chain: { type: string; id: number } }
 ) => {
+  if (managedOriginName === WREN_PRIVACY_POOLS_ORIGIN) {
+    const id = requestChainId(request)
+    const chain = typeof id === 'number' ? id : Number(parseRpcQuantity(id))
+    if (!request.account || !PrivacyPoolChainSchema.safeParse(chain).success) return false
+    return (
+      (request.type === 'signTypedData' &&
+        request.payload?.method === 'eth_signTypedData_v4' &&
+        request.context?.privacyPoolsKey === true) ||
+      (request.type === 'transaction' && request.payload?.method === 'eth_sendTransaction')
+    )
+  }
   if (managedOriginName !== WREN_DEPLOY_ORIGIN) return true
   const chainId = deploymentRequestChain(request)
   if (chainId === undefined) return false

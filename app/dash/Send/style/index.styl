@@ -171,6 +171,32 @@
 .sendAvailableHint
   flex none
 
+.poolAmountHints
+  display grid
+  margin-top var(--wren-space-2)
+  gap var(--wren-space-2)
+  overflow visible
+  white-space normal
+
+.poolAmountPresets
+  display grid
+  grid-template-columns repeat(5, minmax(0, 1fr))
+  gap var(--wren-space-1)
+
+.poolShieldLimits
+  display flex
+  width 100%
+  flex-wrap wrap
+  gap var(--wren-space-1) var(--wren-space-3)
+
+  strong
+    color var(--wren-text-secondary)
+    font-variant-numeric tabular-nums
+    font-weight 600
+
+.poolShieldMax
+  margin-inline-start auto
+
 .privateSendFeeOption
   position relative
   display flex
@@ -1397,6 +1423,11 @@ button.sendSweepSelectAll.wrenControl
   p.sendRowHint, .sendRecipientFeedback
     white-space normal
     overflow-wrap anywhere
+
+  .privateSendProgress
+    color var(--wren-text-primary)
+    font-size var(--wren-type-small)
+    font-weight 600
 
   .sendAssetList
     flex none

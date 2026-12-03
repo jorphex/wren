@@ -16,9 +16,11 @@ import chains from '../chains'
 import provider from '../provider'
 import { bindRequestSignal } from '../provider/requestSignal'
 import store from '../store'
+import { requireStoreAction } from '../store/action'
+import { dismissCompletedPrivacyPayment } from '../windows/dialog/privacyPayment'
 import { externalAllowed, externalRequestSignal } from '../externalServices'
 import { isSignerReady, isWatchOnlyAccountType } from '../../resources/domain/signer'
-import { originIdForName, WREN_INTERNAL_ORIGIN } from '../../resources/domain/origin'
+import { originIdForName, WREN_PRIVACY_POOLS_ORIGIN } from '../../resources/domain/origin'
 import {
   privacyPoolAssets,
   type PrivacyPoolAction,
@@ -26,6 +28,9 @@ import {
   type PrivacyPoolChain,
   type PrivacyPoolQuote,
   type PrivacyPoolResult,
+  type PrivacyPoolPaymentProgress,
+  type PrivacyPoolShieldMaximumInput,
+  type PrivacyPoolShieldStage,
   type PrivacyPoolView
 } from '../../resources/domain/privacyPools'
 import { nativeAsset } from './deployments'
@@ -41,7 +46,7 @@ import {
   type PreparedPayment
 } from './operations'
 
-const origin = originIdForName(WREN_INTERNAL_ORIGIN)
+const origin = originIdForName(WREN_PRIVACY_POOLS_ORIGIN)
 const empty = {
   synced: false,
   balances: [],
@@ -53,6 +58,7 @@ const empty = {
 
 type Scope = Pick<PrivacyPoolAction, 'account' | 'chainId'>
 type Context = ReturnType<typeof selection>
+type WalletContext = Omit<Context, 'chainId'>
 type Journal = ReturnType<typeof createRelayJournal>
 type Session = Context & {
   controller: AbortController
@@ -60,6 +66,7 @@ type Session = Context & {
   journal?: Journal
   reservation: RelayReservation | null
   posting: RelayReservation | null
+  onRelayHash?: (hash: Hex) => void
   quote: PreparedPayment | null
   notes: Note[]
   recoveryIds: Map<string, Note>
@@ -67,6 +74,7 @@ type Session = Context & {
 }
 
 let current: Session | undefined
+let unlockedWallet: (WalletContext & { signature: Hex }) | undefined
 let busy = false
 let id = 0
 
@@ -76,7 +84,7 @@ function selection({ account, chainId }: Scope) {
   return { account: account.toLowerCase() as Hex, chainId, selected, signer }
 }
 
-function supported(context: Context) {
+function supported(context: WalletContext) {
   return (
     context.selected?.id.toLowerCase() === context.account &&
     (context.signer?.type === 'seed' || context.signer?.type === 'ring')
@@ -88,7 +96,7 @@ const connected = (id: PrivacyPoolChain) => {
   return Boolean(network?.on && chains.connections.ethereum[id]?.active?.connected)
 }
 
-function usable(context: Context) {
+function usable(context: WalletContext) {
   return (
     supported(context) &&
     context.selected === accounts.current() &&
@@ -98,32 +106,65 @@ function usable(context: Context) {
   )
 }
 
-function close() {
+function closeSession() {
   if (!current) return
   current.controller.abort()
   current.journal?.close()
   current = undefined
 }
 
+function lock() {
+  unlockedWallet = undefined
+  closeSession()
+}
+
+function discardStaleUnlock() {
+  const wallet = current ?? unlockedWallet
+  if (wallet && !usable(wallet)) lock()
+}
+
 store.observer(() => {
   store('selected.current')
   store('main.signers')
-  if (current && !usable(current)) close()
+  discardStaleUnlock()
 })
 
 function active(scope: Scope) {
-  if (current && !usable(current)) close()
+  discardStaleUnlock()
   if (current?.chainId === scope.chainId && current.account === scope.account.toLowerCase()) return current
   return undefined
 }
+
+const signatureFor = (scope: Scope) =>
+  unlockedWallet?.account === scope.account.toLowerCase() ? unlockedWallet.signature : undefined
 
 export function privacyPoolsView(scope: Scope): PrivacyPoolView {
   const session = active(scope)
   return {
     supported: supported(selection(scope)),
-    unlocked: !!session?.operation,
+    unlocked: !!signatureFor(scope),
     ...(session?.data ?? empty)
   }
+}
+
+async function readShield<T>(scope: Scope, read: (operation: PoolOperations) => Promise<T>) {
+  const session = active(scope)
+  if (!session?.operation || !session.data.synced || !connected(scope.chainId)) return null
+  try {
+    const result = await read(session.operation)
+    assertCurrent(session)
+    return result
+  } catch {
+    return null
+  }
+}
+
+export function privacyPoolsShieldInfo(scope: Scope & { asset: PrivacyPoolAsset }) {
+  return readShield(scope, (operation) => operation.shieldLimits(scope.asset))
+}
+
+export function privacyPoolsShieldMaximum(scope: Scope, info: PrivacyPoolShieldMaximumInput) {
+  return readShield(scope, (operation) => operation.shieldMaximum(info))
 }
 
 function assertCurrent(session: Session) {
@@ -173,6 +214,7 @@ function sendRpc(session: Session, method: string, params: unknown[]) {
 
 function review(session: Session, request: (response: RPCRequestCallback) => void) {
   assertCurrent(session)
+  dismissCompletedPrivacyPayment()
   return new Promise<Hex>((resolve, reject) => {
     const signal = session.controller.signal
     const stop = () => reject(new PoolActionError('The wallet review was interrupted'))
@@ -220,11 +262,35 @@ function queueTransaction(session: Session, tx: PreparedTransaction) {
   )
 }
 
-async function open(scope: Scope) {
+function ensureReviewOrigin(chainId: PrivacyPoolChain) {
+  const existing = store('main.origins', origin)
+  if (!existing) {
+    requireStoreAction('initOrigin')(origin, {
+      name: WREN_PRIVACY_POOLS_ORIGIN,
+      provenance: 'managed',
+      sessionOnly: false,
+      chain: { type: 'ethereum', id: chainId }
+    })
+  } else {
+    if (
+      existing.name !== WREN_PRIVACY_POOLS_ORIGIN ||
+      existing.provenance !== 'managed' ||
+      existing.sourceId
+    ) {
+      throw new PoolActionError('Wren could not authorize the Privacy Pools review')
+    }
+    if (existing.chain.type !== 'ethereum' || existing.chain.id !== chainId) {
+      requireStoreAction('switchOriginChain')(origin, chainId, 'ethereum')
+    }
+  }
+}
+
+async function open(scope: Scope, approvedSignature?: Hex) {
   const context = selection(scope)
   if (!usable(context)) throw new PoolActionError('Unlock a Wren software signer to use Privacy Pools')
   if (!connected(scope.chainId)) throw new PoolActionError('Connect the selected network in Settings')
-  close()
+  ensureReviewOrigin(scope.chainId)
+  closeSession()
   const session: Session = {
     ...context,
     controller: new AbortController(),
@@ -238,22 +304,26 @@ async function open(scope: Scope) {
   current = session
   const data = poolKeyPayload(session.account)
   try {
-    const signature = await review(session, (response) =>
-      provider.signTypedData(
-        {
-          id: ++id,
-          jsonrpc: '2.0',
-          method: 'eth_signTypedData_v4',
-          _origin: origin,
-          params: [session.account, JSON.stringify(data)]
-        },
-        SignTypedDataVersion.V4,
-        { type: 'ethereum', id: session.chainId },
-        response,
-        true
-      )
-    )
+    const signature =
+      approvedSignature ??
+      (await review(session, (response) =>
+        provider.signTypedData(
+          {
+            id: ++id,
+            jsonrpc: '2.0',
+            method: 'eth_signTypedData_v4',
+            _origin: origin,
+            params: [session.account, JSON.stringify(data)]
+          },
+          SignTypedDataVersion.V4,
+          { type: 'ethereum', id: session.chainId },
+          response,
+          true
+        )
+      ))
     assertCurrent(session)
+    const { account, selected, signer } = context
+    unlockedWallet = { account, selected, signer, signature }
     const rpc = (method: string, params: unknown[]) => sendRpc(session, method, params)
     const profileDirectory = app.getPath('userData')
     const sdk = await createPoolSession({
@@ -284,6 +354,7 @@ async function open(scope: Scope) {
         const entry = { ...session.reservation, hash }
         await session.journal.write(entry)
         session.reservation = entry
+        session.onRelayHash?.(hash)
       }
     })
     assertCurrent(session)
@@ -306,7 +377,7 @@ async function open(scope: Scope) {
       queueTransaction(session, tx)
     )
   } catch (error) {
-    if (current === session) close()
+    if (current === session) closeSession()
     throw error
   }
   return session
@@ -336,24 +407,30 @@ async function refresh(session: Session, operation: PoolOperations) {
     ? Promise.race([operation.poolStatistics().catch(() => []), delay(2500, [], { ref: false })])
     : []
   const notes = await operation.sync()
-  const quantity = async (asset: PrivacyPoolAsset, items: Note[], single = false) => {
-    const combine = (a: bigint, b: bigint) => (single ? (a > b ? a : b) : a + b)
+  const assets = privacyPoolAssets.map((asset) => {
+    const held = notes.filter((note) => operation.assetFor(note) === asset)
+    return { asset, held, approved: held.filter((note) => note.status === 'ACTIVE') }
+  })
+  const limitDeadline = delay(2500, null, { ref: false })
+  const paymentLimits = Promise.all(
+    assets.map(({ asset, approved }) =>
+      Promise.race([operation.paymentMaximum(asset, approved).catch(() => null), limitDeadline])
+    )
+  )
+  const quantity = async (asset: PrivacyPoolAsset, items: Note[]) => {
     let native = 0n
     let shares = 0n
     for (const note of items) {
-      if (note.tokenId.toLowerCase() === nativeAsset) native = combine(native, BigInt(note.value))
-      else shares = combine(shares, BigInt(note.value))
+      if (note.tokenId.toLowerCase() === nativeAsset) native += BigInt(note.value)
+      else shares += BigInt(note.value)
     }
     const underlying = shares ? await operation.redeemValue(asset, shares) : 0n
-    return displayAmount(asset, combine(native, underlying))
+    return displayAmount(asset, native + underlying)
   }
   const balances = await Promise.all(
-    privacyPoolAssets.map(async (asset) => {
-      const held = notes.filter((note) => operation.assetFor(note) === asset)
-      const approved = held.filter((note) => note.status === 'ACTIVE')
-      const [available, availableInOnePayment, pending, rejected] = await Promise.all([
+    assets.map(async ({ asset, held, approved }) => {
+      const [screened, pending, rejected] = await Promise.all([
         quantity(asset, approved),
-        quantity(asset, approved, true),
         quantity(
           asset,
           held.filter((note) => note.status === 'PENDING')
@@ -363,7 +440,7 @@ async function refresh(session: Session, operation: PoolOperations) {
           held.filter((note) => note.status === 'REJECTED')
         )
       ])
-      return { asset, available, availableInOnePayment, pending, rejected }
+      return { asset, screened, pending, rejected }
     })
   )
   const recoveryNotes = notes.filter(operation.recoverable)
@@ -383,28 +460,41 @@ async function refresh(session: Session, operation: PoolOperations) {
       id,
       asset,
       amount: displayAmount(asset, value),
+      returnsShares: note.tokenId.toLowerCase() !== nativeAsset,
       createdAt: noteTimestamp(note.createdAtBlock),
       reference: hex32(note.commitment).slice(-8)
     })
   }
   const sharesToRedeem = { ETH: formatUnits(ethShares, 18), USDC: formatUnits(usdcShares, 18) }
   const { relay, hash } = await reconcile(session, operation)
-  const poolStats = await stats
+  const [poolStats, limits] = await Promise.all([stats, paymentLimits])
   assertCurrent(session)
   session.notes = notes
   session.recoveryIds = recoveryIds
-  session.data = { balances, recoverable, sharesToRedeem, poolStats, relay, synced: true }
+  session.data = {
+    balances: balances.map((balance, index) => ({
+      ...balance,
+      availableInOnePayment: limits[index] ?? null
+    })),
+    recoverable,
+    sharesToRedeem,
+    poolStats,
+    relay,
+    synced: true
+  }
   return hash
 }
 
 export async function privacyPoolsAction(
   request: PrivacyPoolAction,
-  approvePayment: (quote: PrivacyPoolQuote, signal: AbortSignal) => Promise<boolean>
+  approvePayment: (quote: PrivacyPoolQuote, signal: AbortSignal) => Promise<boolean>,
+  onShieldStage?: (stage: PrivacyPoolShieldStage) => void,
+  onPaymentProgress?: (progress: PrivacyPoolPaymentProgress) => void
 ): Promise<PrivacyPoolResult> {
   const success = (extra: Omit<Extract<PrivacyPoolResult, { success: true }>, 'success' | 'view'> = {}) =>
     ({ success: true, view: privacyPoolsView(request), ...extra }) as const
   if (request.action === 'lock') {
-    if (active(request)) close()
+    if (active(request) || signatureFor(request)) lock()
     return success()
   }
   if (busy) return { success: false, error: 'A Privacy Pools operation is still in progress' }
@@ -413,7 +503,10 @@ export async function privacyPoolsAction(
   let previousReservation: RelayReservation | null = null
   try {
     session = active(request)
-    if (request.action === 'open') session ||= await open(request)
+    const signature = signatureFor(request)
+    if (!session && (request.action === 'open' || (request.action === 'refresh' && signature))) {
+      session = await open(request, signature)
+    }
     const operation = session?.operation
     if (!session || !operation) throw new PoolActionError('Unlock the shielded balance first')
     assertCurrent(session)
@@ -466,6 +559,7 @@ export async function privacyPoolsAction(
         (session.reservation.commitment !== payment.reservation.commitment ||
           session.reservation.amount !== payment.reservation.amount ||
           (session.reservation.addFeeOnTop ?? true) !== (payment.reservation.addFeeOnTop ?? true) ||
+          session.reservation.useMax !== payment.reservation.useMax ||
           (session.reservation.tokenId !== undefined &&
             session.reservation.tokenId !== payment.reservation.tokenId) ||
           session.reservation.recipient !== payment.reservation.recipient)
@@ -478,12 +572,16 @@ export async function privacyPoolsAction(
       if (payment.view.expiresAt <= Date.now())
         throw new PoolActionError('The quote expired. Review a fresh quote')
       if (!approved) return { success: false, error: 'Payment canceled.', canceled: true }
+      session.onRelayHash = (hash) => onPaymentProgress?.({ phase: 'confirming', hash })
       session.posting = payment.reservation
-      const hash = await operation.relay(payment)
+      const { hash, receipt } = await operation.relay(payment)
       await journal.clear()
       session.reservation = null
       session.data = { ...session.data, relay: 'idle' }
+      const evidence = { hash, ...(receipt ? { receipt } : {}) }
+      onPaymentProgress?.({ phase: 'updating-balance', ...evidence })
       await refresh(session, operation).catch(() => {})
+      onPaymentProgress?.({ phase: 'confirmed', ...evidence })
       return success({ hash })
     }
     session.quote = null
@@ -492,7 +590,7 @@ export async function privacyPoolsAction(
       requireRelayJournal(session)
       if (session.reservation) throw new PoolActionError('Check the previous payment before continuing')
       requireServices()
-      hash = await operation.shield(request.asset, request.amount)
+      hash = await operation.shield(request.asset, request.amount, onShieldStage)
     } else if (request.action === 'recover') {
       const note = session.recoveryIds.get(request.noteId)
       if (!note) throw new PoolActionError('Refresh the shielded balance to find this deposit')
@@ -539,7 +637,10 @@ export async function privacyPoolsAction(
           : 'Privacy Pools could not finish this action. Refresh and check your wallet'
     }
   } finally {
-    if (session) session.posting = null
+    if (session) {
+      session.posting = null
+      delete session.onRelayHash
+    }
     busy = false
   }
 }

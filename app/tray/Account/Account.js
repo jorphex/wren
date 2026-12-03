@@ -16,6 +16,7 @@ import { isNetworkConnected } from '../../../resources/utils/chains'
 import { formatUsdRate, isNativeCurrency } from '../../../resources/domain/balance'
 
 import Default from './Default'
+import AccountView from './AccountView'
 
 import Chains from './Chains'
 import Balances from './Balances'
@@ -491,52 +492,6 @@ class _AccountMain extends React.Component {
 
 const AccountMain = Restore.connect(_AccountMain)
 
-// AccountView is a reusable template that provides the option to nav back to main
-class _AccountView extends React.Component {
-  render() {
-    const footerHeight = this.store('windows.panel.footer.height')
-    const { compactTop = false, requestMode = false } = this.props
-    const className = [
-      'accountView',
-      requestMode ? 'accountViewRequest' : '',
-      compactTop ? 'accountViewCompact' : ''
-    ]
-      .filter(Boolean)
-      .join(' ')
-    return (
-      <div
-        className={className}
-        style={{
-          top: '0px',
-          bottom: `var(--wren-measured-footer-height, ${footerHeight}px)`
-        }}
-      >
-        <div className='accountViewMenu cardShow'>
-          <button
-            type='button'
-            aria-label='Back'
-            title='Back'
-            className='accountViewBack wrenControl wrenControlIcon wrenShellNav'
-            onClick={() => this.props.back()}
-          >
-            <Icon name='back' size={16} />
-          </button>
-          <div className='accountViewTitle'>
-            <div className='accountViewIcon'>{this.props.accountViewIcon}</div>
-            <div className='accountViewText'>{this.props.accountViewTitle}</div>
-          </div>
-          {requestMode && this.props.accountViewMeta ? (
-            <div className='accountViewMeta'>{this.props.accountViewMeta}</div>
-          ) : null}
-        </div>
-        <div className='accountViewMain cardShow'>{this.props.children}</div>
-      </div>
-    )
-  }
-}
-
-const AccountView = Restore.connect(_AccountView)
-
 class _AccountBody extends React.Component {
   constructor(...args) {
     super(...args)
@@ -667,6 +622,10 @@ class _AccountBody extends React.Component {
 
   render() {
     const crumb = this.store('windows.panel.nav')[0] || {}
+    const viewProps = {
+      back: () => link.send('nav:back', 'panel'),
+      footerHeight: this.store('windows.panel.footer.height')
+    }
 
     if (crumb.view === 'requestView') {
       const { accountId, requestId } = crumb.data
@@ -684,14 +643,7 @@ class _AccountBody extends React.Component {
               : (req && this.getAccountViewTitle(req)) || ''
 
       return (
-        <AccountView
-          back={() => {
-            link.send('nav:back', 'panel')
-          }}
-          {...this.props}
-          requestMode={true}
-          accountViewTitle={accountViewTitle}
-        >
+        <AccountView {...viewProps} requestMode title={accountViewTitle}>
           {req && this.renderRequest(req, crumb.data)}
         </AccountView>
       )
@@ -708,13 +660,7 @@ class _AccountBody extends React.Component {
       const accountName = activeAccount.ensName || activeAccount.name || ''
 
       return (
-        <AccountView
-          back={() => {
-            link.send('nav:back', 'panel')
-          }}
-          {...this.props}
-          accountViewTitle='Batch Status'
-        >
+        <AccountView {...viewProps} title='Batch Status'>
           <WalletCallsStatus
             accountId={accountId}
             accountName={accountName}
@@ -729,12 +675,9 @@ class _AccountBody extends React.Component {
     } else if (crumb.view === 'expandedModule') {
       return (
         <AccountView
-          back={() => {
-            link.send('nav:back', 'panel')
-          }}
-          {...this.props}
+          {...viewProps}
           compactTop={['requests', 'activity', 'balances', 'approvals'].includes(crumb.data.id)}
-          accountViewTitle={
+          title={
             crumb.data.id === 'balances'
               ? 'Balances'
               : crumb.data.title ||

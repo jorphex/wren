@@ -1,9 +1,14 @@
 import { privacyPoolsAction, privacyPoolsView } from '../../../main/privacyPools'
+import { nativeAsset, yieldRoutes } from '../../../main/privacyPools/deployments'
 import { createRelayJournal, type RelayReservation } from '../../../main/privacyPools/journal'
-import { createPoolOperations } from '../../../main/privacyPools/operations'
+import { createPoolOperations, type PoolOperations } from '../../../main/privacyPools/operations'
 import { createPoolSession } from '../../../main/privacyPools/session'
 import type { PrivacyPoolAction, PrivacyPoolQuote } from '../../../resources/domain/privacyPools'
 
+jest.mock('node:timers/promises', () => ({
+  setTimeout: (milliseconds: number, value: unknown) =>
+    new Promise((resolve) => setTimeout(() => resolve(value), milliseconds))
+}))
 jest.mock('@0xbow/privacy-pools-v2-sdk', () => ({
   CircuitArtifactLoadFailed: class extends Error {},
   FeeCommitmentExpired: class extends Error {},
@@ -21,7 +26,12 @@ jest.mock('../../../main/chains', () => ({
 jest.mock('../../../main/provider', () => ({
   signTypedData: (_payload, _version, _chain, respond) => respond({ result: '0x12' })
 }))
-jest.mock('../../../main/store', () => Object.assign(() => ({ on: true }), { observer: () => {} }))
+jest.mock('../../../main/store', () =>
+  Object.assign((key) => (key === 'main.networks.ethereum' ? { on: true } : undefined), {
+    observer: () => {},
+    initOrigin: () => {}
+  })
+)
 jest.mock('../../../main/externalServices', () => ({
   externalAllowed: () => true,
   externalRequestSignal: () => new AbortController().signal
@@ -61,16 +71,19 @@ it('reserves the reviewed input before submission and preserves its retry after 
     .mockReturnValue({ read: async () => stored, write, clear, close: jest.fn() })
 
   let beforeRelay: (() => Promise<void>) | undefined
+  let recordHash: ((hash: `0x${string}`) => Promise<void>) | undefined
   jest.mocked(createPoolSession).mockImplementation(async (options) => {
     beforeRelay = options.beforeRelay
+    recordHash = options.recordHash
     return { keys: { viewingPrivateKey: '0x12' } } as Awaited<ReturnType<typeof createPoolSession>>
   })
-  const relay = jest.fn(async () => {
+  const relay = jest.fn(async (): ReturnType<PoolOperations['relay']> => {
     await beforeRelay?.()
     expect(stored).toMatchObject(draft)
     throw new Error('Timed out awaiting relay')
   })
   const spent = jest.fn(async () => false)
+  const paymentMaximum = jest.fn(async () => '0')
   const preparePayment = jest.fn(async (_intent, _notes, id: string, _previous?: RelayReservation) => {
     const nextExpiry = Date.now() + 60_000
     const view: PrivacyPoolQuote = {
@@ -91,13 +104,15 @@ it('reserves the reviewed input before submission and preserves its retry after 
     recoveryValues: async () => [],
     poolStatistics: async () => [],
     sharesBalance: async () => 0n,
+    paymentMaximum,
     spent,
     preparePayment,
     relay,
     confirmed: async () => undefined
   } as unknown as ReturnType<typeof createPoolOperations>)
   const approve = jest.fn(async () => true)
-  const run = (action: PrivacyPoolAction) => privacyPoolsAction(action, approve)
+  const progress = jest.fn()
+  const run = (action: PrivacyPoolAction) => privacyPoolsAction(action, approve, undefined, progress)
   const quoteId = (result: Awaited<ReturnType<typeof run>>) => {
     if (!result.success || !result.quote) throw new Error('Expected a payment quote')
     return result.quote.id
@@ -116,6 +131,7 @@ it('reserves the reviewed input before submission and preserves its retry after 
     const first = run({ ...scope, action: 'confirm', quoteId: id })
     expect(await run({ ...scope, action: 'confirm', quoteId: id })).toMatchObject({ success: false })
     expect(relay).not.toHaveBeenCalled()
+    expect(progress).not.toHaveBeenCalled()
     confirm(true)
     expect(await first).toMatchObject({
       success: false,
@@ -139,8 +155,30 @@ it('reserves the reviewed input before submission and preserves its retry after 
     expect(relay).toHaveBeenCalledTimes(1)
 
     spent.mockResolvedValue(true)
-    expect(await run({ ...scope, action: 'refresh' })).toMatchObject({ view: { relay: 'settled' } })
+    const limit = Promise.withResolvers<string>()
+    const reconciled = Promise.withResolvers<void>()
+    paymentMaximum.mockReturnValueOnce(limit.promise)
+    clear.mockImplementationOnce(async () => {
+      stored = null
+      reconciled.resolve()
+    })
+    const refresh = run({ ...scope, action: 'refresh' })
+    await reconciled.promise
     expect(clear).toHaveBeenCalledTimes(1)
+    await jest.advanceTimersByTimeAsync(2500)
+    expect(await refresh).toMatchObject({
+      view: {
+        relay: 'settled',
+        synced: true,
+        balances: expect.arrayContaining([
+          { asset: 'ETH', screened: '0', availableInOnePayment: null, pending: '0', rejected: '0' }
+        ])
+      }
+    })
+    limit.resolve('0.01')
+    expect(
+      privacyPoolsView(scope).balances.find(({ asset }) => asset === 'ETH')?.availableInOnePayment
+    ).toBeNull()
 
     const review = quoteId(await run({ ...scope, action: 'quote', ...draft }))
     approve.mockImplementationOnce(async () => {
@@ -160,6 +198,24 @@ it('reserves the reviewed input before submission and preserves its retry after 
       error: expect.stringMatching(/quote expired/)
     })
     expect(relay).toHaveBeenCalledTimes(1)
+
+    const hash = `0x${'77'.repeat(32)}` as const
+    const receipt = { blockNumber: '0x1234', gasUsed: '0x5208', effectiveGasPrice: '0x3b9aca00' }
+    const fresh = quoteId(await run({ ...scope, action: 'quote', ...draft }))
+    relay.mockImplementationOnce(async () => {
+      await beforeRelay?.()
+      expect(progress).not.toHaveBeenCalled()
+      await recordHash?.(hash)
+      expect(stored).toMatchObject({ hash })
+      expect(progress.mock.calls).toEqual([[{ phase: 'confirming', hash }]])
+      return { hash, receipt }
+    })
+    expect(await run({ ...scope, action: 'confirm', quoteId: fresh })).toMatchObject({ success: true, hash })
+    expect(progress.mock.calls).toEqual([
+      [{ phase: 'confirming', hash }],
+      [{ phase: 'updating-balance', hash, receipt }],
+      [{ phase: 'confirmed', hash, receipt }]
+    ])
   } finally {
     await run({ ...scope, action: 'lock' })
   }
@@ -172,8 +228,9 @@ it('allows recovery and redemption with an unreadable journal and blocks private
     status: 'ACTIVE',
     value: '1000',
     createdAtBlock: '0x2',
-    tokenId: '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+    tokenId: nativeAsset
   }
+  const yieldNote = { ...note, commitment: `0x${'55'.repeat(32)}`, tokenId: yieldRoutes[1].ETH.share }
   const txHash = `0x${'44'.repeat(32)}`
   const journal = {
     read: jest.fn().mockRejectedValue(new Error('Invalid journal')),
@@ -190,11 +247,17 @@ it('allows recovery and redemption with an unreadable journal and blocks private
   const preparePayment = jest.fn()
   const relay = jest.fn()
   const shield = jest.fn()
+  const paymentMaximum = jest.fn(async (asset: string) => (asset === 'ETH' ? '0.000000000000001' : '0'))
   jest.mocked(createPoolOperations).mockReturnValue({
-    sync: async () => [note],
+    sync: async () => [note, yieldNote],
     assetFor: () => 'ETH',
     recoverable: () => true,
-    recoveryValues: async () => [{ note, value: 1000n }],
+    redeemValue: async () => 1000n,
+    paymentMaximum,
+    recoveryValues: async () => [
+      { note, value: 1000n },
+      { note: yieldNote, value: 1000n }
+    ],
     poolStatistics: async () => [],
     sharesBalance: async () => 0n,
     recover,
@@ -208,7 +271,12 @@ it('allows recovery and redemption with an unreadable journal and blocks private
     const open = await run({ ...scope, action: 'open' })
     if (!open.success) throw new Error(open.error)
     expect(open.view).toMatchObject({ unlocked: true, synced: true, relay: 'unreadable' })
-    expect(open.view.recoverable[0]).toMatchObject({ createdAt: null, reference: '33333333' })
+    expect(open.view.recoverable[0]).toMatchObject({
+      createdAt: null,
+      reference: '33333333',
+      returnsShares: false
+    })
+    expect(open.view.recoverable[1]).toMatchObject({ reference: '55555555', returnsShares: true })
     const blocked = { success: false, error: 'Wren could not read the previous payment record' }
     expect(await run({ ...scope, action: 'retry' })).toEqual(blocked)
     expect(
@@ -225,7 +293,12 @@ it('allows recovery and redemption with an unreadable journal and blocks private
       await run({ ...scope, action: 'confirm', quoteId: '8f6ef059-1910-4d08-af88-b9cf4415b1e7' })
     ).toEqual(blocked)
     expect(await run({ ...scope, action: 'shield', asset: 'ETH', amount: '1' })).toEqual(blocked)
-    expect(await run({ ...scope, action: 'recover', noteId: open.view.recoverable[0].id })).toMatchObject({
+    paymentMaximum.mockRejectedValueOnce(new Error('Pool config lookup unavailable'))
+    const refresh = await run({ ...scope, action: 'refresh' })
+    if (!refresh.success) throw new Error(refresh.error)
+    expect(refresh.view.synced).toBe(true)
+    expect(refresh.view.balances.find(({ asset }) => asset === 'ETH')?.availableInOnePayment).toBeNull()
+    expect(await run({ ...scope, action: 'recover', noteId: refresh.view.recoverable[0].id })).toMatchObject({
       success: true,
       hash: txHash
     })

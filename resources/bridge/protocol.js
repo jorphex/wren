@@ -80,6 +80,8 @@ export const requestInvokeChannels = new Set([
   'send:resolveRecipient',
   'privacyPools:action',
   'privacyPools:decidePayment',
+  'privacyPools:shieldInfo',
+  'privacyPools:shieldMaximum',
   'privacyPools:view',
   'tokens:find',
   'tokens:trackDiscovered',
@@ -174,6 +176,16 @@ const isValidResponseEvent = (message) => {
     }
     if (event === 'shellJoined') {
       return message.args.length === 2 && (value === 'true' || value === 'false')
+    }
+    if (event === 'privacyPoolProgress') {
+      const [, , account, chainId] = message.args
+      return (
+        message.args.length === 4 &&
+        ['setup', 'preparing', 'token-approval', 'deposit', 'confirming'].includes(value) &&
+        typeof account === 'string' &&
+        /^0x[\da-f]{40}$/i.test(account) &&
+        (chainId === 1 || chainId === 8453)
+      )
     }
     return false
   }

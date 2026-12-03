@@ -15,6 +15,7 @@ const reservation = z.strictObject({
   purpose: z.enum(['send', 'unshield']),
   amount: PrivacyPoolAmountSchema,
   addFeeOnTop: z.boolean().optional(),
+  useMax: z.literal(true).optional(),
   tokenId: address.optional(),
   recipient: address,
   commitment: hex32,

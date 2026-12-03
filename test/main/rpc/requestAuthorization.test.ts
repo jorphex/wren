@@ -5,7 +5,12 @@ import {
   isRequestOriginAuthorized
 } from '../../../main/rpc/requestAuthorization'
 import { createAccountPermission } from '../../../main/provider/permissions'
-import { FRAME_SEND_ORIGIN, WREN_DEPLOY_ORIGIN, originIdForInvoker } from '../../../resources/domain/origin'
+import {
+  FRAME_SEND_ORIGIN,
+  WREN_DEPLOY_ORIGIN,
+  WREN_PRIVACY_POOLS_ORIGIN,
+  originIdForInvoker
+} from '../../../resources/domain/origin'
 import { generatePeerAuthKeyPair, peerAuthClientBundleFingerprint } from '../../../main/api/peerAuth'
 
 const origin = 'https://alpha.example'
@@ -64,6 +69,41 @@ it.each(['frame-internal', 'frame-extension'])(
 
 it('allows an access request to establish permission', () => {
   expect(isRequestOriginAuthorized({ type: 'access', origin: request.origin }, {})).toBe(true)
+})
+
+it('authorizes only the verified unlock and supported transactions from the managed Privacy Pools origin', () => {
+  const poolOrigin = originIdForInvoker(WREN_PRIVACY_POOLS_ORIGIN, { provenance: 'managed' })
+  const state = {
+    ...directPrincipalState,
+    origins: {
+      [poolOrigin]: {
+        ...directPrincipalState.origins[originId],
+        name: WREN_PRIVACY_POOLS_ORIGIN,
+        provenance: 'managed'
+      }
+    }
+  }
+  const unlock = {
+    type: 'signTypedData',
+    origin: poolOrigin,
+    account,
+    context: { privacyPoolsKey: true as const, requestChainId: 8453 },
+    payload: { method: 'eth_signTypedData_v4' }
+  }
+  const shield = { ...request, origin: poolOrigin }
+  for (const review of [unlock, shield]) {
+    expect(isRequestOriginAuthorized(review, {})).toBe(true)
+    expect(isCurrentRequestOriginAuthorized(review, {}, state)).toBe(true)
+    expect(isCurrentRequestOriginAuthorized(review, {}, directPrincipalState)).toBe(false)
+  }
+  for (const review of [
+    { ...unlock, origin: originId },
+    { ...unlock, context: { requestChainId: 8453 } },
+    { ...shield, data: { chainId: '0xa' } }
+  ]) {
+    expect(isRequestOriginAuthorized(review, {})).toBe(false)
+    expect(isCurrentRequestOriginAuthorized(review, {}, state)).toBe(false)
+  }
 })
 
 it('authorizes permissionless network consent only for the exact current external principal', () => {

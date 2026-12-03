@@ -21,9 +21,18 @@ import {
   type IWalletInteractor,
   type EventSnapshot
 } from '@0xbow/privacy-pools-v2-sdk'
-import { createPublicClient, custom, parseAbi, type PublicClient } from 'viem'
+import {
+  createPublicClient,
+  custom,
+  parseAbi,
+  type PublicClient,
+  type TransactionReceipt,
+  type WaitForTransactionReceiptParameters
+} from 'viem'
 import { toBeHex } from 'ethers'
-import type { PrivacyPoolChain } from '../../resources/domain/privacyPools'
+import type { PrivacyPoolChain, PrivacyPoolReceipt } from '../../resources/domain/privacyPools'
+import { MAX_UINT256, parseRpcQuantity, toRpcQuantity } from '../../resources/domain/transaction/quantity'
+import { observeCanonicalReceiptBlock } from '../operationLifecycle/reconciler'
 import { createCircuitCache } from './artifactCache'
 import { privacyPoolsAppIdentifier } from './key'
 import { createPoolProver } from './prover'
@@ -214,7 +223,66 @@ export async function createPoolSession(options: PoolSessionOptions) {
     )
   })
   if ((await client.getChainId()) !== chainId) throw new Error('Privacy Pools RPC is on a different network')
-  const rpc = new ViemRPCInteractor({ publicClient: client, minFromBlock: BigInt(deploymentBlock[chainId]) })
+  // The SDK keeps the block number and logs. Preserve receipt evidence needed by Wren's footer.
+  let lastReceipt:
+    | (Pick<
+        TransactionReceipt,
+        'transactionHash' | 'blockNumber' | 'blockHash' | 'gasUsed' | 'effectiveGasPrice'
+      > & {
+        l1Fee: unknown
+      })
+    | undefined
+  const sdkClient = client.extend((base) => ({
+    async waitForTransactionReceipt(params: WaitForTransactionReceiptParameters) {
+      const receipt = await base.waitForTransactionReceipt(params)
+      const { transactionHash, blockNumber, blockHash, gasUsed, effectiveGasPrice } = receipt
+      lastReceipt = {
+        transactionHash,
+        blockNumber,
+        blockHash,
+        gasUsed,
+        effectiveGasPrice,
+        l1Fee: 'l1Fee' in receipt ? receipt.l1Fee : undefined
+      }
+      return receipt
+    }
+  }))
+  const receiptDetails = async (txHash: Hex, block: Hex): Promise<PrivacyPoolReceipt | undefined> => {
+    const blockNumber = parseRpcQuantity(block)
+    if (blockNumber === undefined) return
+    const receipt: PrivacyPoolReceipt = { blockNumber: toRpcQuantity(blockNumber) }
+    if (
+      lastReceipt?.transactionHash.toLowerCase() !== txHash.toLowerCase() ||
+      lastReceipt.blockNumber !== blockNumber
+    ) {
+      return receipt
+    }
+    const { blockHash, gasUsed, effectiveGasPrice } = lastReceipt
+    for (const [field, value] of [
+      ['gasUsed', gasUsed],
+      ['effectiveGasPrice', effectiveGasPrice]
+    ] as const) {
+      if (typeof value === 'bigint' && value >= 0n && value <= MAX_UINT256) {
+        receipt[field] = toRpcQuantity(value)
+      }
+    }
+    const l1Fee = parseRpcQuantity(lastReceipt.l1Fee)
+    if (l1Fee !== undefined) receipt.l1Fee = toRpcQuantity(l1Fee)
+    if (!/^0x[\da-f]{64}$/i.test(blockHash)) return receipt
+    const canonical = await observeCanonicalReceiptBlock(options.rpc, {
+      blockNumber: receipt.blockNumber,
+      blockHash: blockHash.toLowerCase()
+    }).catch(() => undefined)
+    if (canonical?.reorged) throw new Error('Payout receipt block was replaced')
+    if (canonical && canonical.confirmations <= BigInt(Number.MAX_SAFE_INTEGER)) {
+      receipt.confirmations = Number(canonical.confirmations)
+    }
+    return receipt
+  }
+  const rpc = new ViemRPCInteractor({
+    publicClient: sdkClient,
+    minFromBlock: BigInt(deploymentBlock[chainId])
+  })
   const httpClient = createPoolHttpClient(options)
   const asp = new HttpASPDataProvider({
     aspUrl,
@@ -301,7 +369,7 @@ export async function createPoolSession(options: PoolSessionOptions) {
     .create()
   if (!(session instanceof EvmPoolSession)) throw new Error('Expected an EVM Privacy Pools session')
   signal.throwIfAborted()
-  return { session, keys, rpc, relayer, hash, artifacts, client, httpClient }
+  return { session, keys, rpc, relayer, hash, artifacts, client, httpClient, receiptDetails }
 }
 
 export type PoolSession = Awaited<ReturnType<typeof createPoolSession>>

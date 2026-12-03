@@ -38,6 +38,7 @@ import { registerShortcut } from '../keyboardShortcuts'
 import { Shortcut } from '../store/state/types/shortcuts'
 import { onRenderer, onceRenderer } from '../ipc/renderer'
 import { getEffectiveInterfaceScale, normalizeInterfaceScale, type InterfaceScale } from './uiScale'
+import { hasPrivacyPoolsWalletReview } from './dialog/privacyPayment'
 
 type Windows = {
   tray?: BrowserWindow
@@ -388,6 +389,7 @@ export class Tray {
 class Dash {
   private readonly workspace: EmbeddedWorkspace
   private workspaceLoaded = false
+  private overlaysWalletPanel = false
 
   constructor() {
     const trayWindow = windows.tray
@@ -416,7 +418,9 @@ class Dash {
   }
 
   public applyLayout(layout: ShellLayout, animate = false, focusWhenShown = false) {
-    const showing = !!store('windows.dash.showing')
+    this.overlaysWalletPanel = layout.workspaceOverlaysMain
+    const showing =
+      !!store('windows.dash.showing') && !(this.overlaysWalletPanel && hasPrivacyPoolsWalletReview())
     const joined = shouldJoinWorkspace(layout, showing)
     if (animate && showing) this.prepareWorkspaceContent()
     if (animate && !showing) this.concealWorkspaceContent()
@@ -427,6 +431,12 @@ class Dash {
       if (showing && focusWhenShown) this.workspace.focus()
     })
     this.workspace.send('main:flex', 'shellLayout', layout.workspaceOverlaysMain ? 'overlay' : 'adjacent')
+  }
+
+  public privacyPoolsReviewChanged(active: boolean) {
+    if (!this.overlaysWalletPanel || !store('windows.dash.showing')) return
+    tray.reposition(false, !active)
+    if (active) windows.tray?.webContents.focus()
   }
 
   setZoomFactor(scale: InterfaceScale) {
@@ -701,6 +711,16 @@ const init = () => {
         windows.tray?.webContents.focus()
       }
     }, 'windows:dash')
+  )
+
+  let privacyPoolsReview = false
+  lifecycleObservers.push(
+    store.observer(() => {
+      const active = hasPrivacyPoolsWalletReview()
+      if (active === privacyPoolsReview) return
+      privacyPoolsReview = active
+      dash.privacyPoolsReviewChanged(active)
+    }, 'windows:privacy-pools-review')
   )
 
   lifecycleObservers.push(

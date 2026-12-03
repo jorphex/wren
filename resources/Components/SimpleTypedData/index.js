@@ -128,7 +128,7 @@ export const getTypedDataReviewPresentation = (context = {}, typedMessage = {}) 
     return {
       eyebrow: 'Privacy Pools',
       title: 'Unlock shielded balance',
-      help: 'This signature opens your shielded balance on this device. Signing is free.',
+      help: 'This unlock works on Ethereum and Base. Keep the signature private.',
       status: 'Privacy Pools key derivation'
     }
   }
@@ -174,7 +174,15 @@ const TypedDataReviewSummary = ({ context, typedMessage, originName, chainName }
       <div className='typedDataReviewSummary'>
         <div className='typedDataReviewSummaryMain'>
           <div className='typedDataReviewTitle'>{presentation.title}</div>
-          {context?.privacyPoolsKey ? <p>{presentation.help}</p> : null}
+          {context?.privacyPoolsKey ? (
+            <>
+              <div className='typedDataReviewMessage'>
+                <span className='signingReviewLabel'>Message to sign</span>
+                <p>{typedMessage.data.message.purpose}</p>
+              </div>
+              <p className='typedDataReviewHelp'>{presentation.help}</p>
+            </>
+          ) : null}
         </div>
       </div>
     </>
@@ -525,7 +533,7 @@ export const SimpleTypedData = ({
             <LegacyTypedData typedData={typedMessage.data} />
           ) : hasCompleteSummary ? (
             <details className='signingRawDisclosure'>
-              <summary>{context?.privacyPoolsKey ? 'View signed data' : 'Signed data'}</summary>
+              <summary>{context?.privacyPoolsKey ? 'Technical details' : 'Signed data'}</summary>
               <div className='signingRawDisclosureBody'>
                 <StructuredTypedData typedData={typedMessage.data} />
               </div>

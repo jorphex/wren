@@ -121,6 +121,7 @@ import {
   FRAME_SEND_ORIGIN,
   WREN_DEPLOY_ORIGIN,
   WREN_INTERNAL_ORIGIN,
+  WREN_PRIVACY_POOLS_ORIGIN,
   originIdForName
 } from '../../resources/domain/origin'
 import {
@@ -2541,7 +2542,7 @@ export class Provider extends EventEmitter {
     const poolKey = isPoolKeyPayload(from, typedMessage)
     if (
       poolKeyRequest !== poolKey ||
-      (poolKey && payload._origin !== originIdForName(WREN_INTERNAL_ORIGIN))
+      (poolKey && payload._origin !== originIdForName(WREN_PRIVACY_POOLS_ORIGIN))
     ) {
       return resError({ code: 4100, message: 'Unlock the shielded balance from Wren' }, payload, res)
     }
@@ -2581,7 +2582,11 @@ export class Provider extends EventEmitter {
     }
 
     const context = getTypedDataContext(typedMessage, targetChain.id)
-    if (poolKey) context.privacyPoolsKey = true
+    if (poolKey) {
+      // The verified key payload is shared across Privacy Pools networks for recovery.
+      context.privacyPoolsKey = true
+      context.risks = context.risks.filter((risk) => risk !== 'domain-chain-missing')
+    }
     if (context.eip3009 && context.eip3009.authorizer.toLowerCase() !== targetAccount.address.toLowerCase()) {
       return resError(
         { code: -32602, message: 'Invalid params: authorization owner does not match signing address' },

@@ -426,7 +426,7 @@ export class Send extends React.Component {
       (balance) => !networks[balance.chainId] || !isNetworkConnected(networks[balance.chainId])
     )
 
-    return { account, accountId, assets, balanceError, scanning, selected, unavailableAssets }
+    return { account, accountId, assets, rawBalances, balanceError, scanning, selected, unavailableAssets }
   }
 
   amountError(asset) {
@@ -1606,6 +1606,7 @@ export class Send extends React.Component {
           hideBalances={this.store('selected.hideBalances')}
           key={`${account.id}:${account.signer}:${signer?.status}`}
           networks={this.store('main.networks.ethereum')}
+          publicBalances={context.rawBalances}
           renderSendMode={(disabled) => this.renderModeSwitch(context, disabled)}
           services={externalServiceEnabled(this.store('main.externalServices'), 'privacyPools')}
         />

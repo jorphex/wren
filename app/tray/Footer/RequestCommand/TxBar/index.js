@@ -16,6 +16,8 @@ export const transactionLifecyclePresentation = (req, networkName = 'the network
       icon: 'alert',
       position: 0,
       title: 'Broadcast unconfirmed',
+      showSteps: false,
+      showDetail: true,
       tone: 'warning'
     }
   }
@@ -83,8 +85,7 @@ export const transactionLifecyclePresentation = (req, networkName = 'the network
   }
 }
 
-const TxBar = ({ networkName, req }) => {
-  const presentation = transactionLifecyclePresentation(req, networkName)
+export const TransactionProgress = ({ presentation }) => {
   const lifecycleSteps = presentation.steps || steps
 
   return (
@@ -100,12 +101,12 @@ const TxBar = ({ networkName, req }) => {
         </span>
         <span className='txLifecycleCopy'>
           <strong>{presentation.title}</strong>
-          <span className={presentation.tone === 'warning' ? 'txLifecycleDetailVisible' : ''}>
+          <span className={presentation.showDetail ? 'txLifecycleDetailVisible' : ''}>
             {presentation.detail}
           </span>
         </span>
       </div>
-      {!isUnconfirmedSubmission(req) && (
+      {presentation.showSteps !== false && (
         <ol className='txLifecycleSteps' aria-label='Transaction progress'>
           {lifecycleSteps.map((step, index) => {
             const state =
@@ -132,5 +133,3 @@ const TxBar = ({ networkName, req }) => {
     </section>
   )
 }
-
-export default TxBar

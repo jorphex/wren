@@ -15,6 +15,7 @@ import {
   isBroadTokenAuthorityEffect
 } from '../../../../../../resources/domain/transaction/effects'
 import { summarizeAccessList } from '../../../../../../resources/domain/transaction/accessList'
+import { privacyPoolReviewCall } from '../../../../../../resources/domain/privacyPoolContracts'
 import { transactionAccountCodeEvidence } from '../ViewData/effects'
 
 const SimpleContractCallOverview = ({ method }) => {
@@ -71,7 +72,7 @@ function summarizeTransfers(effects, account) {
     .sort((left, right) => Number(left.incoming) - Number(right.incoming))
 }
 
-export const BalanceChanges = ({ account, req, simulation, symbol, tokenFor }) => {
+export const BalanceChanges = ({ account, req, simulation, symbol, tokenFor, setup }) => {
   const accountAddress = account?.toLowerCase() || ''
   const changes = summarizeTransfers(getExpectedAssetChanges(simulation, account), accountAddress)
   const tracedNativeChange = getExpectedNativeBalanceChange(simulation, account)
@@ -90,11 +91,19 @@ export const BalanceChanges = ({ account, req, simulation, symbol, tokenFor }) =
     simulation.advancedChecks?.status !== 'pending' &&
     !hasSimulationEffects(simulation)
   const partial = Boolean(simulation?.effectsTruncated || simulation?.nativeBalanceChanges?.truncated)
-  if (!tracedNativeChange && !sentNativeValue && !changes.length && !partial && !tokenChangesUnavailable)
+  if (
+    !setup &&
+    !tracedNativeChange &&
+    !sentNativeValue &&
+    !changes.length &&
+    !partial &&
+    !tokenChangesUnavailable
+  )
     return null
   const hasEstimate = tracedNativeChange || changes.length
   let title = 'Token preview unavailable'
-  if (partial) title = 'Partial estimate'
+  if (setup) title = 'Wallet setup'
+  else if (partial) title = 'Partial estimate'
   else if (hasEstimate) title = 'Estimated changes'
   else if (sentNativeValue) title = 'Transaction value'
 
@@ -105,6 +114,7 @@ export const BalanceChanges = ({ account, req, simulation, symbol, tokenFor }) =
           <div className='transactionReviewAssetChangesHeader'>
             <strong>{title}</strong>
           </div>
+          {setup && !hasEstimate ? <span>Network fee applies.</span> : null}
           {(tracedNativeChange || sentNativeValue) && !nativeIncoming ? (
             <div className='transactionReviewAssetChange transactionReviewAssetChangeOutgoing'>
               <span className='transactionReviewAssetChangeIdentity'>
@@ -191,7 +201,7 @@ export const BalanceChanges = ({ account, req, simulation, symbol, tokenFor }) =
               </span>
             </div>
           ) : null}
-          {changes.length || (tokenChangesUnavailable && title !== 'Token preview unavailable') ? (
+          {changes.length || (!setup && tokenChangesUnavailable && title !== 'Token preview unavailable') ? (
             <span className='transactionReviewAssetChangesDisclaimer'>
               {tokenChangesUnavailable ? 'Token preview unavailable' : 'From token events'}
             </span>
@@ -224,14 +234,38 @@ export const ApproveOverview = ({ amount, decimals, symbol }) => {
   )
 }
 
+export const TransactionSummary = ({ origin, network, background, children }) => (
+  <ClusterRow>
+    <ClusterValue style={{ background }}>
+      <div className='_txDescription'>
+        <div className='_txDescriptionSummary'>
+          <ReviewContext origin={origin} network={network} />
+          <div className='_txDescriptionSummaryMain'>{children}</div>
+        </div>
+      </div>
+    </ClusterValue>
+  </ClusterRow>
+)
+
+export const TransactionTransferOverview = ({ label, asset, amount, children }) => (
+  <div className='_txDescriptionTransfer'>
+    <span className='_txDescriptionAction'>{label}</span>
+    <div className='transactionReviewAmountLine'>
+      {asset ? <AssetMark asset={asset} className='transactionReviewAssetMark' showChain={false} /> : null}
+      {amount}
+    </div>
+    {children ? <div className='_txDescriptionFiat'>{children}</div> : null}
+  </div>
+)
+
 const SendOverview = ({ req, symbol, decimals, amount: ammt, currencyRate, isTestnet, asset }) => {
   const pricesEnabled = externalServiceEnabled(useContext(ExternalServicesContext), 'prices')
   const amount = ammt || req.data.value
   return (
-    <div className='_txDescriptionTransfer'>
-      <span className='_txDescriptionAction'>{'Send'}</span>
-      <div className='transactionReviewAmountLine'>
-        {asset ? <AssetMark asset={asset} className='transactionReviewAssetMark' showChain={false} /> : null}
+    <TransactionTransferOverview
+      label='Send'
+      asset={asset}
+      amount={
         <DisplayValue
           type='ether'
           value={amount}
@@ -239,9 +273,10 @@ const SendOverview = ({ req, symbol, decimals, amount: ammt, currencyRate, isTes
           currencySymbol={symbol}
           currencySymbolPosition='last'
         />
-      </div>
+      }
+    >
       {pricesEnabled && currencyRate && !isTestnet ? (
-        <div className='_txDescriptionFiat'>
+        <>
           <span aria-hidden='true'>≈</span>
           <DisplayValue
             type='fiat'
@@ -249,9 +284,9 @@ const SendOverview = ({ req, symbol, decimals, amount: ammt, currencyRate, isTes
             valueDataParams={{ currencyRate, decimals, isTestnet }}
             currencySymbol='$'
           />
-        </div>
+        </>
       ) : null}
-    </div>
+    </TransactionTransferOverview>
   )
 }
 
@@ -558,6 +593,21 @@ const BaseOverviews = {
   NATIVE_TRANSFER: SendOverview
 }
 
+const poolReview = {
+  setAuthPolicy: {
+    title: 'Set spending policy',
+    detail: 'Sets how this wallet authorizes Privacy Pools spending.',
+    setup: true
+  },
+  setViewingKey: {
+    title: 'Register viewing key',
+    detail: 'Registers the public key used to receive shielded funds.',
+    setup: true
+  },
+  depositExactSharesNative: { title: 'Shield ETH' },
+  depositExactShares: { title: 'Shield USDC' }
+}
+
 export const TransactionDataRow = ({ method }) => (
   <button
     type='button'
@@ -606,6 +656,13 @@ const TxOverview = ({
   const previewStatus = visibleSimulation || advancedChecks
 
   const Description = BaseOverviews[classification]
+  const pool = poolReview[privacyPoolReviewCall(req)]
+  const poolOverview = pool ? (
+    <div className='_txDescriptionSummaryLine'>
+      {pool.title}
+      {pool.detail ? <span className='transactionReviewPoolDetail'>{pool.detail}</span> : null}
+    </div>
+  ) : null
   const chainId = typeof tx.chainId === 'string' ? Number.parseInt(tx.chainId, 16) : Number(tx.chainId)
   const assetContext = { chainId, primaryColor: chainColor }
   const approval =
@@ -617,53 +674,41 @@ const TxOverview = ({
     return (
       <div className='txDescriptionSummaryStandalone'>
         <span className='txDescriptionSummaryStandaloneWrap'>
-          <Description req={req} decimals={18} symbol={symbol} />
+          {poolOverview || <Description req={req} decimals={18} symbol={symbol} />}
         </span>
       </div>
     )
   } else {
     return (
       <Cluster className='transactionReviewOverview'>
-        <ClusterRow>
-          <ClusterValue style={{ background: valueColor }}>
-            <div className='_txDescription'>
-              <div className='_txDescriptionSummary'>
-                <ReviewContext origin={originName} network={chainName} />
-                <div className='_txDescriptionSummaryMain'>
-                  {req.approvalRevocation ? (
-                    <div>
-                      {req.approvalRevocation.kind === 'nft-token'
-                        ? 'Revoke NFT token approval'
-                        : req.approvalRevocation.kind === 'permit2'
-                          ? 'Revoke Permit2 allowance'
-                          : 'Revoke NFT operator approval'}
-                    </div>
-                  ) : approval ? (
-                    <div>
-                      {BigNumber(approval.data.amount).isZero()
-                        ? 'Revoke token spending'
-                        : 'Allow token spending'}
-                    </div>
-                  ) : (
-                    <Description
-                      req={req}
-                      decimals={18}
-                      symbol={symbol}
-                      currencyRate={currencyRate}
-                      isTestnet={isTestnet}
-                      asset={
-                        classification === 'NATIVE_TRANSFER'
-                          ? { ...assetContext, native: true, symbol }
-                          : undefined
-                      }
-                      assetContext={assetContext}
-                    />
-                  )}
-                </div>
+        <TransactionSummary origin={originName} network={chainName} background={valueColor}>
+          {poolOverview ||
+            (req.approvalRevocation ? (
+              <div>
+                {req.approvalRevocation.kind === 'nft-token'
+                  ? 'Revoke NFT token approval'
+                  : req.approvalRevocation.kind === 'permit2'
+                    ? 'Revoke Permit2 allowance'
+                    : 'Revoke NFT operator approval'}
               </div>
-            </div>
-          </ClusterValue>
-        </ClusterRow>
+            ) : approval ? (
+              <div>
+                {BigNumber(approval.data.amount).isZero() ? 'Revoke token spending' : 'Allow token spending'}
+              </div>
+            ) : (
+              <Description
+                req={req}
+                decimals={18}
+                symbol={symbol}
+                currencyRate={currencyRate}
+                isTestnet={isTestnet}
+                asset={
+                  classification === 'NATIVE_TRANSFER' ? { ...assetContext, native: true, symbol } : undefined
+                }
+                assetContext={assetContext}
+              />
+            ))}
+        </TransactionSummary>
         {(previewStatus || reviewStatus) && (
           <ClusterRow className='transactionReviewStatusRow'>
             <ClusterValue>
@@ -682,6 +727,7 @@ const TxOverview = ({
           account={req.account}
           req={req}
           simulation={req.simulation}
+          setup={pool?.setup}
           symbol={symbol}
           tokenFor={tokenFor}
         />

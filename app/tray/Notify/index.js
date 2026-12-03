@@ -569,7 +569,7 @@ export class Notify extends React.Component {
     const notify = this.store('view.notify')
 
     if (notify === 'privacyPoolPayment') {
-      const { chainId, quote } = this.store('view.notifyData')
+      const { chainId, quote, status } = this.store('view.notifyData')
       const recipientIdentity = resolveLocalAddressIdentity(
         this.store('main.addressBook'),
         this.store('main.accounts'),
@@ -580,7 +580,13 @@ export class Notify extends React.Component {
           key={quote.id}
           chainId={chainId}
           quote={quote}
+          status={status}
+          hasExplorer={Boolean(this.store('main.networks.ethereum', chainId, 'explorer'))}
           recipientIdentity={recipientIdentity}
+          nativeCurrency={
+            status?.receipt && this.store('main.networksMeta.ethereum', chainId, 'nativeCurrency')
+          }
+          pricesEnabled={externalServiceEnabled(this.store('main.externalServices'), 'prices')}
         />
       )
     } else if (notify === 'mainnet') {

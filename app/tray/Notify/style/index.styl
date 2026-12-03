@@ -31,18 +31,33 @@
     align-items stretch
     text-align left
     justify-content stretch
+    background var(--wren-window-mode-canvas)
 
-    .approveTransaction
-      position static
+    > .accountView
+      position relative
+      inset 0
       min-height 0
+      transition none
 
-    .privacyPaymentActions
-      display grid
-      grid-template-columns repeat(2, minmax(0, 1fr))
-      gap var(--wren-space-3)
-      padding var(--wren-space-4) var(--wren-space-5)
-      border-top 1px solid var(--wren-border-subtle)
-      background var(--wren-bg-subtle)
+    .signingDecisionFeeValue
+      text-align right
+      overflow-wrap anywhere
+
+    .requestNoticeTransactionStatus
+      animation none
+
+      &.requestNoticeTransactionUnconfirmed
+        height auto
+
+        .requestNoticeInner
+          height auto
+          min-height 114px
+
+        .txLifecycleCopy
+          overflow-wrap anywhere
+
+      .txLifecycleFacts > div:only-child
+        justify-self start
 
   &.notifyNativePairing .notifyBoxWrap
     background transparent

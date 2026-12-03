@@ -248,7 +248,12 @@ export class TxSending extends React.Component {
         const pricesEnabled = externalServiceEnabled(this.store('main.externalServices'), 'prices')
 
         return (
-          <ClusterBox title={`Sending ${symbol}`} subtitle={name} animationSlot={this.props.i}>
+          <ClusterBox
+            className='transactionReviewTransferRecipient'
+            title={`Sending ${symbol}`}
+            subtitle={name}
+            animationSlot={this.props.i}
+          >
             <Cluster>
               {!this.props.compact ? (
                 <ClusterRow>

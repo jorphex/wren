@@ -55,6 +55,33 @@ const parseBlock = (value: unknown): BlockEvidence => {
   return Object.freeze({ number, hash: hash.toLowerCase(), time: blockTimeMilliseconds(value['timestamp']) })
 }
 
+export async function observeCanonicalReceiptBlock(
+  read: (method: string, params: unknown[]) => Promise<unknown>,
+  receipt: Pick<ReceiptEvidence, 'blockNumber' | 'blockHash'>
+) {
+  const [mined, head] = await Promise.allSettled([
+    read('eth_getBlockByNumber', [receipt.blockNumber, false]),
+    read('eth_getBlockByNumber', ['latest', false])
+  ])
+  if (mined.status === 'rejected') throw mined.reason
+  const receiptBlock = parseBlock(mined.value)
+  if (receiptBlock.number !== receipt.blockNumber || receiptBlock.hash !== receipt.blockHash) {
+    return { reorged: true as const }
+  }
+  if (head.status === 'rejected') throw head.reason
+  const latestBlock = parseBlock(head.value)
+  const blocksAfterReceipt = BigInt(latestBlock.number) - BigInt(receiptBlock.number)
+  if (blocksAfterReceipt === 0n && latestBlock.hash !== receiptBlock.hash) {
+    return { reorged: true as const }
+  }
+  if (blocksAfterReceipt < 0n) throw new Error('Invalid confirmation evidence')
+  return {
+    receiptBlock,
+    latestBlock,
+    confirmations: blocksAfterReceipt + 1n
+  }
+}
+
 const parseReceipt = (
   value: unknown,
   expectedHash: string,
@@ -243,29 +270,11 @@ export class OperationLifecycleReconciler {
     ) {
       return { reorged: true as const }
     }
-    const [receiptBlockValue, latestBlockValue] = await Promise.all([
-      this.rpc(operation.chainId, 'eth_getBlockByNumber', [receipt.persisted.blockNumber, false]),
-      this.rpc(operation.chainId, 'eth_getBlockByNumber', ['latest', false])
-    ])
-    const receiptBlock = parseBlock(receiptBlockValue)
-    const latestBlock = parseBlock(latestBlockValue)
-    if (
-      receiptBlock.number !== receipt.persisted.blockNumber ||
-      receiptBlock.hash !== receipt.persisted.blockHash
-    ) {
-      return { reorged: true as const }
-    }
-    const latestNumber = parseRpcQuantity(latestBlock.number)
-    const receiptNumber = parseRpcQuantity(receiptBlock.number)
-    if (latestNumber === undefined || receiptNumber === undefined || latestNumber < receiptNumber) {
-      throw new Error('Invalid confirmation evidence')
-    }
-    return {
-      receipt,
-      receiptBlock,
-      latestBlock,
-      confirmations: latestNumber - receiptNumber + 1n
-    }
+    const block = await observeCanonicalReceiptBlock(
+      (method, params) => this.rpc(operation.chainId, method, params),
+      receipt.persisted
+    )
+    return block.reorged ? { reorged: true as const } : { receipt, ...block }
   }
 
   async reconcile(operationId: string, now = Date.now()) {

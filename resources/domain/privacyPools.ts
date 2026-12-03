@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-const PrivacyPoolChainSchema = z.union([z.literal(1), z.literal(8453)])
+export const PrivacyPoolChainSchema = z.union([z.literal(1), z.literal(8453)])
 export const privacyPoolAssets = ['ETH', 'USDC'] as const
 export const PrivacyPoolAssetSchema = z.enum(privacyPoolAssets)
 export type PrivacyPoolChain = z.infer<typeof PrivacyPoolChainSchema>
@@ -14,6 +14,34 @@ export const PrivacyPoolAmountSchema = z
 const id = z.uuid()
 const scope = { chainId: PrivacyPoolChainSchema, account: address }
 export const PrivacyPoolScopeSchema = z.strictObject(scope)
+export const PrivacyPoolShieldScopeSchema = PrivacyPoolScopeSchema.extend({ asset: PrivacyPoolAssetSchema })
+export const PrivacyPoolShieldInfoSchema = z.strictObject({
+  balance: PrivacyPoolAmountSchema,
+  minimum: PrivacyPoolAmountSchema.nullable(),
+  suggestedMaximum: PrivacyPoolAmountSchema.nullable(),
+  setupApprovals: z.number().int().min(0).max(2),
+  hasGasBalance: z.boolean()
+})
+export type PrivacyPoolShieldInfo = z.infer<typeof PrivacyPoolShieldInfoSchema>
+export const PrivacyPoolShieldMaximumSchema = PrivacyPoolShieldInfoSchema.pick({
+  balance: true,
+  minimum: true,
+  setupApprovals: true
+})
+export type PrivacyPoolShieldMaximumInput = z.infer<typeof PrivacyPoolShieldMaximumSchema>
+export type PrivacyPoolShieldStage = 'setup' | 'preparing' | 'token-approval' | 'deposit' | 'confirming'
+export type PrivacyPoolReceipt = {
+  blockNumber: string
+  confirmations?: number
+  gasUsed?: string
+  effectiveGasPrice?: string
+  l1Fee?: string
+}
+export type PrivacyPoolPaymentProgress = {
+  phase: 'confirming' | 'updating-balance' | 'confirmed'
+  hash: `0x${string}`
+  receipt?: PrivacyPoolReceipt
+}
 
 export const PrivacyPoolActionSchema = z.discriminatedUnion('action', [
   z.strictObject({ ...scope, action: z.enum(['open', 'refresh', 'lock', 'retry']) }),
@@ -30,7 +58,8 @@ export const PrivacyPoolActionSchema = z.discriminatedUnion('action', [
     asset: PrivacyPoolAssetSchema,
     amount: PrivacyPoolAmountSchema,
     recipient: address,
-    addFeeOnTop: z.boolean().optional()
+    addFeeOnTop: z.boolean().optional(),
+    useMax: z.literal(true).optional()
   }),
   z.strictObject({ ...scope, action: z.literal('confirm'), quoteId: id }),
   z.strictObject({ ...scope, action: z.literal('recover'), noteId: id }),
@@ -50,8 +79,8 @@ export const PrivacyPoolViewSchema = z.strictObject({
   balances: z.array(
     z.strictObject({
       asset: PrivacyPoolAssetSchema,
-      available: PrivacyPoolAmountSchema,
-      availableInOnePayment: PrivacyPoolAmountSchema,
+      screened: PrivacyPoolAmountSchema,
+      availableInOnePayment: PrivacyPoolAmountSchema.nullable(),
       pending: PrivacyPoolAmountSchema,
       rejected: PrivacyPoolAmountSchema
     })
@@ -61,6 +90,7 @@ export const PrivacyPoolViewSchema = z.strictObject({
       id,
       asset: PrivacyPoolAssetSchema,
       amount: PrivacyPoolAmountSchema,
+      returnsShares: z.boolean(),
       createdAt: z.number().int().positive().nullable(),
       reference: z.string().regex(/^[\da-f]{8}$/i)
     })

@@ -1,9 +1,14 @@
 import FundingAmounts from '../../../../resources/Components/FundingAmounts'
 import React from 'react'
 import Restore from 'react-restore'
-import BigNumber from 'bignumber.js'
 
-import TxBar, { isUnconfirmedSubmission } from './TxBar'
+import { isUnconfirmedSubmission, transactionLifecyclePresentation } from './TxBar'
+import {
+  transactionReceiptFacts,
+  TransactionApproval,
+  TransactionEvidence,
+  TransactionFooter
+} from './TransactionFooter'
 
 import Icon from '../../../../resources/Components/Icon'
 import QrCode from '../../../../resources/Components/QrCode'
@@ -19,7 +24,6 @@ import {
 import { WATCH_ONLY_SIGNING_ERROR } from '../../../../resources/domain/signer'
 import { WREN_DEPLOY_ORIGIN, originIdForName } from '../../../../resources/domain/origin'
 import { requestReference } from '../../../../resources/store/notifications'
-import { DisplayCoinBalance } from '../../../../resources/Components/DisplayValue'
 import { externalServiceEnabled } from '../../../../resources/domain/externalServices'
 
 export function accountCodeEvidenceReady(simulation) {
@@ -40,23 +44,6 @@ export function canApproveTransaction(allowInput, simulation, feeDraftSafe = tru
     accountCodeEvidenceReady(simulation) &&
     feeDraftSafe
   )
-}
-
-function getReceiptExecutionFee(receipt, transactionData) {
-  if (!receipt) return null
-
-  const paidGas =
-    receipt.effectiveGasPrice || (parseInt(transactionData.type) < 2 ? transactionData.gasPrice : null)
-  if (!paidGas) return null
-
-  const fee = BigNumber(receipt.gasUsed, 16).multipliedBy(BigNumber(paidGas, 16))
-  return fee.isFinite() ? fee : null
-}
-
-export function getReceiptFeeUsd(receipt, transactionData, nativeUSD) {
-  if (!nativeUSD) return null
-  const fee = getReceiptExecutionFee(receipt, transactionData)
-  return fee ? fee.shiftedBy(-18).multipliedBy(nativeUSD).toFixed(2, BigNumber.ROUND_HALF_UP) : null
 }
 
 export function getRequiredRequestApproval(req) {
@@ -365,151 +352,81 @@ export class RequestCommand extends React.Component {
 
     const { isTestnet, explorer } = this.store('main.networks', chain.type, chain.id) || {}
     const nativeCurrency = this.store('main.networksMeta', chain.type, chain.id, 'nativeCurrency')
-    const nativeUSD = nativeCurrency && nativeCurrency.usd && !isTestnet ? (nativeCurrency.usd.price ?? 0) : 0
-
-    let feeAtTime = '?.??'
-
-    const receiptFeeUsd = getReceiptFeeUsd(req?.tx?.receipt, req.data, nativeUSD)
-    if (receiptFeeUsd) feeAtTime = receiptFeeUsd
-
     const hash = req.tx?.hash
     const receipt = req.tx?.receipt
-    const pricesEnabled = externalServiceEnabled(this.store('main.externalServices'), 'prices')
-    const nativeFee = pricesEnabled ? null : getReceiptExecutionFee(receipt, req.data)
     const unconfirmedSubmission = isUnconfirmedSubmission(req)
     const replaceable = Boolean(
       hash && !receipt && !unconfirmedSubmission && ['verifying', 'sent'].includes(status)
     )
     const canVerifySource = canContinueContractVerification(req)
 
+    const facts = transactionReceiptFacts({
+      chainId: chain.id,
+      receipt,
+      confirmations: !unconfirmedSubmission && (hash || receipt) ? req.tx?.confirmations : undefined,
+      transactionData: req.data,
+      nativeCurrency,
+      isTestnet,
+      pricesEnabled: externalServiceEnabled(this.store('main.externalServices'), 'prices')
+    })
+    if (unconfirmedSubmission && (hash || receipt)) facts.unshift(['RPC acceptance', 'Unconfirmed'])
+
     return (
-      <div className='txLifecycleEvidence'>
-        {(hash || receipt) && (
-          <dl className='txLifecycleFacts'>
-            {hash && (
-              <div>
-                <dt>{unconfirmedSubmission ? 'Expected tx hash' : 'Tx hash'}</dt>
-                <dd title={hash}>{`${hash.slice(0, 6)}…${hash.slice(-4)}`}</dd>
-              </div>
+      <TransactionEvidence
+        hash={hash}
+        expected={unconfirmedSubmission}
+        chain={chain}
+        explorer={explorer}
+        copied={this.state.txHashCopied}
+        onCopy={() => {
+          this.setState({ txHashCopied: true })
+          this.scheduleTimer('txHashCopiedTimer', () => this.setState({ txHashCopied: false }), 3000)
+        }}
+        facts={facts}
+        actions={
+          <>
+            {replaceable && (
+              <button
+                type='button'
+                className='wrenControl wrenControlSecondary txLifecycleAction txLifecycleActionGood'
+                disabled={this.state.requestActionPending}
+                onClick={() => {
+                  this.runReplacementAction('speed', req)
+                }}
+              >
+                Speed up
+              </button>
             )}
-            {unconfirmedSubmission && (
-              <div>
-                <dt>RPC acceptance</dt>
-                <dd>Unconfirmed</dd>
-              </div>
+            {canVerifySource && (
+              <button
+                type='button'
+                className='wrenControl wrenControlSecondary txLifecycleAction txLifecycleActionVerify'
+                disabled={this.state.requestActionPending}
+                onClick={() => this.continueContractVerification(req)}
+              >
+                {this.state.requestActionPending ? 'Opening…' : 'Verify source'}
+              </button>
             )}
-            {!unconfirmedSubmission && typeof req.tx?.confirmations === 'number' && (
-              <div>
-                <dt>Confirmations</dt>
-                <dd>{req.tx.confirmations}</dd>
-              </div>
+            {replaceable && (
+              <button
+                type='button'
+                className='wrenControl wrenControlSecondary txLifecycleAction txLifecycleActionBad'
+                disabled={this.state.requestActionPending}
+                onClick={() => {
+                  this.runReplacementAction('cancel', req)
+                }}
+              >
+                Cancel
+              </button>
             )}
-            {receipt && (
-              <>
-                <div>
-                  <dt>Block</dt>
-                  <dd>{parseInt(receipt.blockNumber, 'hex')}</dd>
-                </div>
-                <div>
-                  <dt>Network fee</dt>
-                  <dd>
-                    {pricesEnabled ? (
-                      feeAtTime ? (
-                        `$${feeAtTime}`
-                      ) : (
-                        'Unavailable'
-                      )
-                    ) : nativeFee && nativeCurrency?.symbol ? (
-                      <DisplayCoinBalance
-                        amount={nativeFee}
-                        symbol={nativeCurrency.symbol}
-                        decimals={nativeCurrency.decimals ?? 18}
-                      />
-                    ) : (
-                      'Unavailable'
-                    )}
-                  </dd>
-                </div>
-              </>
-            )}
-          </dl>
-        )}
-        <div className='txLifecycleActions'>
-          {hash && (
-            <button
-              type='button'
-              aria-label='Copy hash'
-              title='Copy transaction hash'
-              className='wrenControl wrenControlSecondary txLifecycleAction txLifecycleActionIcon'
-              onClick={() => {
-                link.send('tray:copyTxHash', hash)
-                this.setState({ txHashCopied: true })
-                this.scheduleTimer('txHashCopiedTimer', () => this.setState({ txHashCopied: false }), 3000)
-              }}
-            >
-              <Icon name='copy' size={15} />
-            </button>
-          )}
-          {hash && explorer && (
-            <button
-              type='button'
-              aria-label='Open explorer'
-              title='View transaction on explorer'
-              className='wrenControl wrenControlSecondary txLifecycleAction txLifecycleActionIcon'
-              onClick={() => {
-                link.send('tray:openExplorer', chain, hash)
-              }}
-            >
-              <Icon name='external' size={15} />
-            </button>
-          )}
-          {replaceable && (
-            <button
-              type='button'
-              className='wrenControl wrenControlSecondary txLifecycleAction txLifecycleActionGood'
-              disabled={this.state.requestActionPending}
-              onClick={() => {
-                this.runReplacementAction('speed', req)
-              }}
-            >
-              Speed up
-            </button>
-          )}
-          {canVerifySource && (
-            <button
-              type='button'
-              className='wrenControl wrenControlSecondary txLifecycleAction txLifecycleActionVerify'
-              disabled={this.state.requestActionPending}
-              onClick={() => this.continueContractVerification(req)}
-            >
-              {this.state.requestActionPending ? 'Opening…' : 'Verify source'}
-            </button>
-          )}
-          {replaceable && (
-            <button
-              type='button'
-              className='wrenControl wrenControlSecondary txLifecycleAction txLifecycleActionBad'
-              disabled={this.state.requestActionPending}
-              onClick={() => {
-                this.runReplacementAction('cancel', req)
-              }}
-            >
-              Cancel
-            </button>
-          )}
-        </div>
+          </>
+        }
+      >
         {this.state.requestActionError ? (
           <div className='requestActionError' role='alert'>
             {this.state.requestActionError}
           </div>
         ) : null}
-        <span className='txLifecycleCopyStatus' role='status' aria-live='polite'>
-          {this.state.txHashCopied
-            ? unconfirmedSubmission
-              ? 'Expected transaction hash copied'
-              : 'Transaction hash copied'
-            : ''}
-        </span>
         {isCancelableRequest(status) && (
           <button
             type='button'
@@ -519,7 +436,7 @@ export class RequestCommand extends React.Component {
             Cancel
           </button>
         )}
-      </div>
+      </TransactionEvidence>
     )
   }
 
@@ -538,14 +455,58 @@ export class RequestCommand extends React.Component {
     }
     const feeEstimate = estimateMaxFeeUSD(this.store, chain, req.data)
 
-    let displayStatus = req.status
-    if (displayStatus === 'verifying') displayStatus = 'waiting for block'
-
     const advancedPending = req.simulation?.advancedChecks?.status === 'pending'
     const reviewPending = req.simulation?.status === 'pending'
     const simulationFailed = ['failed', 'reverted'].includes(req.simulation?.status)
     return (
-      <div className='requestApprove requestApproveTransaction'>
+      <TransactionApproval
+        declineWarning={!simulationFailed}
+        declineDisabled={!this.state.allowInput}
+        approveDisabled={!allowApproval}
+        signerLocked={this.state.signerLocked}
+        onDecline={() => {
+          if (this.state.allowInput) this.decline(req)
+        }}
+        onApprove={() => {
+          if (allowApproval) {
+            this.checkSignerCompatibility(req, (compatibility) => {
+              if (!compatibility.compatible && !this.store('main.mute.signerCompatibilityWarning')) {
+                this.store.notify('signerCompatibilityWarning', { req, compatibility, chain: chain })
+                return
+              }
+
+              const feeWarning = gasFeeWarningDetails(this.store, feeEstimate)
+              if (feeWarning) {
+                this.store.notify('gasFeeWarning', { req, ...feeWarning })
+              } else {
+                this.approve(req.handlerId, req)
+              }
+            })
+          }
+        }}
+        approveLabel={
+          this.state.signerLocked ? (
+            <span style={{ display: 'flex' }}>
+              <span>
+                <Icon name='sign' size={19} />
+              </span>
+              <span>
+                <Icon name='lock' size={13} />
+              </span>
+            </span>
+          ) : (
+            <span>
+              {this.state.requestActionPending
+                ? 'Preparing'
+                : reviewPending
+                  ? 'Checking'
+                  : advancedPending
+                    ? 'Finishing checks'
+                    : 'Sign transaction'}
+            </span>
+          )
+        }
+      >
         <div className='requestActionContext'>
           <span className='requestActionContextCopy'>
             <strong>
@@ -567,66 +528,7 @@ export class RequestCommand extends React.Component {
             ) : null}
           </span>
         </div>
-        <div className='requestActionButtons'>
-          <button
-            type='button'
-            className='requestDecline'
-            disabled={!this.state.allowInput}
-            onClick={() => {
-              if (this.state.allowInput) this.decline(req)
-            }}
-          >
-            <span className={`requestDeclineButton _txButton${simulationFailed ? '' : ' _txButtonBad'}`}>
-              <span>Decline</span>
-            </span>
-          </button>
-          <button
-            type='button'
-            className={this.state.signerLocked ? 'requestSign headShake' : 'requestSign'}
-            disabled={!allowApproval}
-            onClick={() => {
-              if (allowApproval) {
-                this.checkSignerCompatibility(req, (compatibility) => {
-                  if (!compatibility.compatible && !this.store('main.mute.signerCompatibilityWarning')) {
-                    this.store.notify('signerCompatibilityWarning', { req, compatibility, chain: chain })
-                    return
-                  }
-
-                  const feeWarning = gasFeeWarningDetails(this.store, feeEstimate)
-                  if (feeWarning) {
-                    this.store.notify('gasFeeWarning', { req, ...feeWarning })
-                  } else {
-                    this.approve(req.handlerId, req)
-                  }
-                })
-              }
-            }}
-          >
-            <span className='requestSignButton _txButton'>
-              {this.state.signerLocked ? (
-                <span style={{ display: 'flex' }}>
-                  <span>
-                    <Icon name='sign' size={19} />
-                  </span>
-                  <span>
-                    <Icon name='lock' size={13} />
-                  </span>
-                </span>
-              ) : (
-                <span>
-                  {this.state.requestActionPending
-                    ? 'Preparing'
-                    : reviewPending
-                      ? 'Checking'
-                      : advancedPending
-                        ? 'Finishing checks'
-                        : 'Sign transaction'}
-                </span>
-              )}
-            </span>
-          </button>
-        </div>
-      </div>
+      </TransactionApproval>
     )
   }
 
@@ -641,38 +543,27 @@ export class RequestCommand extends React.Component {
 
     if (req.type === 'transaction' && req.status === 'pending') {
       return this.signingStatus(req)
-    } else {
-      const monitoring = notice || req.status !== undefined
-      const deploymentStatusClass = canContinueContractVerification(req)
-        ? ' requestNoticeTransactionDeploymentStatus'
-        : ''
-      const unconfirmedStatusClass = isUnconfirmedSubmission(req)
+    }
+
+    if (!notice && req.status === undefined) {
+      return <TransactionFooter>{this.signOrDecline()}</TransactionFooter>
+    }
+
+    const className = canContinueContractVerification(req)
+      ? ' requestNoticeTransactionDeploymentStatus'
+      : isUnconfirmedSubmission(req)
         ? ' requestNoticeTransactionUnconfirmed'
         : ''
-      const commandClass = monitoring
-        ? `requestNotice requestNoticeTransaction requestNoticeTransactionStatus${deploymentStatusClass}${unconfirmedStatusClass}`
-        : 'requestNotice requestNoticeTransaction requestNoticeTransactionReview'
-      return (
-        <div className={commandClass}>
-          <div className='requestNoticeInner'>
-            {monitoring ? (
-              <>
-                <TxBar
-                  req={req}
-                  networkName={
-                    this.store('main.networks', 'ethereum', parseInt(req.data.chainId, 'hex'), 'name') ||
-                    'the network'
-                  }
-                />
-                {this.sentStatus()}
-              </>
-            ) : (
-              this.signOrDecline()
-            )}
-          </div>
-        </div>
-      )
-    }
+    const networkName =
+      this.store('main.networks', 'ethereum', parseInt(req.data.chainId, 'hex'), 'name') || 'the network'
+    return (
+      <TransactionFooter
+        presentation={transactionLifecyclePresentation(req, networkName)}
+        className={className}
+      >
+        {this.sentStatus()}
+      </TransactionFooter>
+    )
   }
 
   signingStatus(req) {

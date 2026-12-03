@@ -31,6 +31,7 @@ import {
   FRAME_SEND_ORIGIN,
   WREN_DEPLOY_ORIGIN,
   WREN_INTERNAL_ORIGIN,
+  WREN_PRIVACY_POOLS_ORIGIN,
   originIdForInvoker,
   originIdForName
 } from '../../../resources/domain/origin'
@@ -5209,18 +5210,18 @@ describe('#send', () => {
       }
     )
 
-    it('opens the Privacy Pools review through the trusted wallet path', () => {
+    it.each([1, 8453])('opens the Privacy Pools review without extra consent on chain %i', (chainId) => {
       const data = poolKeyPayload(address)
       provider.signTypedData(
         {
           id: 1,
           jsonrpc: '2.0',
           method: 'eth_signTypedData_v4',
-          _origin: originIdForName(WREN_INTERNAL_ORIGIN),
-          params: [address, data]
+          _origin: originIdForName(WREN_PRIVACY_POOLS_ORIGIN),
+          params: [address, JSON.stringify(data)]
         },
         SignTypedDataVersion.V4,
-        { type: 'ethereum', id: 1 },
+        { type: 'ethereum', id: chainId },
         jest.fn(),
         true
       )
@@ -5229,8 +5230,9 @@ describe('#send', () => {
       expect(accountRequests[0]).toMatchObject({
         type: 'signTypedData',
         account: address,
-        context: { privacyPoolsKey: true }
+        context: { privacyPoolsKey: true, requestChainId: chainId, risks: [] }
       })
+      expect(accountRequests[0].typedMessage.data).toEqual(data)
     })
 
     it('creates a main-owned EIP-2612 permit request with approval state', () => {

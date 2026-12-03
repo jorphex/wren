@@ -9,6 +9,7 @@ import {
   resolveSendRecipient
 } from '../../../../app/dash/Send/api'
 import { NATIVE_CURRENCY } from '../../../../resources/constants'
+import { privacyPoolUsdcAddresses } from '../../../../resources/domain/privacyPoolAmounts'
 import link from '../../../../resources/link'
 import { act, fireEvent, render, screen, waitFor, within } from '../../../componentSetup'
 
@@ -19,7 +20,13 @@ jest.mock('../../../../app/dash/Send/api', () => ({
   quoteSweep: jest.fn(),
   resolveSendRecipient: jest.fn()
 }))
-jest.mock('../../../../resources/link', () => ({ rpc: jest.fn(), send: jest.fn(), invoke: jest.fn() }))
+jest.mock('../../../../resources/link', () => ({
+  rpc: jest.fn(),
+  send: jest.fn(),
+  invoke: jest.fn(),
+  on: jest.fn(),
+  off: jest.fn()
+}))
 
 const account = '0x1111111111111111111111111111111111111111'
 const recipient = '0x2222222222222222222222222222222222222222'
@@ -130,142 +137,278 @@ beforeEach(() => {
   link.invoke.mockReset()
 })
 
-it('opens Privacy Pools without a public balance and sends the Base USDC quote to payment review', async () => {
-  const unlocked = {
-    supported: true,
-    unlocked: true,
-    synced: true,
-    balances: [{ asset: 'USDC', available: '60', availableInOnePayment: '42', pending: '12', rejected: '0' }],
-    recoverable: [],
-    sharesToRedeem: { ETH: '0', USDC: '0' },
-    poolStats: [
-      { asset: 'ETH', deposits: 78, balance: '0.763218455' },
-      { asset: 'USDC', deposits: 83, balance: '59719.225335' }
-    ],
-    relay: 'idle'
+const openPool = {
+  supported: true,
+  unlocked: true,
+  synced: true,
+  balances: [],
+  recoverable: [],
+  sharesToRedeem: { ETH: '0', USDC: '0' },
+  poolStats: [],
+  relay: 'idle'
+}
+
+it('routes a Base USDC payment to wallet review for an account with no public holdings', async () => {
+  const view = {
+    ...openPool,
+    balances: [{ asset: 'USDC', screened: '42', availableInOnePayment: '42', pending: '0', rejected: '0' }]
   }
-  const price = {
-    id: maxRequestId,
-    purpose: 'send',
-    asset: 'USDC',
-    receiveAmount: '14.5',
-    fee: '0.5',
-    total: '15',
-    legacyNativeEth: false,
-    recipient,
-    expiresAt: Date.now() + 60000,
-    publicLinkRisk: true
-  }
-  let opened = false
   link.invoke.mockImplementation(async (channel, request) => {
-    if (channel === 'privacyPools:view') return { ...unlocked, unlocked: opened, synced: opened }
-    if (request.action === 'quote') return { success: true, view: unlocked, quote: price }
-    if (request.action === 'confirm') return { success: true, view: unlocked, hash: `0x${'1'.repeat(64)}` }
-    if (request.action === 'open') opened = true
-    return { success: true, view: unlocked }
+    if (channel === 'privacyPools:view') return { ...view, unlocked: false, synced: false }
+    if (request.action === 'quote') return { success: true, view, quote: { id: maxRequestId } }
+    if (request.action === 'confirm') return { success: true, view, hash: `0x${'1'.repeat(64)}` }
+    return { success: true, view }
   })
   renderSend((state) => {
     state.main.balances = {}
-    state.main.addressBook[recipient] = {
-      address: recipient,
-      name: 'Garden Friend',
-      note: '',
-      provenance: { status: 'saved' },
-      createdAt: 1,
-      updatedAt: 1
-    }
     return state
   })
-
-  const sendMode = screen.getByRole('group', { name: 'Send mode' })
-  fireEvent.click(within(sendMode).getByRole('button', { name: 'Privacy Pools' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Privacy Pools' }))
   fireEvent.change(screen.getByLabelText('Network'), { target: { value: '8453' } })
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Open shielded balance' }).disabled).toBe(false)
+  fireEvent.click(await screen.findByRole('button', { name: 'Open shielded balance' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Private Send' }))
+  fireEvent.change(screen.getByLabelText('Recipient address'), { target: { value: recipient } })
+  fireEvent.change(screen.getByLabelText('Recipient amount'), { target: { value: '15' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Review payment' }))
+  expect(await screen.findByText('Transaction confirmed')).toBeTruthy()
+  expect(link.invoke.mock.calls.filter(([channel]) => channel === 'privacyPools:action')).toEqual([
+    ['privacyPools:action', { account, chainId: 8453, action: 'open' }],
+    [
+      'privacyPools:action',
+      {
+        account,
+        chainId: 8453,
+        action: 'quote',
+        purpose: 'send',
+        asset: 'USDC',
+        amount: '15',
+        recipient,
+        addFeeOnTop: true
+      }
+    ],
+    ['privacyPools:action', { account, chainId: 8453, action: 'confirm', quoteId: maxRequestId }]
+  ])
+})
+
+it('shows one payment status action after a balance refresh fails', async () => {
+  let view = {
+    ...openPool,
+    relay: 'checking'
+  }
+  const refresh = jest.fn().mockImplementationOnce(() => {
+    view = { ...view, synced: false }
+    return { success: false, error: 'Could not refresh payment' }
+  })
+  refresh.mockImplementation(() => ({ success: true, view: { ...view, synced: true, relay: 'idle' } }))
+  link.invoke.mockImplementation(async (channel, request) => {
+    if (channel === 'privacyPools:view') return view
+    expect(request.action).toBe('refresh')
+    return refresh()
+  })
+
+  renderSend()
+  fireEvent.click(screen.getByRole('button', { name: 'Privacy Pools' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Check payment status' }))
+  expect((await screen.findByRole('alert')).textContent).toBe('Could not refresh payment')
+  const check = await screen.findByRole('button', { name: 'Check payment status' })
+  expect(check.disabled).toBe(false)
+  expect(screen.queryByRole('button', { name: 'Refresh balance' })).toBeNull()
+  fireEvent.click(check)
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Check payment status' })).toBeNull())
+  expect(refresh).toHaveBeenCalledTimes(2)
+})
+
+it.each(['0', null])('shows screened funds when the payment limit is %s', async (limit) => {
+  const view = {
+    ...openPool,
+    balances: [
+      { asset: 'ETH', screened: '1', availableInOnePayment: limit, pending: '0', rejected: '0' },
+      { asset: 'USDC', screened: '42', availableInOnePayment: '42', pending: '0', rejected: '0' }
+    ]
+  }
+  link.invoke.mockImplementation(async (channel) =>
+    channel === 'privacyPools:view' ? view : { success: false, error: 'Could not check payout' }
   )
-  fireEvent.click(screen.getByRole('button', { name: 'Open shielded balance' }))
-  expect(await screen.findByText('12 USDC pending screening')).toBeTruthy()
+  renderSend()
+  fireEvent.click(screen.getByRole('button', { name: 'Privacy Pools' }))
+  const etherBalance = (await screen.findByText('1 ETH')).parentElement
+  expect(within(etherBalance).getByText('Screened')).toBeTruthy()
+  expect(Boolean(screen.queryByText('Payout unavailable'))).toBe(limit === '0')
+  fireEvent.click(screen.getByRole('button', { name: 'Private Send' }))
+  fireEvent.click(within(screen.getByRole('group', { name: 'Asset' })).getByRole('button', { name: 'ETH' }))
+  fireEvent.change(screen.getByLabelText('Recipient address'), { target: { value: recipient } })
+  fireEvent.change(screen.getByLabelText('Recipient amount'), { target: { value: '0.1' } })
+  expect(screen.getByRole('button', { name: 'Use Max' }).disabled).toBe(true)
+  const review = screen.getByRole('button', { name: 'Review payment' })
+  if (limit === '0') {
+    expect(review.disabled).toBe(true)
+    expect(screen.getByRole('alert').textContent).toBe('No spendable ETH.')
+  } else {
+    expect(screen.getByText('Payment limit unavailable.')).toBeTruthy()
+    expect(review.disabled).toBe(false)
+    fireEvent.click(review)
+    expect(link.invoke).toHaveBeenCalledWith(
+      'privacyPools:action',
+      expect.objectContaining({ action: 'quote', asset: 'ETH', amount: '0.1' })
+    )
+    expect(await screen.findByText('Could not check payout')).toBeTruthy()
+  }
+})
+
+it('shows selected network holdings and blocks Shield amounts outside the available range', async () => {
+  const view = openPool
+  let finishMaximum
+  link.invoke.mockImplementation(async (channel, scope) => {
+    if (channel === 'privacyPools:view') return view
+    if (channel === 'privacyPools:shieldMaximum') {
+      return new Promise((resolve) => {
+        finishMaximum = resolve
+      })
+    }
+    if (channel === 'privacyPools:shieldInfo') {
+      if (scope.asset === 'ETH') {
+        return {
+          balance: '0.912345678',
+          minimum: '0.01009999',
+          suggestedMaximum: null,
+          setupApprovals: 2,
+          hasGasBalance: true
+        }
+      }
+      return {
+        balance: '0',
+        minimum: '2.123499',
+        suggestedMaximum: '0',
+        setupApprovals: 0,
+        hasGasBalance: true
+      }
+    }
+    return { success: true, view }
+  })
+  const { store } = renderSend()
+  fireEvent.click(screen.getByRole('button', { name: 'Privacy Pools' }))
+  fireEvent.change(screen.getByLabelText('Network'), { target: { value: '8453' } })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Shield' }).disabled).toBe(false))
   fireEvent.click(screen.getByRole('button', { name: 'Shield' }))
-  expect(screen.getByText(/78 total deposits.*ETH in pool/)).toBeTruthy()
-  expect(screen.queryByRole('checkbox', { name: 'Add fee on top' })).toBeNull()
-  fireEvent.click(within(screen.getByRole('group', { name: 'Asset' })).getByRole('button', { name: 'USDC' }))
-  expect(screen.getByText(/83 total deposits.*USDC in pool/)).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Balance' }))
-  fireEvent.click(
-    within(screen.getByRole('group', { name: 'Send mode' })).getByRole('button', { name: 'Send' })
-  )
-  fireEvent.click(
-    within(screen.getByRole('group', { name: 'Send mode' })).getByRole('button', { name: 'Privacy Pools' })
-  )
-  expect(screen.getByLabelText('Network').value).toBe('8453')
-  await screen.findByText('12 USDC pending screening')
-  expect(screen.queryByLabelText('Recipient address')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Private Send' }))
-  expect(screen.queryByText('12 USDC pending screening')).toBeNull()
-  expect(screen.queryByRole('group', { name: 'Send mode' })).toBeNull()
-  expect(screen.getByText('42 USDC per payment incl. fee')).toBeTruthy()
-  fireEvent.change(screen.getByLabelText('Recipient amount'), { target: { value: '15' } })
-  const feeOption = screen.getByRole('checkbox', { name: 'Add fee on top' })
-  expect(feeOption.checked).toBe(true)
-  fireEvent.click(feeOption)
-  fireEvent.change(screen.getByLabelText('Recipient address'), { target: { value: 'garden.eth' } })
-  expect(screen.getByRole('alert').textContent).toBe('Enter a valid 0x address or choose a saved recipient.')
-  fireEvent.click(screen.getByRole('button', { name: 'Choose recipient' }))
-  fireEvent.click(screen.getByRole('button', { name: /Garden Friend/ }))
-  expect(resolveSendRecipient).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Balance' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Private Send' }))
-  expect(screen.getByLabelText('Amount including fee').value).toBe('15')
-  expect(screen.getByLabelText('Recipient address').value).toBe(recipient)
-  fireEvent.click(screen.getByRole('button', { name: 'Review payment' }))
-
+  await screen.findByText('0.9123')
+  const amount = screen.getByLabelText('Amount to shield')
+  const review = screen.getByRole('button', { name: 'Review shield' })
+  fireEvent.change(amount, { target: { value: '0.001' } })
+  expect(screen.getByRole('alert').textContent).toContain('Minimum shield is 0.01009999 ETH')
+  expect(review.disabled).toBe(true)
+  fireEvent.change(amount, { target: { value: '0.91' } })
+  expect(review.disabled).toBe(false)
+  expect(screen.getByRole('button', { name: 'Use Max' }).disabled).toBe(true)
+  await act(async () => finishMaximum('0.895678912'))
+  expect(screen.getByText('0.8956')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Use Max' }))
+  expect(amount.value).toBe('0.895678912')
+  expect(review.disabled).toBe(false)
+  fireEvent.click(review)
   expect(link.invoke).toHaveBeenCalledWith('privacyPools:action', {
-    action: 'quote',
+    action: 'shield',
     account,
     chainId: 8453,
-    purpose: 'send',
-    asset: 'USDC',
-    amount: '15',
-    recipient,
-    addFeeOnTop: false
-  })
-  expect(await screen.findByText(/Transaction confirmed/)).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Confirm private send' })).toBeNull()
-  expect(link.invoke).toHaveBeenCalledWith('privacyPools:action', {
-    action: 'confirm',
-    account,
-    chainId: 8453,
-    quoteId: price.id
+    asset: 'ETH',
+    amount: '0.895678912'
   })
 
-  fireEvent.click(screen.getByRole('button', { name: 'Unshield' }))
-  expect(screen.getByRole('checkbox', { name: 'Add fee on top' }).checked).toBe(true)
-  fireEvent.change(screen.getByLabelText('Recipient amount'), { target: { value: '15' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Review payment' }))
-  expect(link.invoke).toHaveBeenCalledWith('privacyPools:action', {
-    action: 'quote',
-    account,
-    chainId: 8453,
-    purpose: 'unshield',
-    asset: 'USDC',
-    amount: '15',
-    recipient: account,
-    addFeeOnTop: true
+  await waitFor(() => expect(screen.getByRole('button', { name: 'USDC' }).disabled).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: 'USDC' }))
+  await screen.findByText('≈2.1234')
+  fireEvent.change(amount, { target: { value: '1000' } })
+  expect(amount.value).toBe('1000')
+  expect(screen.getByRole('alert').textContent).toBe('Insufficient USDC balance.')
+  expect(review.disabled).toBe(true)
+  expect(screen.getByRole('button', { name: 'Use Max' }).disabled).toBe(true)
+  fireEvent.submit(screen.getByRole('form', { name: 'Privacy Pools' }))
+  expect(link.invoke.mock.calls.filter(([channel]) => channel === 'privacyPools:action')).toHaveLength(1)
+  replaceStore(store, (state) => {
+    state.selected.hideBalances = true
   })
-  expect(await screen.findByText(/Transaction confirmed/)).toBeTruthy()
+  expect(screen.getByText('••••')).toBeTruthy()
+  expect(screen.queryByTitle('0 USDC')).toBeNull()
+})
+
+it('refreshes Shield limits after funding and ignores a late ETH estimate after changing assets', async () => {
+  const view = openPool
+  const shieldInfo = jest
+    .fn()
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({
+      balance: '0',
+      minimum: '10',
+      suggestedMaximum: '0',
+      setupApprovals: 0,
+      hasGasBalance: true
+    })
+    .mockResolvedValue({
+      balance: '100',
+      minimum: '10',
+      suggestedMaximum: '100',
+      setupApprovals: 0,
+      hasGasBalance: true
+    })
+  let finishMaximum
+  link.invoke.mockImplementation(async (channel) => {
+    if (channel === 'privacyPools:view') return view
+    if (channel === 'privacyPools:shieldMaximum') {
+      return new Promise((resolve) => {
+        finishMaximum = resolve
+      })
+    }
+    return shieldInfo()
+  })
+
+  const { store } = renderSend()
+  fireEvent.click(screen.getByRole('button', { name: 'Privacy Pools' }))
+  fireEvent.change(screen.getByLabelText('Network'), { target: { value: '8453' } })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Shield' }).disabled).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: 'Shield' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(shieldInfo).toHaveBeenCalledTimes(2))
+  expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'USDC' }))
+  await screen.findByTitle('0 USDC')
+  const amount = screen.getByLabelText('Amount to shield')
+  const review = screen.getByRole('button', { name: 'Review shield' })
+  fireEvent.change(amount, { target: { value: '25' } })
+  expect(review.disabled).toBe(true)
+  replaceStore(store, (state) => {
+    const usdc = state.main.balances[account].find((balance) => balance.symbol === 'USDC')
+    state.main.balances[account].push({
+      ...usdc,
+      address: privacyPoolUsdcAddresses[8453],
+      balance: '0x5f5e100'
+    })
+  })
+  await waitFor(() => expect(review.disabled).toBe(false))
+  expect(shieldInfo).toHaveBeenCalledTimes(4)
+  expect(amount.value).toBe('25')
+
+  fireEvent.click(screen.getByRole('button', { name: 'ETH' }))
+  await waitFor(() => expect(finishMaximum).toBeDefined())
+  fireEvent.click(screen.getByRole('button', { name: 'USDC' }))
+  await screen.findByTitle('100 USDC')
+  await act(async () => finishMaximum('90'))
+  fireEvent.click(screen.getByRole('button', { name: 'Use Max' }))
+  expect(amount.value).toBe('100')
 })
 
 it('keeps public recovery available when the previous payment record is unreadable', async () => {
   const view = {
-    supported: true,
-    unlocked: true,
-    synced: true,
-    balances: [],
-    sharesToRedeem: { ETH: '0', USDC: '0' },
-    poolStats: [],
+    ...openPool,
     relay: 'unreadable',
     recoverable: [
-      { id: retainedRequestId, asset: 'ETH', amount: '0.05', createdAt: null, reference: '11aa22bb' }
+      {
+        id: retainedRequestId,
+        asset: 'ETH',
+        amount: '0.05',
+        returnsShares: true,
+        createdAt: null,
+        reference: '11aa22bb'
+      }
     ]
   }
   link.invoke.mockImplementation(async (channel) =>
@@ -287,6 +430,7 @@ it('keeps public recovery available when the previous payment record is unreadab
   expect(actions.getByRole('button', { name: 'Unshield' }).disabled).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: 'Recover funds' }))
   expect(screen.getByLabelText('Deposit to recover').value).toBe(retainedRequestId)
+  expect(screen.getByText('Returns ppETH shares. Redeem them here for WETH.')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Review public recovery' }))
 
   expect(await screen.findByText(/Transaction confirmed/)).toBeTruthy()
