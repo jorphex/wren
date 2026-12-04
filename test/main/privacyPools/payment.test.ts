@@ -4,11 +4,8 @@ import { nativeAsset, yieldRoutes } from '../../../main/privacyPools/deployments
 import { createRelayJournal, type RelayReservation } from '../../../main/privacyPools/journal'
 import { createPoolOperations, type PoolOperations } from '../../../main/privacyPools/operations'
 import { createPoolSession } from '../../../main/privacyPools/session'
-import {
-  privacyPoolFinalityUnavailable,
-  type PrivacyPoolAction,
-  type PrivacyPoolQuote
-} from '../../../resources/domain/privacyPools'
+import { privacyPoolFinalityUnavailable } from '../../../resources/domain/privacyPoolMessages'
+import type { PrivacyPoolAction, PrivacyPoolQuote } from '../../../resources/domain/privacyPools'
 
 jest.mock('node:timers/promises', () => ({
   setTimeout: (milliseconds: number, value: unknown) =>

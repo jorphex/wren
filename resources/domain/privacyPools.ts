@@ -2,8 +2,6 @@ import { z } from 'zod'
 
 export const PrivacyPoolChainSchema = z.union([z.literal(1), z.literal(8453)])
 export const privacyPoolAssets = ['ETH', 'USDC'] as const
-export const privacyPoolFinalityUnavailable =
-  'Couldn’t verify finality. Try again or change the RPC in Settings.'
 export const PrivacyPoolAssetSchema = z.enum(privacyPoolAssets)
 export type PrivacyPoolChain = z.infer<typeof PrivacyPoolChainSchema>
 export type PrivacyPoolAsset = z.infer<typeof PrivacyPoolAssetSchema>

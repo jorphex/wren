@@ -11,7 +11,7 @@ import {
   privacyPoolUsdcAddresses,
   shieldAmountError
 } from '../../../resources/domain/privacyPoolAmounts'
-import { privacyPoolFinalityUnavailable } from '../../../resources/domain/privacyPools'
+import { privacyPoolFinalityUnavailable } from '../../../resources/domain/privacyPoolMessages'
 import { isWatchOnlyAccountType } from '../../../resources/domain/signer'
 import { parseTokenDecimalAmount } from '../../../resources/domain/token/amount'
 import { isNetworkConnected } from '../../../resources/utils/chains'

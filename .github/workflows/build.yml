@@ -96,10 +96,13 @@ jobs:
       - name: Install Linux build prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libudev-dev libusb-1.0-0-dev
+          sudo apt-get install --yes libudev-dev libusb-1.0-0-dev xvfb
       - run: npm run setup:ci
       - run: npm run compile
-      - run: npm run bundle
+      - name: Qualify the dashboard and Send renderers
+        env:
+          WREN_UI_QUALIFICATION_SCENARIOS: dash-control-center-full-1,dash-send-composer-full-1
+        run: npm run qualify:ui
       - run: npm run package:linux:x64
       - run: npm run package:verify:linux
       - name: Generate and verify production SBOM

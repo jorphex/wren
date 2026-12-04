@@ -21,9 +21,9 @@ import { dismissCompletedPrivacyPayment } from '../windows/dialog/privacyPayment
 import { externalAllowed, externalRequestSignal } from '../externalServices'
 import { isSignerReady, isWatchOnlyAccountType } from '../../resources/domain/signer'
 import { originIdForName, WREN_PRIVACY_POOLS_ORIGIN } from '../../resources/domain/origin'
+import { privacyPoolFinalityUnavailable } from '../../resources/domain/privacyPoolMessages'
 import {
   privacyPoolAssets,
-  privacyPoolFinalityUnavailable,
   type PrivacyPoolAction,
   type PrivacyPoolAsset,
   type PrivacyPoolChain,
