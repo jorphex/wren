@@ -31,7 +31,7 @@ import {
   shieldAmountError
 } from '../../resources/domain/privacyPoolAmounts'
 import { formatTokenBaseUnitAmount, parseTokenDecimalAmount } from '../../resources/domain/token/amount'
-import { parseRpcQuantity } from '../../resources/domain/transaction/quantity'
+import { parseRpcQuantity, toRpcQuantity } from '../../resources/domain/transaction/quantity'
 import { GAS_PRICE_ORACLE_ADDRESS } from '../chains/optimism'
 import { aspUrl, nativeAsset, nativeRelayer, poolContracts, yieldRoutes } from './deployments'
 import type { RelayReservation } from './journal'
@@ -689,6 +689,25 @@ export function createPoolOperations(
     return stats
   }
 
+  const spent = async (reservation: Pick<RelayReservation, 'nullifier'>, block?: string) =>
+    (await readUint(
+      spentNullifiers,
+      poolContracts.poolAddress,
+      'spentNullifiers',
+      [reservation.nullifier],
+      block
+    )) > 0n
+
+  async function finalizedSpend(reservation: Pick<RelayReservation, 'nullifier'>) {
+    const tagged = await spent(reservation, 'finalized').catch(() => undefined)
+    if (tagged !== undefined) return tagged
+
+    // Some RPCs serve finalized headers but require a block number for eth_call.
+    const finalized = await rpc.getFinalizedBlockNumber()
+    if (finalized.status !== 'finalized') return undefined
+    return spent(reservation, toRpcQuantity(BigInt(finalized.blockNumber))).catch(() => undefined)
+  }
+
   return {
     redeemValue,
     paymentMaximum,
@@ -704,6 +723,8 @@ export function createPoolOperations(
     redeem,
     recoveryValues,
     poolStatistics,
+    spent,
+    finalizedSpend,
     async sync() {
       // Use the boundary from before discovery so recent SDK updates are included.
       const finalized = await rpc.getFinalizedBlockNumber()
@@ -833,17 +854,6 @@ export function createPoolOperations(
       return paymentConfirmed(reservation, { status: receipt.status === 'success', logs })
         ? receipt.transactionHash
         : undefined
-    },
-    async spent(reservation: RelayReservation, block = 'latest') {
-      const raw = await read('eth_call', [
-        {
-          to: poolContracts.poolAddress,
-          data: spentNullifiers.encodeFunctionData('spentNullifiers', [reservation.nullifier])
-        },
-        block
-      ])
-      if (typeof raw !== 'string') throw new Error('Invalid Privacy Pools spend status')
-      return BigInt(spentNullifiers.decodeFunctionResult('spentNullifiers', raw)[0]) > 0n
     }
   }
 }

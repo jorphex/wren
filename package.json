@@ -1,6 +1,6 @@
 {
   "name": "wren",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "desktopName": "wren.desktop",
   "packageManager": "npm@11.12.0",
   "description": "Desktop EVM wallet and system-wide provider",
@@ -285,10 +285,12 @@
     "ip-address@>=10.0.0 <10.7.4": "10.7.4",
     "@ledgerhq/hw-transport-node-hid-noevents": {
       "@ledgerhq/hw-transport": "$@ledgerhq/hw-transport"
-    }
+    },
+    "tar@>=7.0.0 <8.1.2": "8.1.2"
   },
   "lavamoat": {
     "allowScripts": {
+      "@0xbow/privacy-pools-v2-sdk>circomlibjs>blake-hash#2.0.0": false,
       "@lavamoat/preinstall-always-fail": false,
       "@parcel/core>msgpackr>msgpackr-extract": false,
       "@ledgerhq/hw-app-eth>@ledgerhq/domain-service>eip55>keccak#3.0.4": false,

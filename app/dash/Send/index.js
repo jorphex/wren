@@ -1564,9 +1564,9 @@ export class Send extends React.Component {
   renderModeSwitch(context, disabled = false) {
     const modes = [
       ['send', 'Send'],
-      ['sweep', 'Sweep assets']
+      ['sweep', 'Sweep assets'],
+      ['private', 'Privacy Pools']
     ]
-    if (['seed', 'ring'].includes(context.account?.lastSignerType)) modes.push(['private', 'Privacy Pools'])
     return (
       <div aria-label='Send mode' className='sendModeSwitch wrenSegmented wrenInsetChoices' role='group'>
         {modes.map(([mode, label]) => (
@@ -1595,10 +1595,9 @@ export class Send extends React.Component {
       return this.renderRequestState(this.requestForState())
     }
 
-    const canOpenPools = ['seed', 'ring'].includes(account?.lastSignerType)
     if (account && this.state.mode === 'private') {
       const signer = this.store('main.signers', account.signer || '')
-      return canOpenPools ? (
+      return ['seed', 'ring'].includes(account.lastSignerType) ? (
         <PrivateSend
           account={account}
           accounts={Object.values(this.store('main.accounts') || {})}
@@ -1613,7 +1612,9 @@ export class Send extends React.Component {
       ) : (
         <div className='sendComposer cardShow'>
           {this.renderModeSwitch(context)}
-          <div className='sendLedger'>Select a Wren software signer to use Privacy Pools.</div>
+          <div className='sendLedger'>
+            <p className='sendRowHint'>Switch to a Wren software wallet to use Privacy Pools.</p>
+          </div>
         </div>
       )
     }
@@ -1648,7 +1649,7 @@ export class Send extends React.Component {
           />
         </div>
       )
-      return canOpenPools ? (
+      return account ? (
         <div className='sendComposer cardShow'>
           {this.renderModeSwitch(context)}
           <div className='sendLedger'>{emptyState}</div>
@@ -1659,16 +1660,21 @@ export class Send extends React.Component {
     }
     if (!selected && this.state.mode === 'send') {
       return (
-        <div className='sendUnavailable sendUnavailableAsset'>
-          <span>{COPY.assetUnavailable}</span>
-          <button
-            className='wrenControl wrenControlSecondary wrenControlLarge'
-            ref={this.assetTriggerRef}
-            onClick={() => this.openPicker('assetPicker', COPY.chooseAsset)}
-            type='button'
-          >
-            {COPY.chooseAsset}
-          </button>
+        <div className='sendComposer cardShow'>
+          {this.renderModeSwitch(context)}
+          <div className='sendLedger'>
+            <div className='sendUnavailable sendUnavailableAsset'>
+              <span>{COPY.assetUnavailable}</span>
+              <button
+                className='wrenControl wrenControlSecondary wrenControlLarge'
+                ref={this.assetTriggerRef}
+                onClick={() => this.openPicker('assetPicker', COPY.chooseAsset)}
+                type='button'
+              >
+                {COPY.chooseAsset}
+              </button>
+            </div>
+          </div>
         </div>
       )
     }

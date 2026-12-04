@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { SignTypedDataVersion } from '@metamask/eth-sig-util'
-import { formatUnits, toQuantity } from 'ethers'
+import { formatUnits, toQuantity, ZeroHash } from 'ethers'
 import {
   CircuitArtifactLoadFailed,
   FeeCommitmentExpired,
@@ -23,6 +23,7 @@ import { isSignerReady, isWatchOnlyAccountType } from '../../resources/domain/si
 import { originIdForName, WREN_PRIVACY_POOLS_ORIGIN } from '../../resources/domain/origin'
 import {
   privacyPoolAssets,
+  privacyPoolFinalityUnavailable,
   type PrivacyPoolAction,
   type PrivacyPoolAsset,
   type PrivacyPoolChain,
@@ -391,13 +392,14 @@ async function reconcile(session: Session, operation: PoolOperations) {
   if (!(await operation.spent(reservation))) {
     return { relay: reservation.expiresAt <= Date.now() ? 'retry' : 'checking' } as const
   }
-  if (await operation.spent(reservation, 'finalized').catch(() => false)) {
+  const finalized = await operation.finalizedSpend(reservation)
+  if (finalized) {
     const hash = await operation.confirmed(reservation)
     await journal.clear()
     session.reservation = null
     return { relay: hash ? 'idle' : 'settled', hash } as const
   }
-  return { relay: 'checking' } as const
+  return { relay: finalized === undefined ? 'finality-unavailable' : 'finalizing' } as const
 }
 
 async function refresh(session: Session, operation: PoolOperations) {
@@ -482,7 +484,7 @@ async function refresh(session: Session, operation: PoolOperations) {
     relay,
     synced: true
   }
-  return hash
+  return { relay, hash }
 }
 
 export async function privacyPoolsAction(
@@ -511,7 +513,7 @@ export async function privacyPoolsAction(
     if (!session || !operation) throw new PoolActionError('Unlock the shielded balance first')
     assertCurrent(session)
     if (request.action === 'open' || request.action === 'refresh') {
-      const hash = await refresh(session, operation)
+      const { hash } = await refresh(session, operation)
       return success(hash ? { hash } : {})
     }
     if (!session.data.synced) throw new PoolActionError('Refresh the shielded balance before continuing')
@@ -540,7 +542,7 @@ export async function privacyPoolsAction(
       return success({ quote: quote.view })
     }
     if (request.action === 'confirm') {
-      const journal = requireRelayJournal(session)
+      requireRelayJournal(session)
       previousReservation = session.reservation
       requireServices()
       const payment = session.quote
@@ -568,19 +570,24 @@ export async function privacyPoolsAction(
       }
       const approved = await approvePayment(payment.view, session.controller.signal)
       assertCurrent(session)
+      if (!approved) return { success: false, error: 'Payment canceled.', canceled: true }
+      // Check the RPC without sending the deposit's nullifier before submission.
+      const finalityProbe = await operation.finalizedSpend({ nullifier: ZeroHash })
+      assertCurrent(session)
       requireServices()
       if (payment.view.expiresAt <= Date.now())
         throw new PoolActionError('The quote expired. Review a fresh quote')
-      if (!approved) return { success: false, error: 'Payment canceled.', canceled: true }
+      if (finalityProbe === undefined) throw new PoolActionError(privacyPoolFinalityUnavailable)
       session.onRelayHash = (hash) => onPaymentProgress?.({ phase: 'confirming', hash })
       session.posting = payment.reservation
       const { hash, receipt } = await operation.relay(payment)
-      await journal.clear()
-      session.reservation = null
-      session.data = { ...session.data, relay: 'idle' }
+      session.data = { ...session.data, relay: 'finalizing' }
       const evidence = { hash, ...(receipt ? { receipt } : {}) }
       onPaymentProgress?.({ phase: 'updating-balance', ...evidence })
-      await refresh(session, operation).catch(() => {})
+      const refreshed = await refresh(session, operation).catch(() => undefined)
+      if (refreshed?.relay === 'checking' || refreshed?.relay === 'retry') {
+        return { success: false, error: 'The payout is no longer confirmed. Check payment status.' }
+      }
       onPaymentProgress?.({ phase: 'confirmed', ...evidence })
       return success({ hash })
     }
@@ -599,10 +606,6 @@ export async function privacyPoolsAction(
         throw new PoolActionError('This deposit is reserved. Refresh to check the previous payment')
       }
       hash = await operation.recover(note)
-      if (reserved) {
-        await requireRelayJournal(session).clear()
-        session.reservation = null
-      }
     } else if (request.action === 'redeem') {
       hash = await operation.redeem(request.asset, request.mode)
     }

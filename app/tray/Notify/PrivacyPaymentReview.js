@@ -33,8 +33,8 @@ function paymentProgress(status, network) {
       return transactionLifecyclePresentation({ status: 'confirming' })
     case 'updating-balance':
       return {
-        ...transactionLifecyclePresentation({ status: 'confirmed' }, network),
-        detail: 'Transaction confirmed. Updating shielded balance.'
+        ...transactionLifecyclePresentation({ status: 'confirming' }),
+        detail: 'Checking the payout and updating your balance.'
       }
     case 'confirmed':
       return transactionLifecyclePresentation({ status: 'confirmed' }, network)

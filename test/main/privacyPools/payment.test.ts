@@ -1,9 +1,14 @@
+import { ZeroHash } from 'ethers'
 import { privacyPoolsAction, privacyPoolsView } from '../../../main/privacyPools'
 import { nativeAsset, yieldRoutes } from '../../../main/privacyPools/deployments'
 import { createRelayJournal, type RelayReservation } from '../../../main/privacyPools/journal'
 import { createPoolOperations, type PoolOperations } from '../../../main/privacyPools/operations'
 import { createPoolSession } from '../../../main/privacyPools/session'
-import type { PrivacyPoolAction, PrivacyPoolQuote } from '../../../resources/domain/privacyPools'
+import {
+  privacyPoolFinalityUnavailable,
+  type PrivacyPoolAction,
+  type PrivacyPoolQuote
+} from '../../../resources/domain/privacyPools'
 
 jest.mock('node:timers/promises', () => ({
   setTimeout: (milliseconds: number, value: unknown) =>
@@ -45,7 +50,7 @@ jest.mock('../../../main/privacyPools/operations', () => ({
 }))
 jest.mock('../../../main/privacyPools/session', () => ({ createPoolSession: jest.fn() }))
 
-it('reserves the reviewed input before submission and preserves its retry after a decline', async () => {
+it('keeps the reviewed input reserved through a timeout, decline and reorg until finality', async () => {
   const account = `0x${'11'.repeat(20)}`
   const recipient = `0x${'22'.repeat(20)}`
   const scope = { account, chainId: 1 } as const
@@ -83,6 +88,10 @@ it('reserves the reviewed input before submission and preserves its retry after 
     throw new Error('Timed out awaiting relay')
   })
   const spent = jest.fn(async () => false)
+  const finalizedSpend = jest.fn<
+    ReturnType<PoolOperations['finalizedSpend']>,
+    Parameters<PoolOperations['finalizedSpend']>
+  >(async () => false)
   const paymentMaximum = jest.fn(async () => '0')
   const preparePayment = jest.fn(async (_intent, _notes, id: string, _previous?: RelayReservation) => {
     const nextExpiry = Date.now() + 60_000
@@ -106,6 +115,7 @@ it('reserves the reviewed input before submission and preserves its retry after 
     sharesBalance: async () => 0n,
     paymentMaximum,
     spent,
+    finalizedSpend,
     preparePayment,
     relay,
     confirmed: async () => undefined
@@ -155,6 +165,7 @@ it('reserves the reviewed input before submission and preserves its retry after 
     expect(relay).toHaveBeenCalledTimes(1)
 
     spent.mockResolvedValue(true)
+    finalizedSpend.mockResolvedValueOnce(true)
     const limit = Promise.withResolvers<string>()
     const reconciled = Promise.withResolvers<void>()
     paymentMaximum.mockReturnValueOnce(limit.promise)
@@ -201,21 +212,61 @@ it('reserves the reviewed input before submission and preserves its retry after 
 
     const hash = `0x${'77'.repeat(32)}` as const
     const receipt = { blockNumber: '0x1234', gasUsed: '0x5208', effectiveGasPrice: '0x3b9aca00' }
+    const unavailable = quoteId(await run({ ...scope, action: 'quote', ...draft }))
+    finalizedSpend.mockResolvedValueOnce(undefined)
+    expect(await run({ ...scope, action: 'confirm', quoteId: unavailable })).toMatchObject({
+      success: false,
+      error: privacyPoolFinalityUnavailable
+    })
+    expect(finalizedSpend).toHaveBeenLastCalledWith({ nullifier: ZeroHash })
+    expect(relay).toHaveBeenCalledTimes(1)
+    expect(stored).toBeNull()
+
     const fresh = quoteId(await run({ ...scope, action: 'quote', ...draft }))
-    relay.mockImplementationOnce(async () => {
+    const relayReceipt = async () => {
       await beforeRelay?.()
       expect(progress).not.toHaveBeenCalled()
       await recordHash?.(hash)
       expect(stored).toMatchObject({ hash })
       expect(progress.mock.calls).toEqual([[{ phase: 'confirming', hash }]])
       return { hash, receipt }
+    }
+    relay.mockImplementationOnce(relayReceipt)
+    expect(await run({ ...scope, action: 'confirm', quoteId: fresh })).toMatchObject({
+      success: true,
+      hash,
+      view: { relay: 'finalizing' }
     })
-    expect(await run({ ...scope, action: 'confirm', quoteId: fresh })).toMatchObject({ success: true, hash })
     expect(progress.mock.calls).toEqual([
       [{ phase: 'confirming', hash }],
       [{ phase: 'updating-balance', hash, receipt }],
       [{ phase: 'confirmed', hash, receipt }]
     ])
+    expect(stored).toMatchObject({ hash })
+
+    await run({ ...scope, action: 'lock' })
+    spent.mockResolvedValue(false)
+    expect(await run({ ...scope, action: 'open' })).toMatchObject({ view: { relay: 'checking' } })
+    expect(await run({ ...scope, action: 'quote', ...draft })).toMatchObject({ success: false })
+
+    spent.mockResolvedValue(true)
+    finalizedSpend.mockResolvedValueOnce(undefined)
+    expect(await run({ ...scope, action: 'refresh' })).toMatchObject({
+      view: { relay: 'finality-unavailable' }
+    })
+    expect(stored).toMatchObject({ hash })
+    finalizedSpend.mockResolvedValueOnce(true)
+    expect(await run({ ...scope, action: 'refresh' })).toMatchObject({ view: { relay: 'settled' } })
+    expect(stored).toBeNull()
+
+    progress.mockClear()
+    spent.mockResolvedValue(false)
+    const reorg = quoteId(await run({ ...scope, action: 'quote', ...draft }))
+    relay.mockImplementationOnce(relayReceipt)
+    expect(await run({ ...scope, action: 'confirm', quoteId: reorg })).toMatchObject({ success: false })
+    expect(privacyPoolsView(scope).relay).toBe('checking')
+    expect(progress.mock.calls.map(([status]) => status.phase)).toEqual(['confirming', 'updating-balance'])
+    expect(stored).toMatchObject({ hash })
   } finally {
     await run({ ...scope, action: 'lock' })
   }

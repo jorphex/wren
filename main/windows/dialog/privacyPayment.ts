@@ -24,7 +24,10 @@ type PendingPayment = {
 }
 
 let pending: PendingPayment | undefined
+let backgroundPayment: PaymentNotification | undefined
 const poolOrigin = originIdForName(WREN_PRIVACY_POOLS_ORIGIN)
+const complete = (status: PaymentStatus | undefined) =>
+  status?.phase === 'confirmed' || status?.phase === 'failed'
 
 export function hasPrivacyPoolsWalletReview() {
   const queue = store('view.notifyQueue') as { type: string }[]
@@ -42,7 +45,7 @@ export function hasPrivacyPoolsWalletReview() {
 function completedPaymentId() {
   if (store('view.notify') !== 'privacyPoolPayment') return undefined
   const { status } = store('view.notifyData') as PaymentNotification
-  if (status?.phase === 'confirmed' || status?.phase === 'failed') return store('view.notifyId') as string
+  if (complete(status)) return store('view.notifyId') as string
   return undefined
 }
 
@@ -68,11 +71,10 @@ export function decidePrivacyPayment(
     return false
 
   if (decision === 'dismiss') {
-    if (
-      store('view.notify') !== 'privacyPoolPayment' ||
-      !(store('view.notifyData') as PaymentNotification).status
-    )
-      return false
+    if (store('view.notify') !== 'privacyPoolPayment') return false
+    const payment = store('view.notifyData') as PaymentNotification
+    if (!payment.status) return false
+    if (!complete(payment.status)) backgroundPayment = payment
     updatePrivacyPayment(quoteId, null)
     return true
   }
@@ -85,15 +87,25 @@ export function decidePrivacyPayment(
 
 export function updatePrivacyPayment(quoteId: string, status: PaymentStatus | null) {
   const queue = store('view.notifyQueue') as { id: string; type: string; data: PaymentNotification }[]
-  const review = queue.find(({ id, type }) => id === quoteId && type === 'privacyPoolPayment')?.data
+  const visible = queue.find(({ id, type }) => id === quoteId && type === 'privacyPoolPayment')?.data
+  const review = visible ?? (backgroundPayment?.quote.id === quoteId ? backgroundPayment : undefined)
   if (!review?.status) return
   const notify = requireStoreAction('notify')
   if (!status) {
-    notify('', {}, { expectedId: quoteId })
+    if (visible) notify('', {}, { expectedId: quoteId })
+    else backgroundPayment = undefined
     return
   }
   if (status.phase === 'failed' && 'hash' in review.status) status = { ...status, hash: review.status.hash }
-  notify('privacyPoolPayment', { ...review, status }, { id: quoteId, replaceId: quoteId })
+  const payment = { ...review, status }
+  if (visible) {
+    notify('privacyPoolPayment', payment, { id: quoteId, replaceId: quoteId })
+  } else if (complete(status)) {
+    backgroundPayment = undefined
+    notify('privacyPoolPayment', payment, { id: quoteId })
+  } else {
+    backgroundPayment = payment
+  }
 }
 
 export function confirmPrivacyPayment(

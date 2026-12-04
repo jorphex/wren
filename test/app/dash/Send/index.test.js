@@ -148,6 +148,50 @@ const openPool = {
   relay: 'idle'
 }
 
+it('keeps Send modes available when the selected asset disappears', () => {
+  const { store } = renderSend()
+  replaceStore(store, (state) => {
+    state.main.balances[account] = state.main.balances[account].filter((balance) => balance.address === token)
+  })
+
+  expect(screen.getByRole('button', { name: 'Choose an asset' })).toBeTruthy()
+  const modes = within(screen.getByRole('group', { name: 'Send mode' }))
+  expect(modes.getByRole('button', { name: 'Sweep assets' })).toBeTruthy()
+  expect(modes.getByRole('button', { name: 'Privacy Pools' })).toBeTruthy()
+})
+
+it.each(['trezor', 'address'])(
+  'keeps Privacy Pools visible after switching to a %s account',
+  (signerType) => {
+    const nextAccount = '0x4444444444444444444444444444444444444444'
+    const { store } = renderSend((state) => {
+      state.main.accounts[nextAccount] = {
+        id: nextAccount,
+        address: nextAccount,
+        lastSignerType: signerType,
+        requests: {}
+      }
+      if (signerType === 'trezor') state.main.balances[nextAccount] = state.main.balances[account]
+      return state
+    })
+
+    replaceStore(store, (state) => {
+      state.selected.current = nextAccount
+    })
+
+    const modes = within(screen.getByRole('group', { name: 'Send mode' }))
+    expect(modes.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Send',
+      'Sweep assets',
+      'Privacy Pools'
+    ])
+    fireEvent.click(modes.getByRole('button', { name: 'Privacy Pools' }))
+    expect(screen.getByText('Switch to a Wren software wallet to use Privacy Pools.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Open shielded balance' })).toBeNull()
+    expect(link.invoke.mock.calls.some(([channel]) => channel.startsWith('privacyPools:'))).toBe(false)
+  }
+)
+
 it('routes a Base USDC payment to wallet review for an account with no public holdings', async () => {
   const view = {
     ...openPool,

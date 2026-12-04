@@ -5,6 +5,32 @@ import { nativeAsset, yieldRoutes } from '../../../main/privacyPools/deployments
 import { createPoolOperations } from '../../../main/privacyPools/operations'
 import type { PoolSession } from '../../../main/privacyPools/session'
 
+it('uses the finalized block number when eth_call rejects the finalized tag', async () => {
+  const owner = `0x${'11'.repeat(20)}` as const
+  const reservation = { nullifier: `0x${'22'.repeat(32)}` }
+  const abi = new Interface(['function spentNullifiers(uint256) view returns (uint256)'])
+  const block = jest.fn()
+  const read = jest.fn(async (_method: string, [, at]: unknown[]) => {
+    if (at === '0x10') return abi.encodeFunctionResult('spentNullifiers', [1n])
+    throw new Error('Unsupported block tag')
+  })
+  const operation = createPoolOperations(
+    1,
+    owner,
+    { rpc: { getFinalizedBlockNumber: block } } as unknown as PoolSession,
+    read,
+    jest.fn()
+  )
+
+  block.mockResolvedValueOnce({ status: 'finalized', blockNumber: '0x0010' })
+  await expect(operation.finalizedSpend(reservation)).resolves.toBe(true)
+  expect(read.mock.calls.map(([, params]) => params[1])).toEqual(['finalized', '0x10'])
+
+  block.mockResolvedValueOnce({ status: 'unsupported' })
+  await expect(operation.finalizedSpend(reservation)).resolves.toBeUndefined()
+  expect(read.mock.calls.map(([, params]) => params[1])).toEqual(['finalized', '0x10', 'finalized'])
+})
+
 it('reconciles recent spend logs before and after SDK discovery records the spends', async () => {
   const owner = `0x${'11'.repeat(20)}` as const
   const noteManager = new NoteManager({})

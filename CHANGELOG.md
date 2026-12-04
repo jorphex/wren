@@ -6,6 +6,13 @@ For release details and platform limits, see
 
 ## Unreleased
 
+## 0.1.15
+
+- Added Privacy Pools for ETH and USDC on Ethereum and Base. Shield funds, send from your shielded balance, or unshield to a saved wallet.
+- Added privacy settings to pause optional external services together or individually.
+- Improved balance refresh, RPC recovery, transaction explorer links, and Activity notifications.
+- Added direct BOLD withdrawals from unstaked yBOLD.
+
 ## 0.1.14 - 2026-11-30
 
 - Added automatic catalog discovery and optional Alchemy lookups on Base and Robinhood Chain.

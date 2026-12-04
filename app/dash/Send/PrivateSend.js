@@ -11,6 +11,7 @@ import {
   privacyPoolUsdcAddresses,
   shieldAmountError
 } from '../../../resources/domain/privacyPoolAmounts'
+import { privacyPoolFinalityUnavailable } from '../../../resources/domain/privacyPools'
 import { isWatchOnlyAccountType } from '../../../resources/domain/signer'
 import { parseTokenDecimalAmount } from '../../../resources/domain/token/amount'
 import { isNetworkConnected } from '../../../resources/utils/chains'
@@ -248,7 +249,7 @@ function PoolAccount({
   const connected = online && view?.supported
   const canCheck = connected && !busy
   const canAct = canCheck && view?.synced
-  const checkingPayment = view?.relay === 'checking'
+  const checkingPayment = ['checking', 'finalizing', 'finality-unavailable'].includes(view?.relay)
   const retryPayment = view?.relay === 'retry'
   const previousPayment = checkingPayment || retryPayment
   const showPaymentStatus = previousPayment && (!recovering || Boolean(error))
@@ -326,6 +327,11 @@ function PoolAccount({
       : quantity(paymentLimit, asset) + ' from one deposit, incl. fee'
   const refreshing = busy === 'refresh'
   const paymentCheckLabel = refreshing ? 'Checking payment…' : 'Check payment status'
+  const paymentStatus = {
+    retry: 'The previous quote expired. Review a new quote for the same payment.',
+    finalizing: 'Waiting for network finality.',
+    'finality-unavailable': privacyPoolFinalityUnavailable
+  }[view?.relay]
   const screeningLabel = refreshing ? 'Checking screening…' : 'Check screening'
   const refreshLabel = refreshing ? 'Checking balance…' : 'Refresh balance'
   const activeProgress = busy === 'shield' && shieldProgress[stage]
@@ -428,10 +434,7 @@ function PoolAccount({
           {showPaymentStatus ? (
             <div className='privateSendActions'>
               <p className='sendRowHint' role={error ? 'alert' : 'status'}>
-                {error ||
-                  (retryPayment
-                    ? 'The previous quote expired. Review a new quote for the same payment.'
-                    : 'Check the previous payment before sending again.')}
+                {error || paymentStatus || 'Check the previous payment before sending again.'}
               </p>
               {retryPayment ? (
                 <Button disabled={!canAct || !services} onClick={() => run('retry')}>
