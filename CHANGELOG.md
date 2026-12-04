@@ -6,7 +6,7 @@ For release details and platform limits, see
 
 ## Unreleased
 
-## 0.1.15
+## 0.1.15 - 2026-12-04
 
 - Added Privacy Pools for ETH and USDC on Ethereum and Base. Shield funds, send from your shielded balance, or unshield to a saved wallet.
 - Added privacy settings to pause optional external services together or individually.
