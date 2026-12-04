@@ -3,11 +3,14 @@
 Use this checklist for a paired Wren desktop and Companion release candidate.
 Complete the manual checks as well as the automated tests.
 
-Use disposable accounts and Ethereum
-Sepolia (`0xaa36a7`) or Base Sepolia (`0x14a34`) unless testing Earn, which uses
-minimal live-fund flows. Never publish seeds, keys, PINs, passphrases, pairing
-responses, full addresses, signatures, transaction hashes, device IDs, or profile
-contents. Use the [release procedure](RELEASE.md) for packaging and publication;
+Use disposable accounts on Ethereum Sepolia (`0xaa36a7`) or Base Sepolia
+(`0x14a34`) for testnet checks. For Earn and Privacy Pools, use minimal live funds
+on supported mainnets.
+
+Never publish seeds, keys, PINs, passphrases, pairing responses, full addresses,
+signatures, transaction hashes, device IDs, or profile contents.
+
+Use the [release procedure](RELEASE.md) for packaging and publication;
 use the [signer and platform support reference](HARDWARE_SUPPORT.md) for current
 device and platform boundaries. The unsigned Windows preview has a separate
 [release checklist](WINDOWS_RELEASE_QUALIFICATION.md). Windows DPAPI signer
@@ -202,9 +205,9 @@ archive and active-desktop checks below.
 ## 2. Run the required operator checks
 
 1. Back up the closed Wren profile and confirm the backup is readable. Close all
-   Wren and other hardware-wallet apps. Use new disposable software/hardware
-   accounts with only test funds; do not run AppImage and deb together. Preserve
-   logs for diagnosis, but scan them before sharing.
+   Wren and other hardware-wallet apps. For testnet checks, use new disposable
+   software or hardware accounts with only test funds. Run the AppImage and deb
+   separately. Preserve logs for diagnosis and scan them before sharing.
 2. Launch the AppImage in a new mode-`0700` profile:
 
    ```bash
@@ -327,6 +330,11 @@ archive and active-desktop checks below.
    Apply a later authoritative lifecycle update and confirm that only this newer
    evidence may create a fresh row. Restart Wren after both cases and confirm the
    clear boundary persists without entering renderer state or profile backup.
+
+7. Test Privacy Pools with ETH and USDC on both Ethereum mainnet and Base mainnet.
+   Use disposable software wallets and minimal live funds. For each asset on each
+   network, shield funds and wait for screening to clear. Test **Private Send**
+   and **Unshield**. Confirm both payouts reach the selected addresses.
 
 ## 3. Qualify EIP-5792 and EIP-7702 boundaries
 

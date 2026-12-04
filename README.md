@@ -208,9 +208,11 @@ Configured RPCs and signer connections stay available.
 | Trezor                  | Suite Desktop, local      | Selected device, address paths, messages and proposed transactions |
 
 Privacy Pools uses the configured RPC for public deposits, note discovery, and
-public recovery. With external services paused, recovery uses the proof files
-cached on this device. A profile without cached proof files needs one download
-with services enabled. Opening with services paused may require an archive RPC.
+public recovery. Private payouts need an RPC that reads state at finalized blocks.
+
+With external services paused, recovery uses the proof files cached on this
+device. A profile without cached proof files needs one download with services
+enabled. Opening with services paused may require an archive RPC.
 
 GeckoTerminal supplies Robinhood Chain prices and fills missing quotes on supported
 networks. Lookups run from the desktop and resume after rate limits. Previous
