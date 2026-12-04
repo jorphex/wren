@@ -701,18 +701,24 @@ it.each([
 
   try {
     connectionObserver.remove()
-    jest.useFakeTimers()
-    const connected = once(chain, 'connect')
+    // Drain the real store notification before switching to the fake clock.
+    const endpointConfigured = new Promise((resolve) => {
+      const subscription = store.api.feed(() => {
+        subscription.remove()
+        resolve()
+      })
+    })
     store.setEndpoint('ethereum', chainId, 'rpc-1', {
       current: target === 'direct' ? 'local' : 'custom',
       custom: target === 'direct' ? optimismTarget : target
     })
+    await endpointConfigured
+    jest.useFakeTimers()
     store.toggleEndpoint('ethereum', chainId, 'rpc-1', true)
     await jest.advanceTimersByTimeAsync(10)
     socket.connection = { target: { protocol } }
     connection.connect()
     await jest.advanceTimersByTimeAsync(0)
-    await connected
     expect(endpointStatus()).toBe('connected')
 
     connection.emit('status', 'syncing')
