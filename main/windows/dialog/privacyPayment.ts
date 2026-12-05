@@ -5,7 +5,7 @@ import type {
   PrivacyPoolPaymentProgress,
   PrivacyPoolQuote
 } from '../../../resources/domain/privacyPools'
-import { originIdForName, WREN_PRIVACY_POOLS_ORIGIN } from '../../../resources/domain/origin'
+import { privacyPoolsOriginId } from '../../../resources/domain/privacyPoolContracts'
 import { RequestMode } from '../../accounts/types'
 import store from '../../store'
 import { requireStoreAction } from '../../store/action'
@@ -25,7 +25,7 @@ type PendingPayment = {
 
 let pending: PendingPayment | undefined
 let backgroundPayment: PaymentNotification | undefined
-const poolOrigin = originIdForName(WREN_PRIVACY_POOLS_ORIGIN)
+const poolOrigin = privacyPoolsOriginId
 const complete = (status: PaymentStatus | undefined) =>
   status?.phase === 'confirmed' || status?.phase === 'failed'
 

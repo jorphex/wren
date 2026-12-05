@@ -175,7 +175,8 @@ async function verifiedLeafSeeds(
       for (const row of rows) {
         if (row.leafIndex === null || row.leaf === null) throw new Error('Incomplete pool leaf snapshot')
         const index = Number(BigInt(row.leafIndex))
-        if (!Number.isSafeInteger(index) || index >= rows.length) throw new Error('Invalid pool leaf index')
+        if (!Number.isSafeInteger(index) || index < 0 || index >= rows.length)
+          throw new Error('Invalid pool leaf index')
         leaves[index] = row.leaf
       }
       if (Object.keys(leaves).length !== leaves.length) throw new Error('Incomplete pool leaf snapshot')

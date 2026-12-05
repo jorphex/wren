@@ -364,3 +364,116 @@ it('allows recovery and redemption with an unreadable journal and blocks private
     await run({ ...scope, action: 'lock' })
   }
 })
+
+it('preserves idle state on pre-relay journal failure and clears a reserved note on recovery', async () => {
+  const account = `0x${'11'.repeat(20)}`
+  const scope = { account, chainId: 1 } as const
+  const commitment = `0x${'66'.repeat(32)}` as const
+  const note = {
+    tokenId: nativeAsset,
+    isOwned: true,
+    ownerAddress: account,
+    status: 'APPROVED',
+    value: '1000000000000000000',
+    commitment,
+    createdAtBlock: '1'
+  }
+  const reservation: RelayReservation = {
+    asset: 'ETH',
+    purpose: 'send',
+    amount: '0.5',
+    recipient: `0x${'22'.repeat(20)}`,
+    commitment,
+    nullifier: `0x${'77'.repeat(32)}`,
+    expiresAt: Date.now() - 1000,
+    receive: '500000000000000000',
+    fee: '1000000000000000'
+  }
+  let stored: RelayReservation | null = null
+  const journal = {
+    read: jest.fn(async () => stored),
+    write: jest.fn(async () => {
+      throw new Error('Disk full')
+    }),
+    clear: jest.fn(async () => {
+      stored = null
+    }),
+    close: jest.fn()
+  }
+  jest.mocked(createRelayJournal).mockReturnValue(journal)
+  let beforeRelay: (() => Promise<void>) | undefined
+  jest.mocked(createPoolSession).mockImplementation(async (options) => {
+    beforeRelay = options.beforeRelay
+    return { keys: { viewingPrivateKey: '0x12' } } as Awaited<ReturnType<typeof createPoolSession>>
+  })
+  const txHash = `0x${'aa'.repeat(32)}` as const
+  const spent = jest.fn(async () => false)
+  const recover = jest.fn(async () => {
+    spent.mockResolvedValue(true)
+    return txHash
+  })
+  jest.mocked(createPoolOperations).mockReturnValue({
+    sync: async () => [note],
+    assetFor: () => 'ETH',
+    recoverable: () => true,
+    recoveryValues: async () => [{ note, value: BigInt(note.value) }],
+    poolStatistics: async () => [],
+    paymentMaximum: async () => '1',
+    sharesBalance: async () => 0n,
+    spent,
+    finalizedSpend: async () => false,
+    confirmed: async () => undefined,
+    preparePayment: async (_intent, _notes, id: string) => ({
+      view: {
+        id,
+        asset: 'ETH',
+        purpose: 'send',
+        recipient: reservation.recipient,
+        receiveAmount: '0.5',
+        fee: '0.001',
+        total: '0.501',
+        legacyNativeEth: true,
+        expiresAt: Date.now() + 60_000,
+        publicLinkRisk: false
+      },
+      reservation: { ...reservation, expiresAt: Date.now() + 60_000 }
+    }),
+    relay: async () => {
+      await beforeRelay?.()
+      return { hash: txHash }
+    },
+    recover
+  } as unknown as ReturnType<typeof createPoolOperations>)
+  const run = (action: PrivacyPoolAction) => privacyPoolsAction(action, async () => true)
+
+  try {
+    expect(await run({ ...scope, action: 'open' })).toMatchObject({ success: true })
+    const quote = await run({
+      ...scope,
+      action: 'quote',
+      asset: 'ETH',
+      purpose: 'send',
+      amount: '0.5',
+      recipient: reservation.recipient
+    })
+    if (!quote.success || !quote.quote) throw new Error('Expected quote')
+    const failed = await run({ ...scope, action: 'confirm', quoteId: quote.quote.id })
+    expect(failed.success).toBe(false)
+    expect(privacyPoolsView(scope).relay).toBe('idle')
+
+    await run({ ...scope, action: 'lock' })
+    stored = reservation
+    const reopened = await run({ ...scope, action: 'open' })
+    if (!reopened.success) throw new Error(reopened.error)
+    expect(reopened.view.relay).toBe('retry')
+    const recovered = await run({
+      ...scope,
+      action: 'recover',
+      noteId: reopened.view.recoverable[0].id
+    })
+    expect(recovered).toMatchObject({ success: true, hash: txHash, view: { relay: 'idle' } })
+    expect(journal.clear).toHaveBeenCalledTimes(1)
+  } finally {
+    await run({ ...scope, action: 'lock' })
+  }
+})

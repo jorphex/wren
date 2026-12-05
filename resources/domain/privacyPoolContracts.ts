@@ -13,13 +13,13 @@ export const privacyPoolRouters = {
   }
 } as const
 
-const managedOrigin = originIdForName(WREN_PRIVACY_POOLS_ORIGIN)
+export const privacyPoolsOriginId = originIdForName(WREN_PRIVACY_POOLS_ORIGIN)
 
 export function privacyPoolReviewCall(req: {
   origin?: string
   data?: { to?: string; data?: string; chainId?: string; value?: string }
 }) {
-  if (req.origin !== managedOrigin || !req.data) return undefined
+  if (req.origin !== privacyPoolsOriginId || !req.data) return undefined
   const { to, data, chainId, value } = req.data
   const target = to?.toLowerCase()
   const selector = data?.slice(0, 10).toLowerCase()

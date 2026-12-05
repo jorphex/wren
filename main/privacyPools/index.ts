@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { SignTypedDataVersion } from '@metamask/eth-sig-util'
-import { formatUnits, toQuantity, ZeroHash } from 'ethers'
+import { toQuantity, ZeroHash } from 'ethers'
 import {
   CircuitArtifactLoadFailed,
   FeeCommitmentExpired,
@@ -20,7 +20,9 @@ import { requireStoreAction } from '../store/action'
 import { dismissCompletedPrivacyPayment } from '../windows/dialog/privacyPayment'
 import { externalAllowed, externalRequestSignal } from '../externalServices'
 import { isSignerReady, isWatchOnlyAccountType } from '../../resources/domain/signer'
-import { originIdForName, WREN_PRIVACY_POOLS_ORIGIN } from '../../resources/domain/origin'
+import { WREN_PRIVACY_POOLS_ORIGIN } from '../../resources/domain/origin'
+import { privacyPoolsOriginId } from '../../resources/domain/privacyPoolContracts'
+import { formatTokenBaseUnitAmount } from '../../resources/domain/token/amount'
 import { privacyPoolFinalityUnavailable } from '../../resources/domain/privacyPoolMessages'
 import {
   privacyPoolAssets,
@@ -47,7 +49,15 @@ import {
   type PreparedPayment
 } from './operations'
 
-const origin = originIdForName(WREN_PRIVACY_POOLS_ORIGIN)
+const origin = privacyPoolsOriginId
+const assertUnshieldRecipient = (purpose: 'send' | 'unshield', recipient: string) => {
+  if (
+    purpose === 'unshield' &&
+    isWatchOnlyAccountType(accounts.get(recipient.toLowerCase())?.lastSignerType)
+  ) {
+    throw new PoolActionError('Choose one of your saved wallet addresses for Unshield')
+  }
+}
 const empty = {
   synced: false,
   balances: [],
@@ -343,11 +353,17 @@ async function open(scope: Scope, approvedSignature?: Hex) {
         if (!session.journal || !entry || entry.expiresAt <= Date.now())
           throw new PoolActionError('Review a fresh quote')
         session.posting = null
-        session.reservation = entry
+        const prior = session.reservation
         await session.journal.write(entry)
-        assertCurrent(session)
-        requireServices()
-        if (entry.expiresAt <= Date.now()) throw new PoolActionError('Review a fresh quote')
+        try {
+          assertCurrent(session)
+          requireServices()
+          if (entry.expiresAt <= Date.now()) throw new PoolActionError('Review a fresh quote')
+        } catch (error) {
+          await (prior ? session.journal.write(prior) : session.journal.clear()).catch(() => {})
+          throw error
+        }
+        session.reservation = entry
       },
       async recordHash(hash) {
         assertCurrent(session)
@@ -467,7 +483,10 @@ async function refresh(session: Session, operation: PoolOperations) {
       reference: hex32(note.commitment).slice(-8)
     })
   }
-  const sharesToRedeem = { ETH: formatUnits(ethShares, 18), USDC: formatUnits(usdcShares, 18) }
+  const sharesToRedeem = {
+    ETH: formatTokenBaseUnitAmount(ethShares.toString(), 18)!,
+    USDC: formatTokenBaseUnitAmount(usdcShares.toString(), 18)!
+  }
   const { relay, hash } = await reconcile(session, operation)
   const [poolStats, limits] = await Promise.all([stats, paymentLimits])
   assertCurrent(session)
@@ -527,15 +546,9 @@ export async function privacyPoolsAction(
         (request.action === 'quote' && reserved)
       )
         throw new PoolActionError('Check the previous payment before continuing')
-      if (
-        request.action === 'quote' &&
-        request.purpose === 'unshield' &&
-        isWatchOnlyAccountType(accounts.get(request.recipient.toLowerCase())?.lastSignerType)
-      ) {
-        throw new PoolActionError('Choose one of your saved wallet addresses for Unshield')
-      }
       const intent = reserved ?? (request.action === 'quote' ? request : undefined)
       if (!intent) throw new PoolActionError('There is no payment to retry')
+      assertUnshieldRecipient(intent.purpose, intent.recipient)
       const quote = await operation.preparePayment(intent, session.notes, randomUUID(), reserved ?? undefined)
       assertCurrent(session)
       session.quote = quote
@@ -550,12 +563,7 @@ export async function privacyPoolsAction(
       if (!payment || request.quoteId !== payment.view.id || Date.now() >= payment.view.expiresAt) {
         throw new PoolActionError('The quote expired. Review a fresh quote')
       }
-      if (
-        payment.view.purpose === 'unshield' &&
-        isWatchOnlyAccountType(accounts.get(payment.view.recipient.toLowerCase())?.lastSignerType)
-      ) {
-        throw new PoolActionError('Choose one of your saved wallet addresses for Unshield')
-      }
+      assertUnshieldRecipient(payment.view.purpose, payment.view.recipient)
       if (
         session.reservation &&
         (session.reservation.commitment !== payment.reservation.commitment ||
@@ -563,8 +571,8 @@ export async function privacyPoolsAction(
           (session.reservation.addFeeOnTop ?? true) !== (payment.reservation.addFeeOnTop ?? true) ||
           session.reservation.useMax !== payment.reservation.useMax ||
           (session.reservation.tokenId !== undefined &&
-            session.reservation.tokenId !== payment.reservation.tokenId) ||
-          session.reservation.recipient !== payment.reservation.recipient)
+            session.reservation.tokenId.toLowerCase() !== payment.reservation.tokenId?.toLowerCase()) ||
+          session.reservation.recipient.toLowerCase() !== payment.reservation.recipient.toLowerCase())
       ) {
         throw new PoolActionError('The previous payment remains unresolved')
       }
@@ -606,6 +614,10 @@ export async function privacyPoolsAction(
         throw new PoolActionError('This deposit is reserved. Refresh to check the previous payment')
       }
       hash = await operation.recover(note)
+      if (reserved) {
+        await session.journal?.clear().catch(() => {})
+        session.reservation = null
+      }
     } else if (request.action === 'redeem') {
       hash = await operation.redeem(request.asset, request.mode)
     }

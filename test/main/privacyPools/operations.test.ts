@@ -419,6 +419,7 @@ it('quotes the full deposit on the largest enabled route with Use Max', async ()
   } as const
   const partial = await operation.preparePayment(intent, [note], 'manual')
   expect(BigInt(partial.quote.amountSent)).toBe(997n)
+  expect(partial.view.publicLinkRisk).toBe(true)
   const maxIntent = { ...intent, useMax: true } as const
   await expect(operation.preparePayment(maxIntent, [note], 'max')).rejects.toThrow(
     'Couldn’t quote the full deposit'

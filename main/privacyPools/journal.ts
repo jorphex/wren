@@ -3,21 +3,21 @@ import { mkdir, open, rename, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
 import {
+  PrivacyPoolAddressSchema,
   PrivacyPoolAmountSchema,
   PrivacyPoolAssetSchema,
   type PrivacyPoolChain
 } from '../../resources/domain/privacyPools'
 
 const hex32 = z.string().regex(/^0x[\da-f]{64}$/i)
-const address = z.string().regex(/^0x[\da-f]{40}$/i)
 const reservation = z.strictObject({
   asset: PrivacyPoolAssetSchema,
   purpose: z.enum(['send', 'unshield']),
   amount: PrivacyPoolAmountSchema,
   addFeeOnTop: z.boolean().optional(),
   useMax: z.literal(true).optional(),
-  tokenId: address.optional(),
-  recipient: address,
+  tokenId: PrivacyPoolAddressSchema.optional(),
+  recipient: PrivacyPoolAddressSchema,
   commitment: hex32,
   nullifier: hex32,
   expiresAt: z.number().int().positive(),

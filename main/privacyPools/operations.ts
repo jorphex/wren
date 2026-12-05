@@ -3,6 +3,7 @@ import {
   EvmPayoutRoutingCodec,
   EvmPoolVaultChainAdapter,
   NoteStatus,
+  noteTimestamp,
   YIELD_PPM_DENOMINATOR,
   type Hex,
   type Note,
@@ -11,10 +12,11 @@ import {
   type TxLog,
   type WithdrawalRelayerQuote
 } from '@0xbow/privacy-pools-v2-sdk'
-import { Interface, ZeroAddress, formatUnits, getAddress, toBeHex, type Result } from 'ethers'
+import { Interface, ZeroAddress, getAddress, toBeHex, type Result } from 'ethers'
 import { parseAbi } from 'viem'
 import { z } from 'zod'
 import {
+  PrivacyPoolAddressSchema,
   privacyPoolAssets,
   type PrivacyPoolAction,
   type PrivacyPoolAsset,
@@ -67,7 +69,6 @@ const depositGas = 1_500_000n
 const registrationGas = 300_000n
 const same = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
 const hex = (value: bigint) => toBeHex(value) as Hex
-const address = z.string().regex(/^0x[\da-f]{40}$/i)
 const uint = z
   .string()
   .regex(/^\d{1,78}$/)
@@ -76,16 +77,16 @@ const estimateSchema = z.object({ feeAmount: uint, amountSent: uint, amountRecei
 const poolStatsSchema = z.object({
   assets: z.array(
     z.object({
-      asset: address,
+      asset: PrivacyPoolAddressSchema,
       chainId: z.string(),
-      entrypoint: address,
+      entrypoint: PrivacyPoolAddressSchema,
       allTime: z.object({ totalDepositsCount: z.number().int().nonnegative(), tvl: uint })
     })
   )
 })
 export const hex32 = (value: string) => toBeHex(BigInt(value), 32) as Hex
 export const displayAmount = (asset: PrivacyPoolAsset, value: bigint) =>
-  formatUnits(value, privacyPoolDecimals(asset))
+  formatTokenBaseUnitAmount(value.toString(), privacyPoolDecimals(asset))!
 
 export class PoolActionError extends Error {}
 
@@ -272,7 +273,7 @@ export function createPoolOperations(
     const deployment = deployments[asset]
     const yieldApi = checkedYield(asset)
     const { shares } = await yieldApi.deposit.sizeSharesForBudget(value)
-    if (shares < BigInt(minimumShares)) throw new PoolActionError('Amount is below the pool minimum')
+    if (shares < (BigInt(minimumShares) || 1n)) throw new PoolActionError('Amount is below the pool minimum')
     await loadRecoveryCircuit()
     if (registration.keystoreCalldata || registration.viewingKeyCalldata) {
       onStage?.('setup')
@@ -487,8 +488,11 @@ export function createPoolOperations(
       )
         throw new PoolActionError('The payout changed. Review a fresh quote')
       const expiresAt = quote.feeCommitment.expiration
-      const firstSeen = Number(BigInt(note.createdAtBlock)) * 1000
-      const publicLinkRisk = Date.now() - firstSeen < 24 * 60 * 60 * 1000 || total === BigInt(note.value)
+      const createdAt = noteTimestamp(note.createdAtBlock)
+      const publicLinkRisk =
+        createdAt === null ||
+        Date.now() - createdAt * 1000 < 24 * 60 * 60 * 1000 ||
+        total === BigInt(note.value)
 
       return {
         view: {

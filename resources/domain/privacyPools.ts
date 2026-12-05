@@ -1,18 +1,19 @@
 import { z } from 'zod'
 
 export const PrivacyPoolChainSchema = z.union([z.literal(1), z.literal(8453)])
+export const privacyPoolChainNames = { 1: 'Ethereum', 8453: 'Base' } as const
 export const privacyPoolAssets = ['ETH', 'USDC'] as const
 export const PrivacyPoolAssetSchema = z.enum(privacyPoolAssets)
 export type PrivacyPoolChain = z.infer<typeof PrivacyPoolChainSchema>
 export type PrivacyPoolAsset = z.infer<typeof PrivacyPoolAssetSchema>
 
-const address = z.string().regex(/^0x[\da-f]{40}$/i)
+export const PrivacyPoolAddressSchema = z.string().regex(/^0x[\da-f]{40}$/i)
 export const PrivacyPoolAmountSchema = z
   .string()
   .max(40)
   .regex(/^(?:\d+(?:\.\d*)?|\.\d+)$/)
 const id = z.uuid()
-const scope = { chainId: PrivacyPoolChainSchema, account: address }
+const scope = { chainId: PrivacyPoolChainSchema, account: PrivacyPoolAddressSchema }
 export const PrivacyPoolScopeSchema = z.strictObject(scope)
 export const PrivacyPoolShieldScopeSchema = PrivacyPoolScopeSchema.extend({ asset: PrivacyPoolAssetSchema })
 export const PrivacyPoolShieldInfoSchema = z.strictObject({
@@ -57,7 +58,7 @@ export const PrivacyPoolActionSchema = z.discriminatedUnion('action', [
     purpose: z.enum(['send', 'unshield']),
     asset: PrivacyPoolAssetSchema,
     amount: PrivacyPoolAmountSchema,
-    recipient: address,
+    recipient: PrivacyPoolAddressSchema,
     addFeeOnTop: z.boolean().optional(),
     useMax: z.literal(true).optional()
   }),
@@ -111,7 +112,7 @@ const PrivacyPoolQuoteSchema = z.strictObject({
   id,
   purpose: z.enum(['send', 'unshield']),
   asset: PrivacyPoolAssetSchema,
-  recipient: address,
+  recipient: PrivacyPoolAddressSchema,
   receiveAmount: PrivacyPoolAmountSchema,
   fee: PrivacyPoolAmountSchema,
   total: PrivacyPoolAmountSchema,

@@ -121,9 +121,9 @@ import {
   FRAME_SEND_ORIGIN,
   WREN_DEPLOY_ORIGIN,
   WREN_INTERNAL_ORIGIN,
-  WREN_PRIVACY_POOLS_ORIGIN,
   originIdForName
 } from '../../resources/domain/origin'
+import { privacyPoolsOriginId } from '../../resources/domain/privacyPoolContracts'
 import {
   buildSweepBalanceCall,
   createSweepEvidence,
@@ -2540,10 +2540,7 @@ export class Provider extends EventEmitter {
     version = typedMessage.version
 
     const poolKey = isPoolKeyPayload(from, typedMessage)
-    if (
-      poolKeyRequest !== poolKey ||
-      (poolKey && payload._origin !== originIdForName(WREN_PRIVACY_POOLS_ORIGIN))
-    ) {
+    if (poolKeyRequest !== poolKey || (poolKey && payload._origin !== privacyPoolsOriginId)) {
       return resError({ code: 4100, message: 'Unlock the shielded balance from Wren' }, payload, res)
     }
 
