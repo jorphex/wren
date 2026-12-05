@@ -82,19 +82,29 @@ const applyApprovalAmountUpdate = (event, scenario, args) => {
   const updates = []
   if (request.type === 'transaction') {
     const action = request.recognizedActions?.find((candidate) => candidate.id === actionId)
-    if (!action || typeof request.data?.data !== 'string' || request.data.data.length < 64) {
+    if (
+      !action ||
+      typeof request.data?.data !== 'string' ||
+      request.data.data.length < 64 ||
+      !request.simulation?.allowance
+    ) {
       throw new Error('Qualification transaction approval is unavailable')
     }
     const encodedAmount = BigInt(amount).toString(16).padStart(64, '0')
     if (encodedAmount.length !== 64) throw new Error('Qualification approval amount exceeds uint256')
     action.data.amount = amount
     request.data.data = `${request.data.data.slice(0, -64)}${encodedAmount}`
+    request.simulation.allowance.requestedAmount = amount
     updates.push(
       {
         path: `main.accounts.${accountId}.requests.${requestId}.recognizedActions`,
         value: request.recognizedActions
       },
-      { path: `main.accounts.${accountId}.requests.${requestId}.data.data`, value: request.data.data }
+      { path: `main.accounts.${accountId}.requests.${requestId}.data.data`, value: request.data.data },
+      {
+        path: `main.accounts.${accountId}.requests.${requestId}.simulation.allowance.requestedAmount`,
+        value: amount
+      }
     )
   } else if (request.type === 'signErc20Permit') {
     request.permit.value = amount

@@ -92,7 +92,7 @@ it('keeps signing controls stable while a separate, request-bound acknowledgemen
     approved: false,
     data: {
       title: 'Broad Token Approval',
-      message: 'This request asks for broad token access.',
+      message: 'This request may grant broad token access.',
       confirmLabel: 'Accept token access',
       consentFingerprint: fingerprint
     }
@@ -153,6 +153,9 @@ it('groups an exact approval with its spender and labels its target as the token
   })
   req.data.data = erc20Interface.encodeFunctionData('approve', [spender, 890000000])
   req.payload.params[0].data = req.data.data
+  req.simulation.effects = [
+    { type: 'approval', standard: 'erc20', token, owner: account, spender, amount: '890000000' }
+  ]
   setRequest(req)
   render(<Review req={req} step='confirm' />)
   const permission = document.querySelector('.transactionReviewTokenApproval')

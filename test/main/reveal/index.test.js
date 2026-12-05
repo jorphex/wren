@@ -112,7 +112,11 @@ it.each([
 ])('recognizes Ethers 6 bigint %s amounts', async (method, actionId, identityKey, amount, hexAmount) => {
   const calldata = erc20Interface.encodeFunctionData(method, [counterparty, amount])
 
-  const actions = await reveal.recog(calldata, { contractAddress: token, chainId: 1 })
+  const actions = await reveal.recog(calldata, {
+    contractAddress: token,
+    chainId: 1,
+    erc20Approval: method === 'approve'
+  })
 
   expect(actions).toHaveLength(1)
   expect(actions[0]).toMatchObject({
@@ -125,4 +129,32 @@ it.each([
       [identityKey]: { address: counterparty }
     }
   })
+})
+
+it.each(['', '1234'])(
+  'decodes shared approval arguments neutrally with %s trailing bytes',
+  async (suffix) => {
+    const calldata = erc20Interface.encodeFunctionData('approve', [counterparty, 42n]) + suffix
+    await expect(reveal.recog(calldata, { contractAddress: token, chainId: 1 })).resolves.toEqual([])
+    await expect(reveal.decode(token, 1, calldata)).resolves.toMatchObject({
+      source: 'Shared token ABI',
+      args: [{ name: 'approvedAddress' }, { name: 'value', value: '42' }]
+    })
+  }
+)
+
+it('decodes the shared transferFrom integer without inferring a token standard', async () => {
+  const calldata = erc20Interface.encodeFunctionData('transferFrom', [token, counterparty, 42n])
+  await expect(reveal.decode(token, 1, calldata)).resolves.toMatchObject({
+    source: 'Shared token ABI',
+    args: [{ name: 'from' }, { name: 'to' }, { name: 'value', value: '42' }]
+  })
+})
+
+it('keeps a confirmed approval in raw units when token metadata is unavailable', async () => {
+  provider.sendAsync.mockImplementation((_payload, callback) => callback(new Error('Metadata unavailable')))
+  const calldata = erc20Interface.encodeFunctionData('approve', [counterparty, 42n])
+  await expect(
+    reveal.recog(calldata, { contractAddress: token, chainId: 1, erc20Approval: true })
+  ).resolves.toEqual([])
 })

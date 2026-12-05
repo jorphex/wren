@@ -12,6 +12,8 @@ import {
   ClusterValue
 } from '../../../../../../resources/Components/Cluster'
 import AddressIdentity from '../../../../../../resources/Components/AddressIdentity'
+import { ReviewApprovalArguments } from '../../../../../../resources/Components/SigningReview'
+import { tokenApprovalReview } from '../../../../../../resources/domain/transaction/allowance'
 import AddressSafetyStatus, {
   addressSafetyTarget
 } from '../../../../../../resources/Components/AddressSafetyStatus'
@@ -96,12 +98,15 @@ class TxRecipient extends React.Component {
       ? resolveLocalAddressIdentity(this.store('main.addressBook'), this.store('main.accounts'), address)
       : undefined
     const yearnAction = (req.recognizedActions || []).find(({ id }) => id?.startsWith('yearn:'))
+    const approval = tokenApprovalReview(req.data, req.simulation)
     const yearnData = yearnAction?.data || {}
     const savedContact = lookupAddressBookEntry(this.store('main.addressBook'), address)
     const canOpenContact = !this.props.readOnly && !req.status && req.recipientType === 'contract'
-    const tokenAction = (req.recognizedActions || []).some(
-      (action) => action.id === 'erc20:approve' || action.id === 'erc20:transfer'
-    )
+    const hasApprovalAction = req.recognizedActions?.some(({ id }) => id === 'erc20:approve')
+    const tokenCall =
+      approval?.kind === 'erc721' ||
+      approval?.kind === 'erc20' ||
+      req.recognizedActions?.some(({ id }) => id === 'erc20:transfer')
     const title = yearnAction
       ? 'Calling Yearn Contract'
       : req.recipientType === 'contract'
@@ -115,9 +120,16 @@ class TxRecipient extends React.Component {
             assessment={req.addressSafety}
             copied={this.state.copied}
             identity={localIdentity || (ensName ? { label: ensName, source: 'ENS' } : undefined)}
-            label={tokenAction ? 'Token contract' : req.recipientType === 'contract' ? 'Contract' : 'To'}
+            label={tokenCall ? 'Token contract' : req.recipientType === 'contract' ? 'Contract' : 'To'}
             onCopy={() => this.copyAddress(address)}
           />
+
+          {approval &&
+          (!hasApprovalAction || approval.kind !== 'erc20') &&
+          !yearnAction &&
+          !req.approvalRevocation ? (
+            <ReviewApprovalArguments approval={approval} assessment={req.addressSafety} />
+          ) : null}
 
           {canOpenContact ? (
             <ClusterRow className='transactionReviewRecipientContact'>

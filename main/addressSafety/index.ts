@@ -8,6 +8,7 @@ import {
 } from '../store/state/types/outboundAddressMemory'
 import type { OutboundAddressFingerprint } from '../store/state/types/outboundAddressMemory'
 import type { AddressSafetyAssessment } from './types'
+import { parseErc20ApprovalIntent } from '../../resources/domain/transaction/allowance'
 
 const ADDRESS = /^0x[0-9a-f]{40}$/iu
 const PROFILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
@@ -89,7 +90,7 @@ export const recordOutboundAddressFingerprints = (
 export const transactionOutboundTargets = (
   request: Pick<TransactionRequest, 'data' | 'recognizedActions'>
 ) => {
-  const targets: unknown[] = [request.data?.to]
+  const targets: unknown[] = [request.data?.to, parseErc20ApprovalIntent(request.data?.data)?.spender]
   for (const action of request.recognizedActions || []) {
     const data = action?.data as Record<string, unknown> | undefined
     if (!data) continue
@@ -106,10 +107,15 @@ export const transactionOutboundTargets = (
 }
 
 export const walletCallsOutboundTargets = (request: Pick<WalletCallsRequest, 'calls'>) =>
-  [...new Set((request.calls || []).flatMap((call) => normalizeAddress(call?.to) || []))].slice(
-    0,
-    MAX_OUTBOUND_ADDRESS_MEMORY
-  )
+  [
+    ...new Set(
+      (request.calls || []).flatMap((call) =>
+        [call?.to, parseErc20ApprovalIntent(call?.data)?.spender].flatMap(
+          (address) => normalizeAddress(address) || []
+        )
+      )
+    )
+  ].slice(0, MAX_OUTBOUND_ADDRESS_MEMORY)
 
 export const recordOutboundAddresses = (
   value: unknown,

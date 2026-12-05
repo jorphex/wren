@@ -8,13 +8,14 @@ import AssetMark from '../../../../../../resources/Components/AssetMark'
 
 import { Cluster, ClusterRow, ClusterValue } from '../../../../../../resources/Components/Cluster'
 import { DisplayValue } from '../../../../../../resources/Components/DisplayValue'
-import { ReviewContext } from '../../../../../../resources/Components/SigningReview'
+import { ReviewContext, approvalReviewTitle } from '../../../../../../resources/Components/SigningReview'
 import BigNumber from 'bignumber.js'
 import {
   hasSimulationEffects,
   isBroadTokenAuthorityEffect
 } from '../../../../../../resources/domain/transaction/effects'
 import { summarizeAccessList } from '../../../../../../resources/domain/transaction/accessList'
+import { tokenApprovalReview } from '../../../../../../resources/domain/transaction/allowance'
 import { privacyPoolReviewCall } from '../../../../../../resources/domain/privacyPoolContracts'
 import { transactionAccountCodeEvidence } from '../ViewData/effects'
 
@@ -652,10 +653,12 @@ const TxOverview = ({
   const advancedChecks = getAdvancedChecksPresentation(req.simulation)
   const simulationEffects = getSimulationEffectsPresentation(req.simulation, req.account)
   const innerCallFailed = req.simulation?.callTrace?.calls.some((call) => call.failure)
-  const allowance = getAllowancePresentation(req.simulation)
+  const tokenApproval = tokenApprovalReview(tx, req.simulation)
+  const allowance = tokenApproval?.allowance ? getAllowancePresentation(req.simulation) : null
   const tokenCallReturnedFalse =
     req.simulation?.returnDataKind === 'abi-bool-false' &&
-    req.recognizedActions?.some(({ id }) => ['erc20:approve', 'erc20:revoke', 'erc20:transfer'].includes(id))
+    (tokenApproval?.kind === 'erc20' ||
+      req.recognizedActions?.some(({ id }) => id === 'erc20:revoke' || id === 'erc20:transfer'))
   const reviewStatus = getReviewStatusPresentation([
     tokenCallReturnedFalse ? { className: '_txMainTagBad', label: 'Token call returned false' } : null,
     simulationEffects?.broadApproval
@@ -678,16 +681,21 @@ const TxOverview = ({
   ) : null
   const chainId = typeof tx.chainId === 'string' ? Number.parseInt(tx.chainId, 16) : Number(tx.chainId)
   const assetContext = { chainId, primaryColor: chainColor }
-  const approval =
-    req.recognizedActions?.length === 1 && req.recognizedActions[0].id === 'erc20:approve'
-      ? req.recognizedActions[0]
+  const approvalSummary = req.approvalRevocation
+    ? {
+        'nft-token': 'Revoke NFT token approval',
+        permit2: 'Revoke Permit2 allowance',
+        'nft-operator': 'Revoke NFT operator approval'
+      }[req.approvalRevocation.kind]
+    : !req.recognizedActions?.some(({ id }) => id.startsWith('yearn:'))
+      ? approvalReviewTitle(tokenApproval, req.simulation?.status === 'pending')
       : undefined
 
   if (simple) {
     return (
       <div className='txDescriptionSummaryStandalone'>
         <span className='txDescriptionSummaryStandaloneWrap'>
-          {poolOverview || <Description req={req} decimals={18} symbol={symbol} />}
+          {poolOverview || approvalSummary || <Description req={req} decimals={18} symbol={symbol} />}
         </span>
       </div>
     )
@@ -696,18 +704,8 @@ const TxOverview = ({
       <Cluster className='transactionReviewOverview'>
         <TransactionSummary origin={originName} network={chainName} background={valueColor}>
           {poolOverview ||
-            (req.approvalRevocation ? (
-              <div>
-                {req.approvalRevocation.kind === 'nft-token'
-                  ? 'Revoke NFT token approval'
-                  : req.approvalRevocation.kind === 'permit2'
-                    ? 'Revoke Permit2 allowance'
-                    : 'Revoke NFT operator approval'}
-              </div>
-            ) : approval ? (
-              <div>
-                {BigNumber(approval.data.amount).isZero() ? 'Revoke token spending' : 'Allow token spending'}
-              </div>
+            (approvalSummary ? (
+              <div>{approvalSummary}</div>
             ) : (
               <Description
                 req={req}

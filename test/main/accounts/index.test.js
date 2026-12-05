@@ -4215,6 +4215,37 @@ describe('#replaceTx', () => {
 })
 
 describe('#setRequestPending', () => {
+  it('requires hash-only consent for the selected device and invalidates consent when it changes', () => {
+    const currentAccount = Accounts.current()
+    const signer = { id: 'ledger-one', typedDataReviewIsHashOnly: () => true }
+    const getSigner = jest.spyOn(currentAccount, 'getSigner').mockReturnValue(signer)
+    currentAccount.lastSignerType = 'ledger'
+    const typedRequest = {
+      handlerId: 'hash-only-device',
+      account: currentAccount.id,
+      type: 'signTypedData',
+      typedMessage: { version: 'V4', data: { primaryType: 'Review' } },
+      approvals: []
+    }
+    currentAccount.requests[typedRequest.handlerId] = typedRequest
+    currentAccount.activeReviewHandlerId = typedRequest.handlerId
+
+    try {
+      expect(() => Accounts.setRequestPending(typedRequest)).toThrow(/review them again/i)
+      const [approval] = typedRequest.approvals
+      expect(approval.data.riskCodes).toBe('device-hash-only')
+      approval.approve()
+
+      getSigner.mockReturnValue({ ...signer, id: 'ledger-two' })
+      expect(() => Accounts.setRequestPending(typedRequest)).toThrow(/review them again/i)
+      expect(approval.approved).toBe(false)
+      approval.approve()
+      expect(Accounts.setRequestPending(typedRequest)).toBe(true)
+    } finally {
+      getSigner.mockRestore()
+    }
+  })
+
   it('keeps a transaction reviewable while its execution check is pending', () => {
     const currentAccount = Accounts.current()
     currentAccount.lastSignerType = 'seed'
@@ -5207,11 +5238,21 @@ describe('#getApprovalBalance', () => {
   const setup = () => {
     const active = Accounts.current()
     request.account = active.id
-    request.data.to = '0x2222222222222222222222222222222222222222'
-    request.data.data = erc20Interface.encodeFunctionData('approve', [
-      '0x3333333333333333333333333333333333333333',
-      1
-    ])
+    const token = '0x2222222222222222222222222222222222222222'
+    const spender = '0x3333333333333333333333333333333333333333'
+    request.data.from = active.id
+    request.data.to = token
+    request.data.data = erc20Interface.encodeFunctionData('approve', [spender, 1])
+    request.simulation = {
+      allowance: {
+        source: 'eth_call',
+        token,
+        owner: active.id,
+        spender,
+        currentAmount: '0',
+        requestedAmount: '1'
+      }
+    }
     active.requests[request.handlerId] = request
     active.activeReviewHandlerId = request.handlerId
     return active

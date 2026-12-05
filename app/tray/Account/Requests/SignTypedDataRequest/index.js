@@ -17,7 +17,7 @@ export class SignTypedDataRequest extends React.Component {
     const chainName =
       requestChainId !== undefined ? this.store('main.networks.ethereum', requestChainId, 'name') : undefined
     const requestClass = getSignatureRequestClass(req)
-    const deviceWarning = getTypedDataDeviceWarning(signer)
+    const deviceWarning = getTypedDataDeviceWarning(signer, req)
     const tokenMetadata = [
       req.account && this.store('main.balances', req.account),
       req.account && this.store('main.tokens.known', req.account),

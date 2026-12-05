@@ -16,6 +16,9 @@ const approval = (overrides = {}) =>
       chainId: '0x2105',
       data: erc20Interface.encodeFunctionData('approve', [spender, 1])
     },
+    simulation: {
+      allowance: { source: 'eth_call', token, owner, spender, currentAmount: '0', requestedAmount: '1' }
+    },
     ...overrides
   }) as AnyAccountRequest
 
@@ -60,6 +63,7 @@ test.each([
   { locked: true },
   { status: 'confirmed' },
   { type: 'sign' },
+  { simulation: { status: 'pending' } },
   {
     data: { to: token, chainId: '0x1', data: erc20Interface.encodeFunctionData('transfer', [spender, 1]) }
   }

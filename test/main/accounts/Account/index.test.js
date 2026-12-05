@@ -1207,6 +1207,47 @@ describe('#addRequest', () => {
     })
   })
 
+  it('refreshes a pending typed-data acknowledgement when the matching signer changes', () => {
+    const refreshSigner = store.observer.mock.calls.at(-1)[0]
+    const request = typedRequest([])
+    account.addRequest(request)
+    const ledger = {
+      id: 'ledger',
+      type: 'ledger',
+      status: 'ok',
+      addresses: [accountState.address],
+      typedDataReviewIsHashOnly: () => true
+    }
+    signers.get.mockImplementationOnce(() => ledger)
+    store.mockImplementation((path) => (path === 'main.signers' ? { ledger } : undefined))
+
+    refreshSigner()
+    expect(request.approvals[0]?.data).toMatchObject({
+      title: 'Hash-only device review',
+      message: 'Your device receives only hashes. Review the signed fields in Wren.',
+      riskCodes: 'device-hash-only'
+    })
+
+    const combined = { ...typedRequest(['domain-chain-mismatch']), handlerId: 'typed-combined' }
+    signers.get.mockImplementationOnce(() => ledger)
+    account.addRequest(combined)
+    expect(combined.approvals[0]?.data).toMatchObject({
+      title: 'Typed signature warnings',
+      message:
+        '2 warnings in this signature. Your device receives only hashes. Review the signed fields in Wren.',
+      riskCodes: 'domain-chain-mismatch,device-hash-only'
+    })
+
+    store.mockImplementation((path) => (path === 'main.signers' ? {} : undefined))
+    refreshSigner()
+    expect(request.approvals).toEqual([])
+    expect(combined.approvals[0]?.data).toMatchObject({
+      title: 'Typed signature warnings',
+      message: '1 warning in this signature.',
+      riskCodes: 'domain-chain-mismatch'
+    })
+  })
+
   it('requires explicit consent for normalized Permit2 authority', () => {
     const request = typedRequest([
       'permit2-transfer',
@@ -1765,6 +1806,29 @@ describe('#addRequest', () => {
     expect(request.decodedData).toBeUndefined()
   })
 
+  it('keeps the current decoded arguments when a decode started before an approval edit resolves late', async () => {
+    const spender = '0x2222222222222222222222222222222222222222'
+    const calldata = (amount) => Erc20Contract.encodeCallData('approve', [spender, amount])
+    const decoded = (value) => ({ method: 'approve', args: [{ value: spender }, { value }] })
+    let resolveOriginal
+    reveal.decode
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveOriginal = resolve)))
+      .mockResolvedValueOnce(decoded('2'))
+    const request = {
+      handlerId: 'edited-approval-decode',
+      data: { chainId: '0x1', to: tokenContract, data: calldata(1) }
+    }
+    account.requests[request.handlerId] = request
+
+    const original = account.decodeCalldata(request)
+    request.data.data = calldata(2)
+    await account.decodeCalldata(request)
+    resolveOriginal(decoded('1'))
+    await original
+
+    expect(request.decodedData.args[1].value).toBe('2')
+  })
+
   it('requires explicit approval for a reported revert and invalidates it on edits', async () => {
     simulateTransaction.mockResolvedValueOnce({
       status: 'reverted',
@@ -2214,7 +2278,7 @@ describe('#addRequest', () => {
       approved: false,
       data: { riskCount: 1, evidence: 'calldata', confirmLabel: 'Accept token access' }
     })
-    expect(request.approvals[0].data.message).toBe('This request asks for broad token access.')
+    expect(request.approvals[0].data.message).toBe('This request may grant broad token access.')
   })
 
   it('does not classify contract-creation initcode as token approval calldata', async () => {

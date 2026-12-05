@@ -7,7 +7,13 @@ import AddressSafetyStatus, {
 } from '../../../../../resources/Components/AddressSafetyStatus'
 import link from '../../../../../resources/link'
 import { resolveLocalAddressIdentity } from '../../../../../resources/domain/addressBook/identity'
-import { ReviewContext } from '../../../../../resources/Components/SigningReview'
+import {
+  HardwareContractReview,
+  ReviewApprovalArguments,
+  ReviewContext,
+  approvalReviewTitle
+} from '../../../../../resources/Components/SigningReview'
+import { tokenApprovalReview } from '../../../../../resources/domain/transaction/allowance'
 import ReviewAcknowledgements from '../ReviewAcknowledgements'
 import { SimulationAllowance, SimulationEffects } from '../TransactionRequest/ViewData/effects'
 import { formatNativeMaximum, parseWalletCallsDraft, walletCallMaximum } from './adjustment'
@@ -317,6 +323,10 @@ export class WalletCallsRequest extends React.Component {
           ) : null}
         </section>
 
+        <HardwareContractReview
+          signer={this.props.signer}
+          hasCalldata={req.calls.some(({ data }) => data && data !== '0x')}
+        />
         <ReviewAcknowledgements req={req} readOnly={this.props.readOnly} />
 
         <section className='walletCallsSection'>
@@ -332,6 +342,7 @@ export class WalletCallsRequest extends React.Component {
             {req.calls.map((call, index) => {
               const identity = destination(req, index, this.props.addressBook, this.props.accounts)
               const callSimulation = req.simulation?.calls?.[index]
+              const approval = tokenApprovalReview({ ...call, from: req.account }, callSimulation)
               const targetEvidence = targetAccountCodeEvidence(req, call, index)
               const targetDelegation = targetDelegationCopy(targetEvidence)
               const maximum = preparation.status === 'succeeded' ? preparation.calls[index] : undefined
@@ -373,7 +384,10 @@ export class WalletCallsRequest extends React.Component {
                       <AddressSafetyStatus address={call.to} assessment={req.addressSafety} />
                     ) : null}
                     <div className='walletCallsCallEvidence'>
-                      <span>{identity.method ? `${identity.method} call` : 'Contract call'}</span>
+                      <span>
+                        {approvalReviewTitle(approval, req.simulation?.status === 'pending') ||
+                          (identity.method ? `${identity.method} call` : 'Contract call')}
+                      </span>
                       <span>Value · {formatNative(call.value, decimals, symbol)}</span>
                       <button
                         type='button'
@@ -384,6 +398,9 @@ export class WalletCallsRequest extends React.Component {
                         Details {expanded ? '⌃' : '›'}
                       </button>
                     </div>
+                    {approval ? (
+                      <ReviewApprovalArguments approval={approval} assessment={req.addressSafety} />
+                    ) : null}
                     {targetDelegation && (
                       <div
                         className={
@@ -463,7 +480,7 @@ export class WalletCallsRequest extends React.Component {
                     )}
                     {callSimulation && (
                       <>
-                        <SimulationAllowance simulation={callSimulation} />
+                        {approval?.allowance ? <SimulationAllowance simulation={callSimulation} /> : null}
                         {(callSimulation.effects?.length || callSimulation.effectsTruncated) && (
                           <SimulationEffects account={req.account} simulation={callSimulation} />
                         )}

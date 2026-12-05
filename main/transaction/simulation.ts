@@ -3,7 +3,8 @@ import type { TransactionData } from '../../resources/domain/transaction'
 import {
   buildErc20AllowanceCalldata,
   parseErc20AllowanceResult,
-  parseErc20ApprovalIntent
+  parseErc20ApprovalIntent,
+  type TokenAllowanceSnapshot
 } from '../../resources/domain/transaction/allowance'
 import {
   normalizeTransactionQuantities,
@@ -41,15 +42,6 @@ export { parseDelegationIndicator } from '../../resources/domain/account/code'
 
 type SimulationSource = 'eth_simulateV1' | 'eth_call'
 type SimulationStatus = 'pending' | 'succeeded' | 'reverted' | 'unavailable' | 'failed'
-
-export interface TokenAllowanceSnapshot {
-  source: 'eth_call'
-  token: string
-  owner: string
-  spender: string
-  currentAmount: string
-  requestedAmount: string
-}
 
 export interface AccountDelegationCheck {
   status: 'delegated' | 'undelegated' | 'unavailable'

@@ -657,6 +657,7 @@ describe('confirm', () => {
 })
 
 describe('approval editing', () => {
+  const token = '0x2222222222222222222222222222222222222222'
   const approvalAction = {
     id: 'erc20:approve',
     data: {
@@ -736,25 +737,30 @@ describe('approval editing', () => {
 
   it('forwards the exact account, request, action, amount, and callback to the bridge', () => {
     const callback = jest.fn()
+    const spender = approvalAction.data.spender.address
+    const data = erc20Interface.encodeFunctionData('approve', [spender, 1n])
     const req = {
       account,
       handlerId: 'approval-request',
-      payload: {
-        params: [
-          {
-            data: erc20Interface.encodeFunctionData('approve', [
-              '0x1111111111111111111111111111111111111111',
-              1n
-            ])
-          }
-        ]
+      payload: { params: [{ data }] },
+      data: { from: account, to: token, data },
+      simulation: {
+        allowance: {
+          source: 'eth_call',
+          owner: account,
+          token,
+          spender,
+          currentAmount: '0',
+          requestedAmount: '1'
+        }
       },
       recognizedActions: [{ id: 'erc20:approve', data: { amount: '1' } }]
     }
     const component = new TransactionRequest({ req })
     component.store = jest.fn(() => [{ data: { actionId: 'erc20:approve' } }])
 
-    component.renderTokenSpend().props.updateRequest('42', callback)
+    const { type, props } = component.renderTokenSpend()
+    props.updateRequest('42', callback)
 
     expect(link.rpc).toHaveBeenCalledWith(
       'updateRequest',
@@ -764,7 +770,61 @@ describe('approval editing', () => {
       'erc20:approve',
       callback
     )
+
+    req.simulation = { status: 'pending' }
+    const { type: refreshingType, props: refreshingProps } = component.renderTokenSpend()
+    expect(refreshingType).toBe(type)
+    expect(refreshingProps.checkingApproval).toBe(true)
   })
+
+  it.each([
+    ['erc721', 'Approve NFT', 'Token ID', 'Approved address'],
+    ['unknown', 'Approval type unknown', 'Integer argument', 'Address argument'],
+    ['erc20', 'Allow token spending', 'Amount in base units', 'Spender']
+  ])(
+    'shows the approval arguments before token metadata resolves for %s',
+    (kind, title, valueLabel, addressLabel) => {
+      const spender = approvalAction.data.spender.address
+      const data = erc20Interface.encodeFunctionData('approve', [spender, 42n])
+      const req = {
+        handlerId: 'ambiguous-approval',
+        type: 'transaction',
+        account,
+        data: { chainId: '0x1', from: account, to: token, value: '0x0', data },
+        classification: TxClassification.CONTRACT_CALL,
+        recipientType: 'contract',
+        recognizedActions: kind === 'erc20' ? [] : [approvalAction],
+        approvals: [],
+        simulation: {
+          status: 'succeeded',
+          source: 'eth_simulateV1',
+          effects:
+            kind === 'unknown'
+              ? []
+              : [
+                  {
+                    type: 'approval',
+                    standard: kind,
+                    owner: account,
+                    token,
+                    spender,
+                    ...(kind === 'erc721' ? { tokenId: '42' } : { amount: '42' })
+                  }
+                ]
+        }
+      }
+      addRequest(req)
+      render(<TxRequest req={req} step='confirm' signer={{ type: 'ledger' }} />)
+      expect(screen.getByText(title)).toBeTruthy()
+      expect(screen.getByText(valueLabel)).toBeTruthy()
+      expect(screen.getByText('42')).toBeTruthy()
+      expect(
+        screen.getByRole('button', { name: `Copy ${addressLabel.toLowerCase()}` }).textContent
+      ).toContain(spender)
+      expect(screen.queryByRole('button', { name: 'Edit USDC approval' })).toBeNull()
+      expect(screen.getByText(/display metadata/)).toBeTruthy()
+    }
+  )
 })
 
 describe('address lookalike decision', () => {
@@ -1700,16 +1760,17 @@ describe('simulation review', () => {
     const token = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
     const delegate = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
     const recipient = '0xcccccccccccccccccccccccccccccccccccccccc'
+    const data = erc20Interface.encodeFunctionData('approve', [recipient, 1n])
 
     render(
       <ViewData
         req={{
           account,
-          data: { chainId: '0x1', to: recipient, data: '0x1234', type: '0x2' },
+          data: { chainId: '0x1', from: account, to: token, data, type: '0x2' },
           decodedData: {
             source: 'local',
             contractName: 'Example Contract',
-            method: 'execute',
+            method: 'approve',
             args: [{ name: 'recipient', type: 'address', value: recipient }]
           },
           simulation: {
@@ -1761,7 +1822,7 @@ describe('simulation review', () => {
     expect(screen.getByText('RPC-Reported Current Allowance')).toBeTruthy()
     expect(screen.getByText('RPC-Reported Execution Trace')).toBeTruthy()
     expect(screen.getByRole('alert').textContent).toMatch(/sending this transaction does not by itself/i)
-    expect(screen.getByText('0x1234')).toBeTruthy()
+    expect(screen.getByText(data)).toBeTruthy()
     expect(screen.getByText('0x2')).toBeTruthy()
   })
 

@@ -79,13 +79,25 @@ deterministic adapter coverage. The Trezor Connect API has no type-1
 request, so Wren rejects type-1 Trezor transactions rather than changing their
 bytes. These paths have not received new physical-device qualification.
 
+## Ledger device review
+
+Wren sends contract calldata without Ledger display metadata. The review asks
+you to check the Ledger screen. For EIP-712, Wren sends the domain and message
+hashes. Wren requires you to acknowledge that before signing.
+
+Qualification of Ledger's transaction metadata and structured EIP-712 paths is
+pending. Use the [Ledger wallet integration guide](https://developers.ledger.com/docs/clear-signing/for-wallets)
+and the device review checks below.
+
 ## Lattice transaction review
 
 Wren 0.1.12 uses generic EVM requests with firmware 0.15 or later. They preserve
 transaction bytes, including fees and ordered access lists.
 
 Decoders use bundled standard ABIs without external lookups. Unknown or malformed
-calldata stays raw for device review.
+calldata stays raw for device review. Shared ERC-20 and ERC-721 calls use neutral
+argument labels. Lattice can prehash complex or oversized EIP-712 requests. Wren
+requires acknowledgement when the firmware field limit confirms hash-only signing.
 
 Signing uses the configured Lattice relay. Automated tests prepare requests with
 the real SDK and use simulated signatures. A [0.1.12 user report](https://github.com/jorphex/wren/issues/105#issuecomment-6710042533)
@@ -112,6 +124,13 @@ derivation path, and fixture. At minimum test discovery, address display,
 personal signing, typed data, EIP-1559 signing, rejection, reconnect, and
 shutdown. Automated tests must not broadcast, use physical devices by default,
 or share ports/profile data with an installed Wren instance.
+
+For device display qualification, compare the Wren and device screens for an ETH
+transfer, a USDC transfer and approval, an NFT approval, a registered contract
+call, an unknown call, and a Permit2 signature. Record the displayed action,
+network, address, amount or token ID, and any raw-data or hash prompt. Use
+disposable accounts and reject on-device for display-only checks. Record coverage
+by model, firmware, and request.
 
 GridPlus pairings retain the legacy `Frame[-tag]` permission ID so existing
 devices do not silently lose access. Wren labels it as legacy; changing it

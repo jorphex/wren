@@ -4,6 +4,7 @@ import { cleanup, render, screen } from '../../../../../componentSetup'
 import { WalletCallsRequest } from '../../../../../../app/tray/Account/Requests/WalletCallsRequest'
 import { createWalletCallsDraft } from '../../../../../../app/tray/Account/Requests/WalletCallsRequest/adjustment'
 import link from '../../../../../../resources/link'
+import { erc20Interface } from '../../../../../../resources/contracts'
 
 jest.mock('../../../../../../resources/link', () => ({ send: jest.fn(), invoke: jest.fn() }))
 
@@ -58,6 +59,30 @@ function preparedRequest() {
 }
 
 beforeEach(() => link.send.mockReset())
+
+it('shows the token ID and approval address before opening call details', () => {
+  const spender = '0x3333333333333333333333333333333333333333'
+  const req = request([
+    { to: target, value: '0x0', data: erc20Interface.encodeFunctionData('approve', [spender, 42n]) }
+  ])
+  req.simulation = {
+    status: 'succeeded',
+    calls: [
+      {
+        status: 'succeeded',
+        source: 'eth_simulateV1',
+        effects: [
+          { type: 'approval', standard: 'erc721', token: target, owner: account, spender, tokenId: '42' }
+        ]
+      }
+    ]
+  }
+  render(<WalletCallsRequest originName='example.test' req={req} />)
+  expect(screen.getByText('Approve NFT')).toBeTruthy()
+  expect(screen.getByText('Token ID')).toBeTruthy()
+  expect(screen.getByText('42', { selector: 'code' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Copy approved address' }).textContent).toContain(spender)
+})
 
 it('shows the approved hierarchy, ordered call identities, values, and disclosed calldata', async () => {
   const req = preparedRequest()

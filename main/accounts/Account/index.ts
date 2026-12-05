@@ -88,7 +88,7 @@ import type {
   WalletCallsSimulationResult
 } from '../../transaction/simulation'
 import type Signer from '../../signers/Signer'
-import { parseErc20ApprovalIntent } from '../../../resources/domain/transaction/allowance'
+import { tokenApprovalReview } from '../../../resources/domain/transaction/allowance'
 import { getRequestSignal } from '../../provider/requestSignal'
 import { applyPermissionAction } from '../../provider/permissionEvents'
 import { notificationByOwner, requestNotificationOwner } from '../../../resources/store/notifications'
@@ -152,6 +152,7 @@ type ActionRecognitionBinding = Readonly<{
   calldata: string
   value?: string
   codeFingerprint: string
+  erc20Approval: boolean
 }>
 
 function accountCodeSnapshot(
@@ -206,7 +207,8 @@ function actionRecognitionBinding(
     to: to.toLowerCase(),
     calldata: calldata.toLowerCase(),
     ...(value !== undefined && { value: String(value).toLowerCase() }),
-    codeFingerprint: accountCodeSnapshot(simulation, to, 0).fingerprint
+    codeFingerprint: accountCodeSnapshot(simulation, to, 0).fingerprint,
+    erc20Approval: tokenApprovalReview(req.data, simulation)?.kind === 'erc20'
   })
 }
 
@@ -222,6 +224,7 @@ function sameActionRecognitionInput(
     left.to === right.to &&
     (!includeCalldata || left.calldata === right.calldata) &&
     left.value === right.value &&
+    left.erc20Approval === right.erc20Approval &&
     (!includeCode || left.codeFingerprint === right.codeFingerprint)
   )
 }
@@ -297,6 +300,8 @@ class FrameAccount {
 
     this.accountObserver = store.observer(() => {
       // When signer data changes in any way this will rerun to make sure we're matched correctly
+      const previousSigner = this.signer
+      const previousStatus = this.signerStatus
       const updatedSigner = this.findSigner(this.address)
 
       if (updatedSigner) {
@@ -317,6 +322,12 @@ class FrameAccount {
         this.signer = ''
       }
 
+      if (this.signer !== previousSigner || this.signerStatus !== previousStatus) {
+        for (const req of Object.values(this.requests)) {
+          if (req.status === undefined && isTypedMessageSignatureRequest(req))
+            this.syncSignatureApprovalRisk(req)
+        }
+      }
       this.update()
     }, `account:${this.address}`)
 
@@ -679,6 +690,13 @@ class FrameAccount {
         calldata: calldata.toLowerCase(),
         codeFingerprint: codeSnapshot.fingerprint
       })
+      const isCurrent = () =>
+        this.requests[req.handlerId] === req &&
+        req.data.chainId === chainId &&
+        req.data.to?.toLowerCase() === binding.to &&
+        req.data.data?.toLowerCase() === binding.calldata &&
+        accountCodeSnapshot(req.simulation, to, 0).fingerprint === binding.codeFingerprint
+
       const suggestion = suggestCallData(calldata)
       if (suggestion) {
         req.suggestedData = suggestion
@@ -698,32 +716,17 @@ class FrameAccount {
           codeSnapshot.fingerprint
         )
 
-        const knownTxRequest = this.requests[req.handlerId] as TransactionRequest
-        const knownCodeSnapshot = knownTxRequest
-          ? accountCodeSnapshot(knownTxRequest.simulation, to, 0)
-          : undefined
-
-        if (
-          knownTxRequest === req &&
-          knownCodeSnapshot?.fingerprint === codeSnapshot.fingerprint &&
-          decodedData
-        ) {
-          knownTxRequest.decodedData = { ...decodedData, retained: false }
-          delete knownTxRequest.suggestedData
-          knownTxRequest.calldataDecodeStatus = 'complete'
+        if (!isCurrent()) return
+        if (decodedData) {
+          req.decodedData = { ...decodedData, retained: false }
+          delete req.suggestedData
           this.calldataDecodeBindings[req.handlerId] = binding
-          this.update()
-        } else if (knownTxRequest === req && knownCodeSnapshot?.fingerprint === codeSnapshot.fingerprint) {
-          knownTxRequest.calldataDecodeStatus = 'complete'
-          this.update()
         }
+        req.calldataDecodeStatus = 'complete'
+        this.update()
       } catch (e) {
-        const knownTxRequest = this.requests[req.handlerId] as TransactionRequest
-        const knownCodeSnapshot = knownTxRequest
-          ? accountCodeSnapshot(knownTxRequest.simulation, to, 0)
-          : undefined
-        if (knownTxRequest === req && knownCodeSnapshot?.fingerprint === codeSnapshot.fingerprint) {
-          knownTxRequest.calldataDecodeStatus = 'complete'
+        if (isCurrent()) {
+          req.calldataDecodeStatus = 'complete'
           this.update()
         }
         log.warn(e)
@@ -770,6 +773,7 @@ class FrameAccount {
           contractAddress: binding.to,
           chainId: parseInt(binding.chainId, 16),
           account: this.address,
+          ...(binding.erc20Approval && { erc20Approval: true }),
           ...(binding.value !== undefined && { value: binding.value })
         })
 
@@ -960,7 +964,13 @@ class FrameAccount {
         result?.status === 'succeeded'
           ? (result.effects || []).filter((effect) => isBroadTokenAuthorityEffect(effect, req.account))
           : []
-      const intent = call.to ? parseBroadTokenAuthorityIntent(call.data) : undefined
+      let intent = call.to ? parseBroadTokenAuthorityIntent(call.data) : undefined
+      if (
+        intent?.type === 'max-approve' &&
+        tokenApprovalReview({ ...call, from: req.account }, result)?.kind === 'erc721'
+      ) {
+        intent = undefined
+      }
       const reported =
         intent &&
         effects.some((effect) => effectReportsBroadTokenAuthorityIntent(intent, effect, req.account, call.to))
@@ -981,7 +991,7 @@ class FrameAccount {
         ? 'Your RPC reports broad token access.'
         : evidence === 'calldata-and-rpc'
           ? 'The request and your RPC report broad token access.'
-          : 'This request asks for broad token access.'
+          : 'This request may grant broad token access.'
     this.syncManagedApproval(req, ApprovalType.TokenApprovalRisk, {
       title: broadApprovalCount === 1 ? 'Broad Token Approval' : 'Broad Token Approvals',
       message,
@@ -1012,20 +1022,12 @@ class FrameAccount {
   }
 
   private syncTokenAllowanceChangeRisk(req: TransactionRequest, simulation: TransactionSimulation) {
-    const allowance = req.approvalRevocation ? undefined : simulation.allowance
-    const intent = parseErc20ApprovalIntent(req.data.data)
-    const sameAddress = (left: unknown, right: unknown) =>
-      typeof left === 'string' && typeof right === 'string' && left.toLowerCase() === right.toLowerCase()
-    const evidenceMatchesRequest =
-      allowance !== undefined &&
-      intent !== undefined &&
-      sameAddress(allowance.token, req.data.to) &&
-      sameAddress(allowance.owner, req.account) &&
-      sameAddress(allowance.owner, req.data.from) &&
-      sameAddress(allowance.spender, intent.spender) &&
-      allowance.requestedAmount === intent.amount
+    const allowance = req.approvalRevocation
+      ? undefined
+      : tokenApprovalReview(req.data, simulation)?.allowance
     const changesNonzeroAllowance =
-      evidenceMatchesRequest &&
+      allowance &&
+      allowance.owner.toLowerCase() === req.account?.toLowerCase() &&
       allowance.currentAmount !== '0' &&
       allowance.requestedAmount !== '0' &&
       allowance.currentAmount !== allowance.requestedAmount
@@ -1104,21 +1106,35 @@ class FrameAccount {
     const kind = req.type === 'sign' ? 'message' : 'typed-data'
     const context = req.type === 'sign' ? req.data?.context : req.context
     const risks = requiredSignatureRisks(kind, context?.risks)
+    const signer = req.type === 'sign' ? undefined : this.getSigner()
+    const hashOnly = req.type !== 'sign' && signer?.typedDataReviewIsHashOnly(req.typedMessage)
+    if (hashOnly) risks.push('device-hash-only')
     if (risks.length === 0) {
       this.removeApproval(req, ApprovalType.SignatureRisk)
       return
     }
 
+    const hashOnlyNotice = 'Your device receives only hashes. Review the signed fields in Wren.'
+    const warningSummary = `${risks.length} warning${risks.length === 1 ? '' : 's'} in this signature.`
     this.syncManagedApproval(req, ApprovalType.SignatureRisk, {
-      title: kind === 'message' ? 'Message signature warnings' : 'Typed signature warnings',
-      message: `${risks.length} warning${risks.length === 1 ? '' : 's'} in this signature.`,
+      title:
+        hashOnly && risks.length === 1
+          ? 'Hash-only device review'
+          : kind === 'message'
+            ? 'Message signature warnings'
+            : 'Typed signature warnings',
+      message: !hashOnly
+        ? warningSummary
+        : risks.length === 1
+          ? hashOnlyNotice
+          : `${warningSummary} ${hashOnlyNotice}`,
       confirmLabel: 'Accept warnings',
       riskCodes: risks.join(','),
-      consentFingerprint: this.signatureConsentFingerprint(req)
+      consentFingerprint: this.signatureConsentFingerprint(req, hashOnly ? signer?.id : undefined)
     })
   }
 
-  private signatureConsentFingerprint(req: SignatureRequest) {
+  private signatureConsentFingerprint(req: SignatureRequest, hashOnlySigner?: string) {
     return createHash('sha256')
       .update(
         JSON.stringify({
@@ -1126,6 +1142,7 @@ class FrameAccount {
           handlerId: req.handlerId,
           account: req.account?.toLowerCase(),
           origin: req.origin,
+          hashOnlySigner,
           chainId: req.type === 'sign' ? req.data?.context?.requestChainId : req.context?.requestChainId,
           message: req.type === 'sign' ? req.data?.rawMessage : req.typedMessage
         })
@@ -1369,6 +1386,13 @@ class FrameAccount {
           if (candidateData) return
           const knownRequest = this.requests[req.handlerId]
           if (knownRequest !== req || this.simulationVersions[req.handlerId] !== version) return
+          // A fallback trace can contradict an allowance read for the shared approve selector.
+          if (
+            simulation.source === 'eth_call' &&
+            simulation.advancedChecks?.status === 'pending' &&
+            tokenApprovalReview(req.data, simulation)?.kind === 'erc20'
+          )
+            return
           this.applySimulationResult(req, simulation, false, preserveRecognizedActions)
         }
       })

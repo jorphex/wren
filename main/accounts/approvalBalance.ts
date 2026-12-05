@@ -1,4 +1,5 @@
 import { erc20Interface } from '../../resources/contracts'
+import { tokenApprovalReview } from '../../resources/domain/transaction/allowance'
 import { parseRpcQuantity } from '../../resources/domain/transaction/quantity'
 import { operationLifecycleRpc, type OperationLifecycleRpc } from '../operationLifecycle/rpc'
 import type { AnyAccountRequest } from './types'
@@ -9,7 +10,11 @@ export function approvalBalanceTarget(request: AnyAccountRequest) {
   if (request.status !== undefined) throw new Error('Approval is no longer editable')
   if (request.type === 'transaction') {
     if (request.locked) throw new Error('Approval is being updated')
-    erc20Interface.decodeFunctionData('approve', request.data.data || '0x')
+    if (
+      request.data.from?.toLowerCase() !== request.account.toLowerCase() ||
+      tokenApprovalReview(request.data, request.simulation)?.kind !== 'erc20'
+    )
+      throw new Error('Approval is no longer an editable token allowance')
     chainId = Number(parseRpcQuantity(request.data.chainId))
     token = request.data.to || ''
   } else if (request.type === 'signErc20Permit') {

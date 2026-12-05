@@ -157,7 +157,7 @@ const PermitRequest = ({
   readOnly = false
 }) => {
   const requestClass = getSignatureRequestClass(req)
-  const deviceWarning = getTypedDataDeviceWarning(signer)
+  const deviceWarning = getTypedDataDeviceWarning(signer, req)
 
   const renderStep = () => {
     switch (step) {

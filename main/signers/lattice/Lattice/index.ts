@@ -480,6 +480,16 @@ export default class Lattice extends Signer {
     }
   }
 
+  override typedDataReviewIsHashOnly({ data }: TypedMessage) {
+    const firmware = this.connection?.getFwConstants()
+    // The SDK also prehashes oversized encodings. A field-count limit is decidable before encoding.
+    return Boolean(
+      firmware?.ethMsgPreHashAllowed &&
+      !Array.isArray(data) &&
+      Object.values(data.types).some((fields) => fields.length > firmware.eip712MaxTypeParams)
+    )
+  }
+
   override async signTransaction(
     index: number,
     rawTx: TransactionData,

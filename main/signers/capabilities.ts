@@ -83,7 +83,7 @@ export function getSignerCapabilities(signer: CapabilityInput): SignerCapabiliti
         eip1559LegacyFallback: true,
         typedDataVersions:
           type === 'ledger' ? [SignTypedDataVersion.V4] : [SignTypedDataVersion.V3, SignTypedDataVersion.V4],
-        typedDataHashOnly: false,
+        typedDataHashOnly: type === 'ledger',
         personalMessage: true,
         deviceAddressDisplay: true
       },

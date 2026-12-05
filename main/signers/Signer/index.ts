@@ -86,6 +86,10 @@ export default class Signer extends EventEmitter {
     }
   }
 
+  typedDataReviewIsHashOnly(_message: TypedMessage) {
+    return getSignerCapabilities(this).typedDataHashOnly
+  }
+
   open(_device?: unknown) {
     log.warn(`Signer: ${this.type} did not implement an open method`)
   }

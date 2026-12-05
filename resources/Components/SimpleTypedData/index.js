@@ -291,9 +291,17 @@ export const TypedDataWarnings = ({ context }) => {
   ) : null
 }
 
-export const getTypedDataDeviceWarning = (signer) => {
+export const getTypedDataDeviceWarning = (signer, request) => {
+  if (request?.approvals?.some(({ data }) => data?.riskCodes?.includes('device-hash-only'))) return
+
   if (signer?.signingCapabilities?.typedDataHashOnly) {
+    if (signer.type?.toLowerCase() === 'ledger')
+      return 'Ledger receives only hashes. Review the signed fields in Wren.'
     return `${signer.model || 'This signer'} will display only the EIP-712 domain and message hashes. Verify every structured field in Wren before approving on-device.`
+  }
+
+  if (signer?.type?.toLowerCase() === 'lattice') {
+    return 'Large signatures may appear as a hash on Lattice. Check its display before signing.'
   }
 
   if (signer?.type?.toLowerCase() === 'trezor') {

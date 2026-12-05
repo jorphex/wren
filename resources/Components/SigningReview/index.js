@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 
 import Icon from '../Icon'
 import AddressIdentity from '../AddressIdentity'
+import AddressSafetyStatus, { addressSafetyTarget } from '../AddressSafetyStatus'
 import useCopiedMessage from '../../Hooks/useCopiedMessage'
 
 export const ReviewContext = ({ origin, network }) => (
@@ -62,6 +63,45 @@ export const ReviewDecisionAccount = ({
     </>
   )
 }
+
+export const approvalReviewTitle = (approval, checking) => {
+  if (approval?.kind === 'erc20')
+    return approval.amount === '0' ? 'Revoke token spending' : 'Allow token spending'
+  if (approval?.kind === 'erc721') {
+    return approval.spender === '0x0000000000000000000000000000000000000000'
+      ? 'Revoke NFT approval'
+      : 'Approve NFT'
+  }
+  if (approval?.kind === 'unknown') return checking ? 'Checking approval' : 'Approval type unknown'
+}
+
+export const ReviewApprovalArguments = ({ approval, assessment }) => (
+  <>
+    <ReviewAddress
+      address={approval.spender}
+      label={{ unknown: 'Address argument', erc20: 'Spender', erc721: 'Approved address' }[approval.kind]}
+      matchingPositions={addressSafetyTarget(assessment, approval.spender)?.matchingPositions}
+    />
+    <AddressSafetyStatus address={approval.spender} assessment={assessment} />
+    <div className='signingReviewAddressRow'>
+      <span className='signingReviewLabel'>
+        {approval.kind === 'erc721'
+          ? 'Token ID'
+          : approval.kind === 'erc20'
+            ? 'Amount in base units'
+            : 'Integer argument'}
+      </span>
+      <code>{approval.amount}</code>
+    </div>
+  </>
+)
+
+export const HardwareContractReview = ({ signer, hasCalldata }) =>
+  signer?.type?.toLowerCase() === 'ledger' && hasCalldata ? (
+    <p className='signingReviewTechnical'>
+      Wren sends this call without Ledger display metadata. Check the details on your Ledger.
+    </p>
+  ) : null
 
 export const ReviewDetails = ({ children, label = 'Advanced details', initiallyOpen = false }) => {
   const ref = useRef()

@@ -4,6 +4,7 @@ import Icon from '../../../../../../resources/Components/Icon'
 import { SimpleJSON } from '../../../../../../resources/Components/SimpleTypedData'
 import { parseRpcQuantity } from '../../../../../../resources/domain/transaction/quantity'
 import { hasSimulationEffects } from '../../../../../../resources/domain/transaction/effects'
+import { tokenApprovalReview } from '../../../../../../resources/domain/transaction/allowance'
 import {
   SimulationAllowance,
   SimulationAdvancedChecks,
@@ -184,6 +185,7 @@ export class ViewData extends React.Component {
     const { data } = req
     const tx = projectRawTransaction(data)
     const { simulation = {} } = req
+    const showAllowance = Boolean(tokenApprovalReview(data, simulation)?.allowance)
     const accountCodeEvidence = simulation.accountCodeEvidence
     const accountCodeNeedsAttention = [
       accountCodeEvidence?.sender,
@@ -191,7 +193,7 @@ export class ViewData extends React.Component {
     ].some((evidence) => evidence?.status === 'delegated' || evidence?.status === 'unavailable')
     const showActions = Boolean(data?.data && data.data !== '0x') || hasSimulationEffects(simulation)
     const showPermissions =
-      Boolean(simulation.allowance) ||
+      showAllowance ||
       accountCodeNeedsAttention ||
       simulation.delegation?.status === 'delegated' ||
       simulation.delegation?.status === 'unavailable'
@@ -237,7 +239,7 @@ export class ViewData extends React.Component {
             'Permissions',
             <>
               <SimulationDelegation simulation={simulation} />
-              <SimulationAllowance simulation={simulation} />
+              {showAllowance ? <SimulationAllowance simulation={simulation} /> : null}
             </>
           )}
         {showExecution &&

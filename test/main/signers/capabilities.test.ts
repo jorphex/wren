@@ -54,11 +54,11 @@ it('distinguishes hardware transports, envelopes, and typed-data versions', () =
   })
 })
 
-it('marks only Trezor One as hash-only for EIP-712 device review', () => {
+it('marks Ledger and Trezor One as hash-only for EIP-712 device review', () => {
   expect(getSignerCapabilities({ type: 'trezor', model: 'Trezor One' }).typedDataHashOnly).toBe(true)
   expect(getSignerCapabilities({ type: 'trezor', model: 'Trezor Safe 7' }).typedDataHashOnly).toBe(false)
   expect(getSignerCapabilities({ type: 'trezor', model: 'Trezor T' }).typedDataHashOnly).toBe(false)
-  expect(getSignerCapabilities({ type: 'ledger' }).typedDataHashOnly).toBe(false)
+  expect(getSignerCapabilities({ type: 'ledger' }).typedDataHashOnly).toBe(true)
 })
 
 it('returns deeply immutable detached profiles and fails closed for unknown types', () => {

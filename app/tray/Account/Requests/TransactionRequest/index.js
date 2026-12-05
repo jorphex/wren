@@ -12,7 +12,8 @@ import NonceControl from './NonceControl'
 import EditTokenSpend from '../../../../../resources/Components/EditTokenSpend'
 import link from '../../../../../resources/link'
 import { erc20Interface } from '../../../../../resources/contracts'
-import { ReviewDetails } from '../../../../../resources/Components/SigningReview'
+import { HardwareContractReview, ReviewDetails } from '../../../../../resources/Components/SigningReview'
+import { tokenApprovalReview } from '../../../../../resources/domain/transaction/allowance'
 import { getAccessListPresentation, TransactionDataRow } from './TxMainNew/overview'
 import { privacyPoolReviewCall } from '../../../../../resources/domain/privacyPoolContracts'
 import ReviewAcknowledgements from '../ReviewAcknowledgements'
@@ -43,13 +44,18 @@ export class TransactionRequest extends React.Component {
 
   renderTokenSpend() {
     const crumb = this.store('windows.panel.nav')[0] || {}
-    const { actionId } = crumb.data
+    const actionId = crumb.data?.actionId
     const { req } = this.props
     if (!req) return null
 
     const { handlerId } = req
-    const approval = (req.recognizedActions || []).find((action) => action.id === actionId)
-    if (!approval) return null
+    const approval = req.recognizedActions?.find(
+      (action) => action.id === 'erc20:approve' && action.id === actionId
+    )
+    const checkingApproval = req.simulation?.status === 'pending'
+    if (!approval || (!checkingApproval && tokenApprovalReview(req.data, req.simulation)?.kind !== 'erc20')) {
+      return this.renderTx()
+    }
 
     const { data } = approval
 
@@ -59,6 +65,7 @@ export class TransactionRequest extends React.Component {
       <EditTokenSpend
         data={data}
         request={{ account: req.account, handlerId }}
+        checkingApproval={checkingApproval}
         hideBalance={this.store('selected.hideBalances')}
         requestedAmount={requestedAmount}
         updateRequest={(amount, callback = () => {}) =>
@@ -93,7 +100,10 @@ export class TransactionRequest extends React.Component {
     }
 
     const accessList = getAccessListPresentation(req.data)
-    const recognizedActions = req.recognizedActions || []
+    const tokenApproval = tokenApprovalReview(req.data, req.simulation)
+    const recognizedActions = (req.recognizedActions || []).filter(
+      ({ id }) => id !== 'erc20:approve' || tokenApproval?.kind === 'erc20'
+    )
     const approval = recognizedActions.some((action) => action.id === 'erc20:approve')
     const actions = recognizedActions.map((action, i) => (
       <TxAction
@@ -142,10 +152,14 @@ export class TransactionRequest extends React.Component {
               ) : null
             }
           >
-            <TxMain i={0} {...this.props} req={req} chain={chain} />
+            <TxMain i={0} {...this.props} req={req} chain={chain} approvalReview={approval} />
             {approval ? actions : null}
             <TxRecipient i={1} {...this.props} req={req} readOnly={readOnly} />
             {!approval ? actions : null}
+            <HardwareContractReview
+              signer={this.props.signer}
+              hasCalldata={Boolean(req.data.data && req.data.data !== '0x')}
+            />
             <ReviewAcknowledgements req={req} readOnly={readOnly} />
             <ReviewDetails initiallyOpen={feeInitiallyExpanded}>
               <TxFee

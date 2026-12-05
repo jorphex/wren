@@ -1,12 +1,12 @@
 import { Interface } from 'ethers'
+import { sharedTokenCallAbi } from '../../resources/contracts'
 
 const MAX_ARGUMENT_TEXT = 512
 const MAX_ARGUMENT_ITEMS = 64
 
 const standardInterface = new Interface([
   'function transfer(address to,uint256 amount)',
-  'function transferFrom(address from,address to,uint256 amount)',
-  'function approve(address spender,uint256 amount)',
+  ...sharedTokenCallAbi,
   'function allowance(address owner,address spender) view returns (uint256)',
   'function balanceOf(address account) view returns (uint256)',
   'function deposit() payable',

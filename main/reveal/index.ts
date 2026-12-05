@@ -10,7 +10,12 @@ import proxyConnection from '../provider/proxy'
 import nebulaApi from '../nebula'
 
 import Erc20Contract from '../contracts/erc20'
-import { decodeCallData, fetchContract as readVerifiedContract, ContractSource } from '../contracts'
+import {
+  decodeCallData,
+  fetchContract as readVerifiedContract,
+  suggestCallData,
+  ContractSource
+} from '../contracts'
 import { externalRequestSignal } from '../externalServices'
 import ensContracts from '../contracts/deployments/ens'
 import erc20 from '../externalData/balances/erc-20-abi'
@@ -24,6 +29,7 @@ import type { Action, DecodableContract, EntityType } from '../transaction/actio
 import { recognizeYearnAction } from '../transaction/actions/yearn'
 import type { TransactionRequest } from '../accounts'
 import { YearnCatalogCacheSchema } from '../../resources/domain/yearn'
+import { sharedTokenCallAbi } from '../../resources/contracts'
 import store from '../store'
 
 const knownContracts: DecodableContract[] = [...ensContracts]
@@ -31,6 +37,7 @@ const fetchContract = (address: Address, chainId: number, codeIdentity?: string)
   readVerifiedContract(address, chainId, codeIdentity, externalRequestSignal('contractLookups'))
 
 const erc20Abi = JSON.stringify(erc20)
+const sharedTokenAbi = JSON.stringify(sharedTokenCallAbi)
 
 const nebula = nebulaApi()
 const provider = new EthereumProvider(proxyConnection)
@@ -43,6 +50,7 @@ type RecognitionContext = {
   chainId: number
   account?: string
   value?: string
+  erc20Approval?: boolean
 }
 
 async function resolveEntityType(address: string, chainId: number): Promise<EntityType> {
@@ -77,15 +85,18 @@ async function resolveEnsName(address: string): Promise<string> {
 async function recogErc20(
   contractAddress: string,
   chainId: number,
-  calldata: string
+  calldata: string,
+  erc20Approval: boolean
 ): Promise<Action<unknown> | undefined> {
   const decoded = Erc20Contract.decodeCallData(calldata)
   if (contractAddress && decoded) {
+    if (Erc20Contract.isApproval(decoded) && !erc20Approval) return
     try {
       const contract = new Erc20Contract(contractAddress, chainId)
 
       const { decimals, name, symbol } = await contract.getTokenData()
       if (Erc20Contract.isApproval(decoded)) {
+        if (decimals === undefined || !symbol) return
         const spenderAddress = decoded.args[0].toLowerCase()
         const amount = toBeHex(decoded.args[1])
 
@@ -96,7 +107,7 @@ async function recogErc20(
 
         const data = {
           amount,
-          ...(decimals !== undefined && { decimals }),
+          decimals,
           name,
           symbol,
           spender: {
@@ -192,12 +203,6 @@ const surface = {
     codeAddress = contractAddress,
     codeIdentity = ''
   ) => {
-    // Decode calldata
-    const standardSource: ContractSource = {
-      name: 'ERC-20',
-      source: 'Standard ERC-20 ABI',
-      abi: erc20Abi
-    }
     const contractSource = codeIdentity
       ? await fetchContract(codeAddress, chainId, codeIdentity)
       : await fetchContract(codeAddress, chainId)
@@ -219,6 +224,11 @@ const surface = {
       }
     }
 
+    const method = suggestCallData(calldata)?.method
+    const standardSource: ContractSource =
+      method === 'approve' || method === 'transferFrom'
+        ? { name: 'Contract', source: 'Shared token ABI', abi: sharedTokenAbi }
+        : { name: 'ERC-20', source: 'Standard ERC-20 ABI', abi: erc20Abi }
     const standardDecoded = decodeCallData(calldata, standardSource.abi)
     if (standardDecoded) {
       return {
@@ -246,7 +256,14 @@ const surface = {
     })
     // Recognize actions from standard tx types
     const actions = ([] as Action<unknown>[]).concat(
-      yearnAction || (await recogErc20(context.contractAddress, context.chainId, calldata)) || [],
+      yearnAction ||
+        (await recogErc20(
+          context.contractAddress,
+          context.chainId,
+          calldata,
+          context.erc20Approval === true
+        )) ||
+        [],
       identifyKnownContractActions(calldata, context) || []
     )
 

@@ -866,15 +866,24 @@ const responsiveTransactionRequest = (variant) => {
       request.simulation.advancedChecks.status = 'partly-unavailable'
       delete request.simulation.effects
     }
+    const amount = '890000000'
+    const spender = QUALIFICATION_RECIPIENT
     request.data.value = '0x0'
-    request.data.data =
-      '0x095ea7b30000000000000000000000006f96e6fdaa7492965ab0f9c92e978de80774790100000000000000000000000000000000000000000000000000000000350c5280'
+    request.data.data = `0x095ea7b3${spender.slice(2).padStart(64, '0')}${BigInt(amount).toString(16).padStart(64, '0')}`
     request.payload.params = [request.data]
+    request.simulation.allowance = {
+      source: 'eth_call',
+      owner: request.data.from,
+      token: request.data.to,
+      spender,
+      currentAmount: '0',
+      requestedAmount: amount
+    }
     request.recognizedActions = [
       {
         id: 'erc20:approve',
         data: {
-          amount: '890000000',
+          amount,
           decimals: 6,
           name: 'USD Coin',
           symbol: 'USDC',
@@ -884,7 +893,7 @@ const responsiveTransactionRequest = (variant) => {
             type: 'contract'
           },
           spender: {
-            address: QUALIFICATION_RECIPIENT,
+            address: spender,
             ens: '',
             type: 'contract'
           }

@@ -767,6 +767,15 @@ describe('#signMessage', () => {
 })
 
 describe('#signTypedData', () => {
+  it('detects the SDK field overflow that requires a hash-only review', () => {
+    lattice.connection = { getFwConstants: () => ({ ethMsgPreHashAllowed: true, eip712MaxTypeParams: 36 }) }
+    const message = { version: SignTypedDataVersion.V4, data: { types: { Review: Array(36).fill({}) } } }
+
+    expect(lattice.typedDataReviewIsHashOnly(message)).toBe(false)
+    message.data.types.Review.push({})
+    expect(lattice.typedDataReviewIsHashOnly(message)).toBe(true)
+  })
+
   it('returns an error on failure', (done) => {
     lattice.connection = {
       sign: jest.fn().mockRejectedValue(new Error('invalid message!'))

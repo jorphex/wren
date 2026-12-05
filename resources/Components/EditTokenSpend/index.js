@@ -58,6 +58,7 @@ const EditTokenSpend = ({
   deadline,
   deadlineLabel = 'Signature deadline',
   canRevoke = false,
+  checkingApproval = false,
   request,
   hideBalance = false
 }) => {
@@ -71,7 +72,8 @@ const EditTokenSpend = ({
     parsedAmount === undefined ? undefined : formatTokenBaseUnitAmount(amountValue.toString(10), decimals)
   const [mode, setMode] = useState(hasInvalidAmount ? 'invalid' : getMode(requestedValue, amountValue))
   const [custom, setCustom] = useState(decimalAmount || amountValue.toString(10))
-  const [approvalSubmitting, setApprovalSubmitting] = useState(false)
+  const [submitting, setApprovalSubmitting] = useState(false)
+  const approvalSubmitting = submitting || checkingApproval
   const approvalSubmittingRef = useRef(false)
   const [balanceResult, setBalanceResult] = useState()
   const [balanceRetrying, setBalanceRetrying] = useState(false)
@@ -109,7 +111,7 @@ const EditTokenSpend = ({
   }
 
   const submitApprovalAmount = (nextAmount, nextMode, nextCustom = custom) => {
-    if (approvalSubmittingRef.current) return
+    if (approvalSubmittingRef.current || checkingApproval) return
 
     const previousMode = mode
     const previousCustom = custom
@@ -151,7 +153,7 @@ const EditTokenSpend = ({
   }
 
   const useBalance = () => {
-    if (approvalSubmittingRef.current || balanceLoading || hideBalance) return
+    if (approvalSubmittingRef.current || checkingApproval || balanceLoading || hideBalance) return
     if (balance !== undefined) {
       const decimal = formatTokenBaseUnitAmount(balance.toString(), decimals)
       if (decimal !== undefined) submitApprovalAmount(balance.toString(), 'custom', decimal)
