@@ -43,12 +43,18 @@ export class BalancesPreview extends React.Component {
     clearTimeout(this.resizeTimer)
   }
 
-  getBalances(rawBalances, rates) {
+  getBalances(rawBalances, rates, filter = '') {
     const pricesEnabled = externalServiceEnabled(this.store('main.externalServices'), 'prices')
-    const networks = this.store('main.networks.ethereum')
+    const networks = this.store('main.networks.ethereum') || {}
     const networksMeta = this.store('main.networksMeta.ethereum')
 
-    return presentBalances(rawBalances, { rates, networks, networksMeta, pricesEnabled }).sort(byTotalValue)
+    let balances = presentBalances(rawBalances, { rates, networks, networksMeta, pricesEnabled })
+    if (filter) {
+      balances = balances.filter((balance) =>
+        matchFilter(filter, [networks[balance.chainId]?.name, balance.name, balance.symbol])
+      )
+    }
+    return balances.sort(byTotalValue)
   }
 
   render() {
@@ -56,14 +62,7 @@ export class BalancesPreview extends React.Component {
     const storedBalances = this.store('main.balances', address) || []
     const rates = this.store('main.rates')
 
-    const allBalances = this.getBalances(storedBalances, rates)
-
-    // if filter only show balances that match filter
-    const filteredBalances = allBalances.filter((balance) => {
-      const { filter = '' } = this.props
-      const chainName = this.store('main.networks.ethereum', balance.chainId, 'name')
-      return matchFilter(filter, [chainName, balance.name, balance.symbol])
-    })
+    const filteredBalances = this.getBalances(storedBalances, rates, this.props.filter)
 
     const totalValue = filteredBalances.reduce((a, b) => a.plus(b.totalValue), BigNumber(0))
     const lastBalanceUpdate = this.store('main.accounts', address, 'balances.lastUpdated')

@@ -7,3 +7,5 @@ export const sharedTokenCallAbi = [
   'function approve(address approvedAddress,uint256 value)',
   'function transferFrom(address from,address to,uint256 value)'
 ]
+
+export const sharedTokenInterface = new Interface(sharedTokenCallAbi)

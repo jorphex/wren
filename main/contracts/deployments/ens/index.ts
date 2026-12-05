@@ -1,4 +1,4 @@
-import { Fragment, Interface, toNumber } from 'ethers'
+import { Interface, toNumber } from 'ethers'
 
 import { registrar as registrarAbi, registrarController as registrarControllerAbi } from './abi'
 import store from '../../../store'
@@ -10,7 +10,6 @@ import type {
   RenewAction as EnsRenewalAction
 } from '../../../transaction/actions/ens'
 
-import type { JsonFragment } from 'ethers'
 import type { DecodableContract } from '../../../transaction/actions'
 
 declare module ENS {
@@ -44,8 +43,10 @@ type DeploymentLocation = {
   chainId: number
 }
 
-function decode(abi: ReadonlyArray<Fragment | JsonFragment | string>, calldata: string) {
-  const contractApi = new Interface(abi)
+const registrarInterface = new Interface(registrarAbi)
+const registrarControllerInterface = new Interface(registrarControllerAbi)
+
+function decode(contractApi: Interface, calldata: string) {
   const decoded = contractApi.parseTransaction({ data: calldata })
   if (!decoded) throw new Error('Unable to decode ENS transaction')
   return decoded
@@ -71,7 +72,7 @@ const registrar = ({ name = 'ENS Registrar', address, chainId }: DeploymentLocat
     chainId,
     address,
     decode: (calldata: string, { account } = {}) => {
-      const { name, args } = decode(registrarAbi, calldata)
+      const { name, args } = decode(registrarInterface, calldata)
 
       if (['transferfrom', 'safetransferfrom'].includes(name.toLowerCase())) {
         const { from, to, tokenId } = args as unknown as ENS.Transfer
@@ -115,7 +116,7 @@ const registarController = ({
     chainId,
     address,
     decode: (calldata: string) => {
-      const { name, args } = decode(registrarControllerAbi, calldata)
+      const { name, args } = decode(registrarControllerInterface, calldata)
 
       if (name === 'commit') {
         return {

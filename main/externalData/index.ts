@@ -7,6 +7,7 @@ import { loadDefiLlamaPrices } from './assets/provider'
 import { createGeckoTerminalPrices } from './assets/geckoTerminal'
 import Balances from './balances'
 import { arraysMatch, debounce } from '../../resources/utils'
+import { isNetworkConnected } from '../../resources/utils/chains'
 
 import type { Chain, Token } from '../store/state'
 
@@ -20,7 +21,7 @@ const storeApi = {
   getKnownTokens: (address?: Address) => ((address && store('main.tokens.known', address)) || []) as Token[],
   getConnectedNetworks: () => {
     const networks = Object.values(store('main.networks.ethereum') || {}) as Chain[]
-    return networks.filter((n) => n.connection.endpoints.some((endpoint) => endpoint.connected))
+    return networks.filter(isNetworkConnected)
   }
 }
 

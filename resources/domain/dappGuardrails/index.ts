@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MAX_UINT256 } from '../transaction/quantity'
 
 export const DAPP_GUARDRAIL_VERSION = 1
 export const MAX_DAPP_GUARDRAIL_ENTRIES = 64
@@ -6,7 +7,6 @@ export const MAX_DAPP_GUARDRAIL_LIST_ENTRIES = 64
 
 const canonicalAddress = /^0x[0-9a-f]{40}$/u
 const canonicalQuantity = /^0x(?:0|[1-9a-f][0-9a-f]{0,63})$/u
-const MAX_UINT256 = (1n << 256n) - 1n
 
 const AddressSchema = z.string().regex(canonicalAddress)
 const QuantitySchema = z
@@ -170,10 +170,6 @@ export type DappGuardrailViolation = {
     | 'spender-not-allowed'
   message: string
   field: 'expiresAt' | 'targets' | 'nativeValueCeiling' | 'tokenCeilings' | 'spenders'
-}
-
-export function parseDappGuardrails(value: unknown): DappGuardrails {
-  return DappGuardrailsSchema.parse(value)
 }
 
 export function lookupDappGuardrail(

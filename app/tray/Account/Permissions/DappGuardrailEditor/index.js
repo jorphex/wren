@@ -3,10 +3,12 @@ import React from 'react'
 import DialogSurface from '../../../../../resources/Components/DialogSurface'
 import Toggle from '../../../../../resources/Components/Toggle'
 import link from '../../../../../resources/link'
+import { formatTokenBaseUnitAmount } from '../../../../../resources/domain/token/amount'
+import { MAX_UINT256 } from '../../../../../resources/domain/transaction/quantity'
 
 const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/u
 const INTEGER_PATTERN = /^(?:0|[1-9][0-9]*)$/u
-const MAX_UINT256 = (1n << 256n) - 1n
+const DECIMAL_PATTERN = /^(?:0|[1-9][0-9]*)(?:\.([0-9]+))?$/u
 const MAX_LIST_ENTRIES = 64
 
 const validNativeDecimals = (value) => Number.isInteger(value) && value >= 0 && value <= 255
@@ -29,12 +31,10 @@ const quantityFromInteger = (value) => {
 export const nativeDecimalToQuantity = (value, decimals = 18) => {
   if (!validNativeDecimals(decimals)) throw new Error('Native asset precision is unavailable.')
   const normalized = value.trim()
-  const decimalPattern = new RegExp(
-    decimals === 0 ? '^(?:0|[1-9][0-9]*)$' : `^(?:0|[1-9][0-9]*)(?:\\.([0-9]{1,${decimals}}))?$`,
-    'u'
-  )
-  const match = normalized.match(decimalPattern)
-  if (!match) throw new Error(`Enter a non-negative amount with no more than ${decimals} decimal places.`)
+  const match = normalized.match(decimals === 0 ? INTEGER_PATTERN : DECIMAL_PATTERN)
+  if (!match || (match[1] && match[1].length > decimals)) {
+    throw new Error(`Enter a non-negative amount with no more than ${decimals} decimal places.`)
+  }
   const whole = BigInt(normalized.split('.')[0])
   const scale = 10n ** BigInt(decimals)
   const fraction = (match[1] || '').padEnd(decimals, '0')
@@ -42,13 +42,9 @@ export const nativeDecimalToQuantity = (value, decimals = 18) => {
 }
 
 export const nativeQuantityToDecimal = (value, decimals = 18) => {
+  if (!validNativeDecimals(decimals)) return ''
   try {
-    if (!validNativeDecimals(decimals)) return ''
-    const quantity = BigInt(value)
-    const scale = 10n ** BigInt(decimals)
-    const whole = quantity / scale
-    const fraction = (quantity % scale).toString().padStart(decimals, '0').replace(/0+$/u, '')
-    return fraction ? `${whole}.${fraction}` : whole.toString()
+    return formatTokenBaseUnitAmount(BigInt(value).toString(10), decimals) || ''
   } catch {
     return ''
   }

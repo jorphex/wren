@@ -7,9 +7,6 @@ const weiToHex = (wei: number) => addHexPrefix(wei.toString(16))
 const gweiToWei = (gwei: number) => gwei * 1e9
 const gweiToHex = (gwei: number) => weiToHex(gwei * 1e9)
 const hexToInt = (hexStr: string) => parseInt(hexStr, 16)
-const weiHexToGweiInt = (weiHex: string) => hexToInt(weiHex) / 1e9
-const weiIntToEthInt = (wei: number) => wei / 1e18
-const gweiToWeiHex = (gwei: number) => intToHex(gweiToWei(gwei))
 
 function roundGwei(gwei: number) {
   const rounded =
@@ -132,9 +129,6 @@ export {
   gweiToHex,
   intToHex,
   hexToInt,
-  weiHexToGweiInt,
-  weiIntToEthInt,
-  gweiToWeiHex,
   roundGwei,
   getAddress,
   stripHexPrefix,

@@ -3,7 +3,7 @@ import {
   getTypedDataContext,
   getVersionFromTypedData,
   parseTypedMessage
-} from '../../../main/provider/typedData'
+} from '../../../resources/domain/typedData'
 
 const typedData = {
   types: {

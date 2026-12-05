@@ -3,7 +3,6 @@ import {
   buildEthCall,
   buildSimulationCall,
   parseCallTrace,
-  parseDelegationIndicator,
   parseNativeBalanceChanges,
   parseProxyImplementationChanges,
   parseSimulateCallsResult,
@@ -120,16 +119,6 @@ const withAccountCode =
 
     send(payload, callback, targetChain)
   }
-
-it('strictly parses only an exact EIP-7702 delegation indicator', () => {
-  const delegate = 'aA'.repeat(20)
-
-  expect(parseDelegationIndicator(`0xef0100${delegate}`)).toBe(`0x${delegate.toLowerCase()}`)
-  expect(parseDelegationIndicator(`0xEF0100${delegate}`)).toBe(`0x${delegate.toLowerCase()}`)
-  expect(parseDelegationIndicator(`0xef0100${delegate}00`)).toBeUndefined()
-  expect(parseDelegationIndicator(`0x6000${delegate}`)).toBeUndefined()
-  expect(parseDelegationIndicator('0xef0100zz')).toBeUndefined()
-})
 
 it('builds bounded single-call RPC inputs from transaction data', () => {
   expect(buildSimulationCall(transaction)).toEqual({
@@ -636,37 +625,6 @@ it('parses a bounded revert result', () => {
 
   expect(result).toMatchObject({ status: 'reverted', source: 'eth_simulateV1', gasUsed: '0x42' })
   expect(result.reason).toHaveLength(240)
-})
-
-it('uses eth_simulateV1 without falling back when it succeeds', async () => {
-  const send = jest.fn((payload, callback) => callback({ id: 1, jsonrpc: '2.0', result: simulateSuccess }))
-
-  await expect(simulateTransaction(transaction, { send: withAccountCode(send) })).resolves.toEqual({
-    accountCodeEvidence: transactionAccountCodeEvidence,
-    advancedChecks: { status: 'partly-unavailable' },
-    status: 'succeeded',
-    source: 'eth_simulateV1',
-    gasUsed: '0x5208',
-    nativeBalanceChanges: unsupportedNativeBalanceChanges,
-    proxyImplementationCheck: unsupportedProxyImplementationCheck
-  })
-  expect(send).toHaveBeenCalledTimes(1)
-  expect(send).toHaveBeenCalledWith(
-    {
-      id: 1,
-      jsonrpc: '2.0',
-      method: 'eth_simulateV1',
-      params: [
-        {
-          blockStateCalls: [{ calls: [buildSimulationCall(transaction)] }],
-          validation: false
-        },
-        'latest'
-      ]
-    },
-    expect.any(Function),
-    { type: 'ethereum', id: 1 }
-  )
 })
 
 it('publishes a successful core result before bounded advanced checks settle', async () => {

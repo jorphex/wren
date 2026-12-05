@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MAX_UINT256 } from '../../resources/domain/transaction/quantity'
 
 export const WALLET_CALLS_VERSION = '2.0.0'
 export const MAX_WALLET_CALLS = 16
@@ -7,7 +8,6 @@ export const MAX_WALLET_CALL_ID_BYTES = 4096
 export const MAX_CAPABILITY_CHAINS = 64
 
 const MAX_SAFE_CHAIN_ID = BigInt(Number.MAX_SAFE_INTEGER)
-const MAX_UINT256 = (1n << 256n) - 1n
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const DATA = /^0x(?:[0-9a-fA-F]{2})*$/
 const QUANTITY = /^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$/

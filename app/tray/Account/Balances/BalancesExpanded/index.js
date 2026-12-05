@@ -23,16 +23,17 @@ export class BalancesExpanded extends React.Component {
 
   getBalances(rawBalances, rates) {
     const pricesEnabled = externalServiceEnabled(this.store('main.externalServices'), 'prices')
-    const networks = this.store('main.networks.ethereum')
+    const networks = this.store('main.networks.ethereum') || {}
     const networksMeta = this.store('main.networksMeta.ethereum')
+    const filter = this.state.balanceFilter
 
-    const balances = presentBalances(rawBalances, { rates, networks, networksMeta, pricesEnabled })
-      .filter((balance) => {
-        const filter = this.state.balanceFilter
-        const chainName = this.store('main.networks.ethereum', balance.chainId, 'name')
-        return matchFilter(filter, [chainName, balance.name, balance.symbol])
-      })
-      .sort(byTotalValue)
+    let balances = presentBalances(rawBalances, { rates, networks, networksMeta, pricesEnabled })
+    if (filter) {
+      balances = balances.filter((balance) =>
+        matchFilter(filter, [networks[balance.chainId]?.name, balance.name, balance.symbol])
+      )
+    }
+    balances.sort(byTotalValue)
 
     const totalValue = balances.reduce((a, b) => a.plus(b.totalValue), BigNumber(0))
 

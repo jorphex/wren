@@ -1,6 +1,7 @@
+import { MAX_UINT256 } from '../../../../../resources/domain/transaction/quantity'
+
 const INTEGER = /^(?:0|[1-9][0-9]*)$/
 const GWEI = /^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,9})?$/
-const MAX_UINT256 = (1n << 256n) - 1n
 
 const parseQuantity = (value) => {
   if (typeof value !== 'string' || !/^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$/.test(value)) return

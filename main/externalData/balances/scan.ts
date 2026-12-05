@@ -1,17 +1,15 @@
 import BigNumber from 'bignumber.js'
-import { Interface, toBeHex } from 'ethers'
+import { toBeHex } from 'ethers'
 import { addHexPrefix } from '@ethereumjs/util'
 import log from 'electron-log'
 
+import { erc20Interface } from '../../../resources/contracts'
 import multicall, { Call, supportsChain as multicallSupportsChain } from '../../multicall'
-import erc20TokenAbi from './erc-20-abi'
 import { groupByChain, TokensByChain } from './reducers'
 
 import type { BytesLike } from 'ethers'
 import type EthereumProvider from 'ethereum-provider'
 import type { Balance, Token } from '../../store/state'
-
-const erc20Interface = new Interface(erc20TokenAbi)
 
 interface ExternalBalance {
   balance: string

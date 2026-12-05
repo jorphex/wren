@@ -425,8 +425,6 @@ const icons = Object.freeze({
   watch: wrenGlyphs.eye
 })
 
-export const iconNames = Object.freeze(Object.keys(icons))
-
 const Icon = ({ className, label, name, size = 16, ...props }) => {
   const IconComponent = icons[name]
   if (!IconComponent) throw new Error(`Unknown Wren icon: ${name}`)

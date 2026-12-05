@@ -103,8 +103,8 @@ export function suggestCallData(calldata: string): SuggestedCallData | undefined
   }
 }
 
-export function decodeCallData(calldata: string, abi: string) {
-  const contractInterface = parseAbi(abi)
+export function decodeCallData(calldata: string, abi: string | Interface) {
+  const contractInterface = typeof abi === 'string' ? parseAbi(abi) : abi
 
   if (contractInterface) {
     const sighash = calldata.slice(0, 10)

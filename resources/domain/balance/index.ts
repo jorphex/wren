@@ -59,14 +59,12 @@ export function createBalance(rawBalance: Balance, quote?: Rate): DisplayedBalan
 }
 
 export const sortByTotalValue = (a: DisplayedBalance, b: DisplayedBalance) => {
-  const difference = b.totalValue.minus(a.totalValue)
-  if (!difference.isZero()) {
-    return difference
-  }
+  const valueOrder = b.totalValue.comparedTo(a.totalValue)
+  if (valueOrder) return valueOrder
   const balanceA = BigNumber(a.balance || 0).shiftedBy(-a.decimals)
   const balanceB = BigNumber(b.balance || 0).shiftedBy(-b.decimals)
 
-  return balanceB.minus(balanceA)
+  return balanceB.comparedTo(balanceA) ?? 0
 }
 
 export function isNativeCurrency(address: string) {

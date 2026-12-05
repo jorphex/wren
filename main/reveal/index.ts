@@ -10,15 +10,9 @@ import proxyConnection from '../provider/proxy'
 import nebulaApi from '../nebula'
 
 import Erc20Contract from '../contracts/erc20'
-import {
-  decodeCallData,
-  fetchContract as readVerifiedContract,
-  suggestCallData,
-  ContractSource
-} from '../contracts'
+import { decodeCallData, fetchContract as readVerifiedContract, suggestCallData } from '../contracts'
 import { externalRequestSignal } from '../externalServices'
 import ensContracts from '../contracts/deployments/ens'
-import erc20 from '../externalData/balances/erc-20-abi'
 
 import type {
   ApproveAction as Erc20Approval,
@@ -29,15 +23,12 @@ import type { Action, DecodableContract, EntityType } from '../transaction/actio
 import { recognizeYearnAction } from '../transaction/actions/yearn'
 import type { TransactionRequest } from '../accounts'
 import { YearnCatalogCacheSchema } from '../../resources/domain/yearn'
-import { sharedTokenCallAbi } from '../../resources/contracts'
+import { erc20Interface, sharedTokenInterface } from '../../resources/contracts'
 import store from '../store'
 
 const knownContracts: DecodableContract[] = [...ensContracts]
 const fetchContract = (address: Address, chainId: number, codeIdentity?: string) =>
   readVerifiedContract(address, chainId, codeIdentity, externalRequestSignal('contractLookups'))
-
-const erc20Abi = JSON.stringify(erc20)
-const sharedTokenAbi = JSON.stringify(sharedTokenCallAbi)
 
 const nebula = nebulaApi()
 const provider = new EthereumProvider(proxyConnection)
@@ -225,10 +216,10 @@ const surface = {
     }
 
     const method = suggestCallData(calldata)?.method
-    const standardSource: ContractSource =
+    const standardSource =
       method === 'approve' || method === 'transferFrom'
-        ? { name: 'Contract', source: 'Shared token ABI', abi: sharedTokenAbi }
-        : { name: 'ERC-20', source: 'Standard ERC-20 ABI', abi: erc20Abi }
+        ? { name: 'Contract', source: 'Shared token ABI', abi: sharedTokenInterface }
+        : { name: 'ERC-20', source: 'Standard ERC-20 ABI', abi: erc20Interface }
     const standardDecoded = decodeCallData(calldata, standardSource.abi)
     if (standardDecoded) {
       return {

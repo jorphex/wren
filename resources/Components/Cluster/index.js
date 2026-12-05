@@ -56,19 +56,6 @@ export const ClusterStatus = ({ children }) => (
   </span>
 )
 
-export const ClusterColumn = ({ children, style = {}, grow = 1, width }) => {
-  const columnStyle = {
-    ...style,
-    flexGrow: grow,
-    ...(width ? { width, minWidth: width, maxWidth: width } : {})
-  }
-  return (
-    <div className='clusterColumn' style={columnStyle}>
-      {children}
-    </div>
-  )
-}
-
 export const Cluster = ({ children, style = {}, className = '' }) => {
   return (
     <div className={`cluster${className ? ` ${className}` : ''}`} style={style}>

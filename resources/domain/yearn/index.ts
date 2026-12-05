@@ -274,7 +274,6 @@ export const YearnWorkflowRequestSchema = z
     max: z.boolean()
   })
   .strict()
-export const YearnWorkflowResultSchema = z.object({ workflow: YearnWorkflowSchema }).strict()
 export const YearnWorkflowIdRequestSchema = z.object({ id: z.string().uuid() }).strict()
 export const YearnWorkflowMutationResultSchema = z.discriminatedUnion('success', [
   z.object({ success: z.literal(true), workflow: YearnWorkflowSchema }).strict(),

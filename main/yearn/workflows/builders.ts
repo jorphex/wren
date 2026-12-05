@@ -1,6 +1,7 @@
 import { Interface, getAddress } from 'ethers'
 import { v4 as uuid } from 'uuid'
 
+import { erc20Interface as erc20 } from '../../../resources/contracts'
 import {
   YEARN_WORKFLOW_POLICY_VERSION,
   YearnWorkflowSchema,
@@ -19,7 +20,6 @@ import {
   YEARN_ALLOWED_TARGETS
 } from '../catalog'
 
-const erc20 = new Interface(['function approve(address spender,uint256 amount) returns (bool)'])
 const erc4626 = new Interface([
   'function deposit(uint256 assets,address receiver) returns (uint256)',
   'function withdraw(uint256 assets,address receiver,address owner) returns (uint256)',

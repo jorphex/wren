@@ -11,6 +11,7 @@ import {
   activityTransactionReferenceForOperation,
   type ActivityTransactionReference
 } from '../store/state/types/activityTransactionReference'
+import { isNetworkConnected } from '../../resources/utils/chains'
 import type { ActivityEntry, Chain, Token } from '../store/state'
 import type { OperationLifecycle } from '../store/state/types/operationLifecycle'
 import type { WalletCallBatch } from '../store/state/types/walletCallBatch'
@@ -20,7 +21,7 @@ const rpc = createAccountActivityRPC(chains)
 const accounts = () => Object.keys(store('main.accounts') || {}).map((a) => a.toLowerCase())
 const networks = () =>
   (Object.values(store('main.networks.ethereum') || {}) as Chain[]).filter(
-    (chain) => chain.on && chain.connection.endpoints.some((endpoint) => endpoint.connected)
+    (chain) => chain.on && isNetworkConnected(chain)
   )
 
 let scanner: ReturnType<typeof createAccountActivityScanner> | undefined

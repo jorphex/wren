@@ -3,6 +3,7 @@ import BigNumber from 'bignumber.js'
 
 import { NATIVE_CURRENCY } from '../../../resources/constants'
 import { toTokenId } from '../../../resources/domain/balance'
+import { isNetworkConnected } from '../../../resources/utils/chains'
 import { isYearnSystemTokenId, YEARN_SYSTEM_TOKENS } from '../../yearn/catalog'
 import BalancesWorkerController from './controller'
 import { CurrencyBalance, TokenBalance } from './scan'
@@ -31,7 +32,7 @@ export default function (store: Store) {
     },
     getConnectedNetworks: () => {
       const networks = Object.values(store('main.networks.ethereum') || {}) as Chain[]
-      return networks.filter((n) => n.connection.endpoints.some((endpoint) => endpoint.connected))
+      return networks.filter(isNetworkConnected)
     },
     getCustomTokens: () => (store('main.tokens.custom') || []) as Token[],
     getKnownTokens: (address?: Address): Token[] => (address && store('main.tokens.known', address)) || [],
@@ -216,21 +217,20 @@ export default function (store: Store) {
   }
 
   function handleChainBalanceUpdate(balances: CurrencyBalance[], address: Address) {
-    const currentChainBalances = storeApi.getCurrencyBalances(address)
+    const currentByChain = new Map(
+      storeApi.getCurrencyBalances(address).map((balance) => [balance.chainId, balance.balance])
+    )
+    const changed = balances
+      .filter((balance) => currentByChain.get(balance.chainId) !== balance.balance)
+      .map((balance) => ({
+        ...balance,
+        symbol: storeApi.getNativeCurrencySymbol(balance.chainId),
+        address: NATIVE_CURRENCY
+      }))
 
-    // only update balances that have changed
-    balances
-      .filter(
-        (balance) =>
-          (currentChainBalances.find((b) => b.chainId === balance.chainId) || {}).balance !== balance.balance
-      )
-      .forEach((balance) => {
-        requireStoreActionFrom(store, 'setBalance')(address, {
-          ...balance,
-          symbol: storeApi.getNativeCurrencySymbol(balance.chainId),
-          address: NATIVE_CURRENCY
-        })
-      })
+    if (changed.length > 0) {
+      requireStoreActionFrom(store, 'setBalances')(address, changed)
+    }
   }
 
   function handleTokenBalanceUpdate(balances: TokenBalance[], address: Address) {

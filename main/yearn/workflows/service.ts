@@ -17,6 +17,8 @@ import {
 import { isWatchOnlyAccountType } from '../../../resources/domain/signer'
 import { YEARN_CATALOG } from '../catalog'
 import { buildYearnRevokeWorkflow, buildYearnWorkflow } from './builders'
+import { erc20Interface as erc20 } from '../../../resources/contracts'
+import { MAX_UINT256 } from '../../../resources/domain/transaction/quantity'
 import { assertYearnWorkflowStep } from '../../transaction/actions/yearn'
 import {
   cancelYearnWorkflow,
@@ -28,12 +30,6 @@ import {
   submitYearnStep
 } from './transitions'
 
-const erc20 = new Interface([
-  'function balanceOf(address account) view returns (uint256)',
-  'function allowance(address owner,address spender) view returns (uint256)',
-  'function decimals() view returns (uint8)',
-  'event Transfer(address indexed from,address indexed to,uint256 value)'
-])
 const erc4626 = new Interface([
   'function asset() view returns (address)',
   'function maxDeposit(address receiver) view returns (uint256)',
@@ -87,7 +83,6 @@ interface YearnWorkflowServiceDependencies {
 }
 
 const MAX_WORKFLOWS = 64
-const MAX_UINT256 = 2n ** 256n - 1n
 const terminalStatuses = new Set<YearnWorkflow['status']>(['complete', 'canceled'])
 
 const boundedError = (error: unknown) => {

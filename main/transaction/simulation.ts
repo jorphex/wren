@@ -7,6 +7,7 @@ import {
   type TokenAllowanceSnapshot
 } from '../../resources/domain/transaction/allowance'
 import {
+  MAX_UINT256,
   normalizeTransactionQuantities,
   parseRpcQuantity,
   toRpcQuantity
@@ -33,7 +34,6 @@ const MAX_CALL_TRACE_INPUT_BYTES = 512 * 1024
 const MAX_TRACE_LOGS = 256
 const MAX_TRACE_LOG_BYTES = 1024 * 1024
 const MAX_UINT64 = (1n << 64n) - 1n
-const MAX_UINT256 = (1n << 256n) - 1n
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const STORAGE_WORD = /^0x[0-9a-fA-F]{64}$/
 const ZERO_STORAGE_WORD = `0x${'0'.repeat(64)}`

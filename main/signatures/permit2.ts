@@ -1,3 +1,4 @@
+import { MAX_UINT256 } from '../../resources/domain/transaction/quantity'
 import type { MessageTypeProperty } from '@metamask/eth-sig-util'
 import type { Permit2Authority, Permit2Permission, TypedMessage } from '../../resources/domain/typedData'
 
@@ -44,7 +45,6 @@ const PRIMARY_TYPES = {
 } as const
 
 const MAX_UINT160 = (1n << 160n) - 1n
-const MAX_UINT256 = (1n << 256n) - 1n
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)

@@ -264,8 +264,6 @@ function isRecognizableLegacyV2Hello(data: unknown) {
   }
 }
 
-export const extensionKeyFingerprint = peerAuthFingerprint
-
 /** Exact v3 desktop-challenge transcript bytes, shared with Companion. */
 export function extensionAuthPayload(
   challenge: ExtensionAuthChallenge,

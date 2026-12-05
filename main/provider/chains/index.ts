@@ -3,6 +3,7 @@ import log from 'electron-log'
 
 import { Colorway, getColor } from '../../../resources/colors'
 import { safeNetworkMetadata } from '../../../resources/domain/networkMetadata'
+import { isNetworkConnected } from '../../../resources/utils/chains'
 import store from '../../store'
 
 import type { Chain, ChainMetadata, Origin } from '../../store/state'
@@ -131,7 +132,7 @@ function getActiveChains(): RPC.GetEthereumChains.Chain[] {
           chainId: id,
           networkId: id,
           name,
-          connected: chain.connection.endpoints.some((endpoint) => endpoint.connected),
+          connected: isNetworkConnected(chain),
           nativeCurrency: {
             name: currencyName,
             symbol,

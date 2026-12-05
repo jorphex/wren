@@ -4,7 +4,6 @@ const { randomBytes } = require('crypto')
 import { isAddress } from 'ethers'
 import { openFileDialog } from '../windows/dialog'
 import { routeWalletCallRequest } from './walletCalls'
-import { applyRequestUpdate } from './updateRequest'
 import { enforceRequestOriginAuthorization } from './requestAuthorization'
 import { respondToExtensionPairing } from '../api/extensionPairing'
 import { revokeCompanionAccess } from '../api/companionAccess'
@@ -24,6 +23,7 @@ const store = require('../store').default
 const nebulaApi = require('../nebula').default
 
 const { arraysEqual, randomLetters } = require('../../resources/utils')
+const { isNetworkConnected } = require('../../resources/utils/chains')
 const { isSignatureRequest } = require('../signatures')
 const { onRendererRpc } = require('../ipc/renderer')
 const { encodeRendererRpcValues, parseRendererRpcResponse } = require('../ipc/rpcSchemas')
@@ -83,7 +83,7 @@ const approvalRevocations = new TokenApprovalRevocations({
     new Promise((resolve, reject) => {
       const chainId = Number(BigInt(transaction.chainId))
       const network = store('main.networks.ethereum', chainId)
-      if (!network?.on || !network.connection.endpoints.some((endpoint) => endpoint.connected)) {
+      if (!network?.on || !isNetworkConnected(network)) {
         return reject(new Error('Connect this network to review revocation'))
       }
       const duplicate = Object.values(accounts.current()?.requests || {}).some(
@@ -268,7 +268,11 @@ const rpc = {
     )
   },
   updateRequest(accountId, reqId, data, actionId, cb) {
-    callbackWhenDone(() => applyRequestUpdate(accounts, reqId, data, actionId, accountId), cb)
+    callbackWhenDone(() => {
+      if (!accounts.updateRequest(reqId, data, actionId, accountId)) {
+        throw new Error('Request update was not applied')
+      }
+    }, cb)
   },
   approveRequest(req, options, cb = () => {}) {
     if (typeof options === 'function') {

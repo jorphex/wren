@@ -7,7 +7,6 @@ const SeedSigner = require('./SeedSigner')
 const RingSigner = require('./RingSigner')
 const { osSignerStorage } = require('./runtimeStorage')
 const { stripHexPrefix } = require('@ethereumjs/util')
-const { recoveryPhrase } = require('./generate')
 const { MINIMUM_NEW_PASSWORD_SCORE, MINIMUM_PASSWORD_LENGTH } = require('../../../resources/domain/password')
 
 const eraseProtectedSignerFiles = (id) => require('./HotSigner').eraseSignerFiles(id)
@@ -136,23 +135,6 @@ const createStagedSigner = (signers, signer, addSecret, cb) =>
   )
 
 module.exports = {
-  newPhrase: (cb) => {
-    try {
-      cb(null, recoveryPhrase())
-    } catch (error) {
-      cb(error)
-    }
-  },
-  createFromSeed: (signers, seed, password, cb) => {
-    if (!seed) return cb(new Error('Seed required to create hot signer'))
-    try {
-      validatePassword(password)
-    } catch (error) {
-      return cb(error)
-    }
-    const signer = new SeedSigner(undefined, { deferPersistence: true })
-    return createStagedSigner(signers, signer, (done) => signer.addSeed(seed, password, done), cb)
-  },
   createFromPhrase: (signers, phrase, password, passwordOptions, cb) => {
     if (!phrase) return cb(new Error('Phrase required to create hot signer'))
     try {

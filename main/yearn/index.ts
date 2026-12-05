@@ -8,8 +8,8 @@ import provider from '../provider'
 import store from '../store'
 import { requireStoreAction } from '../store/action'
 import { externalAllowed, externalRequestSignal } from '../externalServices'
+import { isNetworkConnected } from '../../resources/utils/chains'
 import { createYearnPositionsService, hasYearnPositions } from './positions'
-import { preserveEarnReviewWindow } from './review'
 import { createYearnCatalogService } from './service'
 import {
   createYearnWorkflowService,
@@ -68,7 +68,7 @@ const positionsDependencies = {
     if (!network) return null
     return {
       on: network.on === true,
-      connected: network.connection.endpoints.some((endpoint) => endpoint.connected)
+      connected: isNetworkConnected(network)
     }
   },
   readContract
@@ -126,7 +126,7 @@ const queueTransaction = (
       { type: 'ethereum', id: transaction.chainId },
       () => {
         queued = true
-        preserveEarnReviewWindow(requireStoreAction('setDash'))
+        requireStoreAction('setDash')({ showing: true })
         resolve()
         if (pendingResult) onResult(pendingResult)
       },
@@ -138,15 +138,7 @@ const workflowService = createYearnWorkflowService({
   depositsAllowed: () => externalAllowed('earn'),
   getCatalog: () => catalogService.getCatalog(),
   getCurrentAccount: () => accounts.current() || null,
-  getNetworkStatus: (chainId) => {
-    const network = store('main.networks.ethereum', chainId)
-    return network
-      ? {
-          on: network.on === true,
-          connected: network.connection.endpoints.some((endpoint) => endpoint.connected)
-        }
-      : null
-  },
+  getNetworkStatus: positionsDependencies.getNetworkStatus,
   readContract,
   simulateContract,
   getReceipt: (chainId, hash) => sendRpc(chainId, 'eth_getTransactionReceipt', [hash]),

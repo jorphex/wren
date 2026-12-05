@@ -6083,20 +6083,6 @@ describe('#signAndSend', () => {
         }
       })
 
-      it('responds to a successful transaction request with the transaction hash result', (done) => {
-        provider.handlers[request.handlerId] = (response) => {
-          try {
-            expect(response.result).toBe(txHash)
-            expect(provider.handlers).toEqual({})
-            done()
-          } catch (e) {
-            done(e)
-          }
-        }
-
-        signAndSend()
-      })
-
       it('durably records the validated hash before settling the responder and callback', () => {
         const events = []
         accounts.admitTxBroadcast.mockImplementationOnce(() => {

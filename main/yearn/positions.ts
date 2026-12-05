@@ -9,6 +9,7 @@ import {
   type YearnPositionsResult,
   type YearnVault
 } from '../../resources/domain/yearn'
+import { erc20Interface as erc20 } from '../../resources/contracts'
 import { isWatchOnlyAccountType } from '../../resources/domain/signer'
 import multicall, { type Call } from '../multicall'
 import { YEARN_CATALOG } from './catalog'
@@ -16,7 +17,6 @@ import { YEARN_CATALOG } from './catalog'
 const balanceOfAbi = 'function balanceOf(address account) view returns (uint256)'
 const cooldownStatusAbi =
   'function getCooldownStatus(address user) view returns (uint256 cooldownEnd,uint256 windowEnd,uint256 shares)'
-const erc20 = new Interface([balanceOfAbi])
 const erc4626 = new Interface(['function convertToAssets(uint256 shares) view returns (uint256)'])
 const yvUsdLocked = new Interface([
   'function cooldownDuration() view returns (uint256)',

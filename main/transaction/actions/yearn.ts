@@ -1,6 +1,7 @@
-import { Interface, getAddress } from 'ethers'
+import { getAddress, type Interface } from 'ethers'
 
 import { YEARN_CATALOG } from '../../yearn/catalog'
+import { YearnWorkflowInterfaces } from '../../yearn/workflows/builders'
 import type { YearnVault, YearnWorkflow, YearnWorkflowStep } from '../../../resources/domain/yearn'
 import type { Action } from '.'
 
@@ -39,21 +40,7 @@ interface RecognitionContext {
   vaults?: YearnVault[]
 }
 
-const approve = new Interface(['function approve(address spender,uint256 amount) returns (bool)'])
-const erc4626 = new Interface([
-  'function deposit(uint256 assets,address receiver) returns (uint256)',
-  'function withdraw(uint256 assets,address receiver,address owner) returns (uint256)',
-  'function redeem(uint256 shares,address receiver,address owner) returns (uint256)'
-])
-const yvUsdZap = new Interface([
-  'function zapIn(uint256 assets,address receiver) returns (uint256)',
-  'function zapOut(uint256 shares,address receiver) returns (uint256)'
-])
-const yvUsdLocked = new Interface(['function startCooldown(uint256 shares)', 'function cancelCooldown()'])
-const yBoldZap = new Interface([
-  'function zapIn(uint256 assets,address receiver) returns (uint256)',
-  'function zapOut(uint256 shares,address receiver,uint256 maxLoss) returns (uint256)'
-])
+const { erc20: approve, erc4626, yvUsdZap, yvUsdLocked, yBoldZap } = YearnWorkflowInterfaces
 
 const sameAddress = (left: unknown, right: unknown) =>
   typeof left === 'string' && typeof right === 'string' && left.toLowerCase() === right.toLowerCase()

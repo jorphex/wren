@@ -17,8 +17,7 @@ import AddHardware from './Add/AddHardware'
 import AddHardwareLattice from './Add/AddHardwareLattice'
 import AddPhrase from './Add/AddPhrase'
 import AddRing from './Add/AddRing'
-import CreatePhrase from './Add/CreatePhrase'
-import CreatePrivateKey from './Add/CreatePrivateKey'
+import CreateGenerated from './Add/CreateGenerated'
 import AddKeystore from './Add/AddKeystore'
 import AddAddress from './Add/AddAddress'
 import { compactAccountAddress } from './address'
@@ -62,14 +61,14 @@ export class AddAccounts extends React.Component {
   renderCreateSeed() {
     return (
       <div className='addAccounts cardShow'>
-        <CreatePhrase />
+        <CreateGenerated kind='phrase' />
       </div>
     )
   }
   renderCreateKeyring() {
     return (
       <div className='addAccounts cardShow'>
-        <CreatePrivateKey />
+        <CreateGenerated kind='private-key' />
       </div>
     )
   }

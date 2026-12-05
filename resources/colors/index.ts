@@ -40,5 +40,3 @@ export enum Colorway {
   light = 'light',
   dark = 'dark'
 }
-
-export { light as LIGHT, dark as DARK }

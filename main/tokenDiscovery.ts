@@ -1,6 +1,6 @@
 import BigNumber from 'bignumber.js'
-import { Interface } from 'ethers'
 
+import { erc20Interface as erc20 } from '../resources/contracts'
 import { toTokenId } from '../resources/domain/balance'
 import { toRpcQuantity } from '../resources/domain/transaction/quantity'
 import { AlchemyDiscoveryError, type createAlchemyHoldings } from './alchemyHoldings'
@@ -52,13 +52,6 @@ type AlchemySearch = {
   partial: boolean
 }
 
-const erc20 = new Interface([
-  'function balanceOf(address) view returns (uint256)',
-  'function name() view returns (string)',
-  'function symbol() view returns (string)',
-  'function decimals() view returns (uint8)',
-  'function totalSupply() view returns (uint256)'
-])
 const ADDRESS = /^0x[0-9a-f]{40}$/u
 const word = /^0x[0-9a-fA-F]{64}$/u
 

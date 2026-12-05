@@ -1,3 +1,4 @@
+import { MAX_UINT256 } from '../../resources/domain/transaction/quantity'
 import type { MessageTypeProperty } from '@metamask/eth-sig-util'
 import type { Eip3009Authorization, TypedMessage } from '../../resources/domain/typedData'
 
@@ -13,7 +14,6 @@ const CANCEL_FIELDS = [
   { name: 'authorizer', type: 'address' },
   { name: 'nonce', type: 'bytes32' }
 ]
-const MAX_UINT256 = (1n << 256n) - 1n
 
 const matchesType = (actual: MessageTypeProperty[] | undefined, expected: readonly MessageTypeProperty[]) =>
   actual?.length === expected.length &&

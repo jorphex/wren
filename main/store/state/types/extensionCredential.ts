@@ -6,9 +6,7 @@ import {
   PeerAuthClientKeyBundleSchema,
   PeerAuthFingerprintSchema,
   PeerAuthInstallationIdSchema,
-  PeerAuthPublicKeySchema,
-  peerAuthClientBundleFingerprint,
-  peerAuthFingerprint
+  PeerAuthPublicKeySchema
 } from '../../../api/peerAuth'
 
 export const ExtensionBrowserSchema = z.enum(['chrome', 'firefox', 'safari'])
@@ -19,11 +17,6 @@ export const ExtensionPublicKeyBundleSchema = PeerAuthClientKeyBundleSchema
 
 export type ExtensionPublicKey = z.infer<typeof ExtensionPublicKeySchema>
 export type ExtensionPublicKeyBundle = z.infer<typeof ExtensionPublicKeyBundleSchema>
-
-// A role key fingerprint is useful for diagnostics, but a persisted principal is
-// always the fingerprint of the complete control + page bundle.
-export const extensionPublicKeyFingerprint = peerAuthFingerprint
-export const extensionPublicKeyBundleFingerprint = peerAuthClientBundleFingerprint
 
 export const ExtensionCredentialSchema = z
   .object({

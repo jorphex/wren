@@ -12,6 +12,7 @@ import { NATIVE_CURRENCY } from '../../resources/constants'
 import { FRAME_SEND_ORIGIN, originIdForName } from '../../resources/domain/origin'
 import { isWatchOnlyAccountType } from '../../resources/domain/signer'
 import { parseTokenDecimalAmount } from '../../resources/domain/token/amount'
+import { isNetworkConnected } from '../../resources/utils/chains'
 import {
   NativeMaxQuoteService,
   type NativeMaxPublicQuote,
@@ -113,7 +114,7 @@ function currentAccount() {
 }
 
 function chainAvailable(chain: Chain | undefined) {
-  return Boolean(chain?.on && chain.connection.endpoints.some((endpoint) => endpoint.connected))
+  return Boolean(chain?.on && isNetworkConnected(chain))
 }
 
 function hasPendingManagedSendOnAnotherChain(chainId: number) {

@@ -1,11 +1,6 @@
-import { Interface, keccak256 } from 'ethers'
+import { keccak256 } from 'ethers'
 import { setTimeout, clearTimeout } from 'node:timers'
-
-const tokenInterface = new Interface([
-  'function decimals() view returns (uint8)',
-  'function symbol() view returns (string)',
-  'function name() view returns (string)'
-])
+import { erc20Interface as tokenInterface } from '../../resources/contracts'
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/u
 const MAX_TOKENS = 32
 const READ_TIMEOUT_MS = 4000

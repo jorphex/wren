@@ -2,6 +2,7 @@ import type { MessageTypes, TypedDataV1, TypedMessage as BaseTypedMessage } from
 import { SignTypedDataVersion, TypedDataUtils, typedSignatureHash } from '@metamask/eth-sig-util'
 import { getPermit2Authority } from '../../main/signatures/permit2'
 import { getEip3009Authorization } from '../../main/signatures/eip3009'
+import { MAX_UINT256 } from './transaction/quantity'
 
 export type TypedData<T extends MessageTypes = MessageTypes> = BaseTypedMessage<T>
 export type LegacyTypedData = TypedDataV1
@@ -89,7 +90,6 @@ const ARRAY_TYPE = /\[(?:[1-9][0-9]*)?\]$/
 const ARRAY_SUFFIXES = /(\[(?:[1-9][0-9]*)?\])+$/
 const INTEGER_TYPE = /^(u?int)([0-9]+)$/
 const BYTES_TYPE = /^bytes([0-9]+)$/
-const MAX_UINT256 = (1n << 256n) - 1n
 const hasOwn = (value: object, property: PropertyKey) => Object.prototype.hasOwnProperty.call(value, property)
 const isRecord = (value: unknown): value is UnknownRecord =>
   typeof value === 'object' && value !== null && !Array.isArray(value)

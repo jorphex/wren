@@ -51,7 +51,7 @@ import { capitalize } from '../../resources/utils'
 import { ApprovalType } from '../../resources/constants'
 import { createObserver as AssetsObserver, loadAssets } from './assets'
 import { formatErc7811Assets, parseAssetsRequest } from './assets/erc7811'
-import { getTypedDataContext, parseTypedMessage } from './typedData'
+import { getTypedDataContext, parseTypedMessage } from '../../resources/domain/typedData'
 import { parseAddChainRequest, parseChainRequestId } from './chainRequests'
 import { parseWatchAssetRequest } from './watchAsset'
 import {

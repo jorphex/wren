@@ -6,11 +6,9 @@ import { requireStoreAction } from '../store/action'
 import { NativePeerCredentialSchema, type NativePeerCredential } from '../store/state/types/peerCredential'
 import { DesktopAuthIdentitySchema } from './desktopAuthIdentity'
 import { registerPeerCleanup } from './peerConnections'
-import { revokeNativePeerAccess } from './peerRevocation'
 import {
   PEER_AUTH_PROTOCOL,
   PEER_AUTH_VERSION,
-  PeerAuthFingerprintSchema,
   PeerAuthInstallationIdSchema,
   PeerAuthNonceSchema,
   PeerAuthPublicKeySchema,
@@ -341,11 +339,6 @@ export function authenticateNativeRequest(
     publicKey: session.publicKey,
     expiresAt: session.expiresAt
   }
-}
-
-export function revokeNativeCredential(fingerprint: string) {
-  PeerAuthFingerprintSchema.parse(fingerprint)
-  revokeNativePeerAccess(fingerprint)
 }
 
 export function resetNativeAuthRuntimeForTests() {

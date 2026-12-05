@@ -55,14 +55,30 @@ export const formatPercentLabel = (value, label) => {
 const apyMetricLabel = (apy) =>
   formatPercent(apy?.value).toLowerCase() === apy?.label?.toLowerCase() ? 'APY' : apy?.label || 'APY'
 
+const usdCompactFormatter = new Intl.NumberFormat(undefined, {
+  style: 'currency',
+  currency: 'USD',
+  notation: 'compact',
+  maximumFractionDigits: 1
+})
+const usdThousandsFormatter = new Intl.NumberFormat(undefined, {
+  style: 'currency',
+  currency: 'USD',
+  notation: 'standard',
+  maximumFractionDigits: 1
+})
+const usdWholeFormatter = new Intl.NumberFormat(undefined, {
+  style: 'currency',
+  currency: 'USD',
+  notation: 'standard',
+  maximumFractionDigits: 0
+})
+
 export const formatUsd = (value) => {
   if (typeof value !== 'number') return 'Unavailable'
-  return new Intl.NumberFormat(undefined, {
-    style: 'currency',
-    currency: 'USD',
-    notation: value >= 1_000_000 ? 'compact' : 'standard',
-    maximumFractionDigits: value >= 1_000 ? 1 : 0
-  }).format(value)
+  const formatter =
+    value >= 1_000_000 ? usdCompactFormatter : value >= 1_000 ? usdThousandsFormatter : usdWholeFormatter
+  return formatter.format(value)
 }
 
 export const formatAmount = (value) => {

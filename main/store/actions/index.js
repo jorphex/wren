@@ -79,11 +79,6 @@ function validateNetworkSettings(network) {
   return networkId
 }
 
-function includesToken(tokens, token) {
-  const existingAddress = token.address.toLowerCase()
-  return tokens.some((t) => t.address.toLowerCase() === existingAddress && t.chainId === token.chainId)
-}
-
 const endpointPath = (netType, netId) => ['main.networks', netType, netId, 'connection.endpoints']
 
 const updateEndpoint = (u, netType, netId, endpointId, update) => {
@@ -167,7 +162,6 @@ module.exports = {
   setEndpoint: (u, netType, netId, endpointId, status) => {
     updateEndpoint(u, netType, netId, endpointId, () => status)
   },
-  setLaunch: (u, launch) => u('main.launch', () => launch),
   toggleLaunch: (u) => u('main.launch', (launch) => !launch),
   toggleReveal: (u) => u('main.reveal', (reveal) => !reveal),
   setGlideSide: (u, side) => {
@@ -267,10 +261,6 @@ module.exports = {
   },
   setAccountCloseLock: (u, value) => {
     u('main.accountCloseLock', () => Boolean(value))
-  },
-  syncPath: (u, path, value) => {
-    if (!path || path === '*' || path.startsWith('main')) return // Don't allow updates to main state
-    u(path, () => value)
   },
   dontRemind: (u, version) => {
     u('main.updater.dontRemind', (dontRemind) => {
@@ -532,9 +522,6 @@ module.exports = {
       return signers
     })
   },
-  setLatticeConfig: (u, id, key, value) => {
-    u('main.lattice', id, key, () => value)
-  },
   updateLattice: (u, deviceId, update) => {
     if (deviceId && update) u('main.lattice', deviceId, (current = {}) => Object.assign(current, update))
   },
@@ -569,9 +556,6 @@ module.exports = {
   },
   setMenubarGasPrice: (u, value) => {
     u('main.menubarGasPrice', () => value)
-  },
-  muteAlphaWarning: (u) => {
-    u('main.mute.alphaWarning', () => true)
   },
   muteWelcomeWarning: (u) => {
     u('main.mute.welcomeWarning', () => true)
@@ -891,14 +875,8 @@ module.exports = {
       return chainsMeta
     })
   },
-  expandDock: (u, expand) => {
-    u('dock.expand', () => expand)
-  },
   pin: (u) => {
     u('main.pin', (pin) => !pin)
-  },
-  saveAccount: (u, id) => {
-    u('main.save.account', () => id)
   },
   setRates: (u, rates) => {
     u('main.rates', (existingRates = {}) => ({ ...existingRates, ...rates }))
@@ -963,19 +941,13 @@ module.exports = {
       }, 1000)
     }
   },
-  omitToken: (u, address, omitToken) => {
-    u('main.accounts', address, 'tokens.omit', (omit) => {
-      omit = omit || []
-      if (omit.indexOf(omitToken) === -1) omit.push(omitToken)
-      return omit
-    })
-  },
   addCustomTokens: (u, tokens) => {
+    const tokenIds = new Set(tokens.map(toTokenId))
     u('main.tokens.custom', (existing = []) => {
       // remove any tokens that have been overwritten by one with
       // the same address and chain ID
       const existingTokens = Array.isArray(existing)
-        ? existing.filter((token) => !includesToken(tokens, token))
+        ? existing.filter((token) => !tokenIds.has(toTokenId(token)))
         : []
       const tokensToAdd = tokens.map((t) => ({ ...t, address: t.address.toLowerCase() }))
 
@@ -1020,8 +992,9 @@ module.exports = {
     })
   },
   addKnownTokens: (u, address, tokens) => {
+    const tokenIds = new Set(tokens.map(toTokenId))
     u('main.tokens.known', address, (existing = []) => {
-      const existingTokens = existing.filter((token) => !includesToken(tokens, token))
+      const existingTokens = existing.filter((token) => !tokenIds.has(toTokenId(token)))
       const tokensToAdd = tokens.map((t) => ({ ...t, address: t.address.toLowerCase() }))
 
       return [...existingTokens, ...tokensToAdd]
@@ -1032,9 +1005,6 @@ module.exports = {
     u('main.tokens.known', address, (existing = []) => existing.filter((token) => !needsRemoval(token)))
   },
   // Dashboard
-  toggleDash: (u, force) => {
-    u('windows.dash.showing', (s) => (force === 'hide' ? false : force === 'show' ? true : !s))
-  },
   closeDash: (u) => {
     u('windows.dash.showing', () => false)
     u('windows.dash.nav', () => []) // Reset nav

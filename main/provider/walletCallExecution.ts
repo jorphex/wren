@@ -1,6 +1,7 @@
 import { keccak256 } from 'ethereum-cryptography/keccak'
 import { bytesToHex, hexToBytes } from 'ethereum-cryptography/utils'
 
+import { MAX_UINT256 } from '../../resources/domain/transaction/quantity'
 import type { WalletCall } from './walletCalls'
 
 const MAX_WALLET_CALLS = 16
@@ -11,7 +12,6 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const DATA = /^0x(?:[0-9a-fA-F]{2})*$/
 const QUANTITY = /^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$/
 const HASH = /^0x[0-9a-fA-F]{64}$/
-const MAX_UINT256 = (1n << 256n) - 1n
 
 export interface WalletCallExecutionInput {
   id: string
