@@ -21,6 +21,7 @@ export default function RecipientPicker({
   addressBook,
   currentAccount,
   onSelect,
+  onClose,
   rememberRecentRecipients = false,
   recentRecipientUses = []
 }) {
@@ -61,7 +62,16 @@ export default function RecipientPicker({
   const noMatches = !accounts.length && !contacts.length && !recentRecipients.length
 
   return (
-    <section className='sendPicker sendContactPicker cardShow' aria-label={COPY.chooseAContact}>
+    <section
+      className='sendPicker sendContactPicker cardShow'
+      aria-label={COPY.chooseAContact}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && onClose) {
+          event.stopPropagation()
+          onClose()
+        }
+      }}
+    >
       <div className='sendPickerSearch wrenInputGroup'>
         <Icon name='search' size={15} />
         <input
@@ -104,7 +114,7 @@ export default function RecipientPicker({
         ) : null}
         {contacts.length ? (
           <div className='sendPickerSection'>
-            <h3 className='sendPickerSectionTitle'>{COPY.savedContacts}</h3>
+            <h3>{COPY.savedContacts}</h3>
             {contacts.map((contact) => (
               <button
                 className='sendContactOption'

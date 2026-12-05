@@ -3,8 +3,10 @@ import { isAddress, ZeroAddress } from 'ethers'
 import AssetMark from '../../../resources/Components/AssetMark'
 import Dropdown from '../../../resources/Components/Dropdown'
 import Icon from '../../../resources/Components/Icon'
+import useCopiedMessage from '../../../resources/Hooks/useCopiedMessage'
 import link from '../../../resources/link'
 import { NATIVE_CURRENCY } from '../../../resources/constants'
+import { privacyPoolChainNames } from '../../../resources/domain/privacyPools'
 import {
   privacyPoolAmountLimit,
   privacyPoolDecimals,
@@ -18,7 +20,7 @@ import { isNetworkConnected } from '../../../resources/utils/chains'
 import { compactAccountAddress } from '../Accounts/address'
 import RecipientPicker from './RecipientPicker'
 
-const chains = { 1: 'Ethereum', 8453: 'Base' }
+const chains = privacyPoolChainNames
 const poolAssets = ['ETH', 'USDC']
 const amountPresets = {
   ETH: ['0.01', '0.1', '1', '10', '100'],
@@ -40,7 +42,7 @@ const progress = {
   open: 'Approve the unlock signature in Wren.',
   quote: 'Getting a payment quote…',
   retry: 'Getting a fresh quote…',
-  confirm: 'Continue in the wallet panel.',
+  confirm: 'Continue in Wren.',
   recover: 'Review the public recovery in Wren.',
   redeem: 'Review the redemption in Wren.',
   refresh: 'Checking your shielded balance…'
@@ -53,7 +55,7 @@ const shieldProgress = {
   confirming: 'Waiting for deposit confirmation…'
 }
 const unavailable = 'Privacy Pools is temporarily unavailable. Check your connection and try again.'
-const name = (account) => account.ensName || account.name || compactAccountAddress(account.id)
+const name = (account) => account.name || account.ensName || compactAccountAddress(account.id)
 const canRequestPayment = (balance) => Number(balance.availableInOnePayment ?? balance.screened) > 0
 
 function shieldDisplay(value, markApproximate = false) {
@@ -68,12 +70,256 @@ function shieldDisplay(value, markApproximate = false) {
 function Button({ children, variant = 'Secondary', large = false, compact = false, ...props }) {
   return (
     <button
-      className={`wrenControl wrenControl${variant}${large ? ' wrenControlLarge wrenHeroPrimary' : ''}${compact ? ' wrenControlCompact' : ''}`}
+      className={`wrenControl wrenControl${variant}${large ? ` wrenControlLarge${variant === 'Primary' ? ' wrenHeroPrimary' : ''}` : ''}${compact ? ' wrenControlCompact' : ''}`}
       type='button'
       {...props}
     >
       {children}
     </button>
+  )
+}
+
+function ConfirmedReceipt({ hash }) {
+  const [copied, copyHash] = useCopiedMessage(hash)
+  return (
+    <details className='privateSendReceipt'>
+      <summary>
+        <span>Transaction confirmed</span>
+        <Icon name='chevron-right' size={16} />
+      </summary>
+      <div className='privateSendReceiptRow'>
+        <code>{hash}</code>
+        <Button compact variant='Ghost' aria-label='Copy transaction hash' onClick={copyHash}>
+          {copied ? 'Copied' : 'Copy'}
+        </Button>
+      </div>
+      {copied ? (
+        <span className='sendRowHint' role='status'>
+          Transaction hash copied
+        </span>
+      ) : null}
+    </details>
+  )
+}
+
+function BalanceView({
+  account,
+  assetMark,
+  balanceRegion,
+  busy,
+  canCheck,
+  canPay,
+  chainId,
+  changeScreen,
+  checkingPayment,
+  funded,
+  hasFunds,
+  hasPendingScreening,
+  needsSync,
+  pendingScreening,
+  quantity,
+  refreshing,
+  run,
+  screeningLabel,
+  secondaryAction,
+  setChainId,
+  showRecoveryAction,
+  showScreeningAction,
+  unlocked,
+  unreadable,
+  view
+}) {
+  const loadingBalance = !view || busy === 'refresh' || (checkingPayment && needsSync)
+  return (
+    <>
+      <section className='sendAssetList' aria-label='Shielded balance' ref={balanceRegion} tabIndex={-1}>
+        <div className='sendPickerSectionTitle privateSendBalanceHeading'>
+          <span>Shielded balance</span>
+          <Dropdown
+            label='Network'
+            options={networkOptions}
+            syncValue={chainId}
+            onChange={setChainId}
+            disabled={Boolean(busy)}
+          />
+        </div>
+        {view?.synced && funded.length ? (
+          funded.map((balance) => (
+            <div className='sendAssetOption privateSendBalanceRow' key={balance.asset}>
+              <AssetMark appearance='plain' asset={assetMark(balance.asset)} />
+              <span className='sendAssetIdentity'>
+                <strong>{balance.asset}</strong>
+                {Number(balance.pending) > 0 ? (
+                  <span>{quantity(balance.pending, balance.asset)} pending screening</span>
+                ) : null}
+                {Number(balance.screened) > 0 && !canRequestPayment(balance) ? (
+                  <span>Payout unavailable</span>
+                ) : null}
+              </span>
+              <span className='sendAssetBalance'>
+                <strong>{quantity(balance.screened, balance.asset)}</strong>
+                <span>Screened</span>
+              </span>
+            </div>
+          ))
+        ) : loadingBalance ? (
+          <p className='privateSendBalanceStatus' role='status'>
+            Checking shielded balance…
+          </p>
+        ) : (
+          <p className='privateSendBalanceStatus'>
+            {unlocked
+              ? view.synced
+                ? 'Nothing shielded yet.'
+                : 'Refresh to check your shielded balance.'
+              : 'Approve a signature to open this wallet’s shielded balance.'}
+          </p>
+        )}
+      </section>
+      {pendingScreening ? (
+        <p className='sendRowHint'>Privacy Pools reviews deposits before you can send or unshield them.</p>
+      ) : null}
+
+      {unlocked ? (
+        <>
+          {unreadable ? (
+            <p className='sendComposerError sendComposerNotice' role='status'>
+              Wren could not read the previous payment record. Public recovery is available.
+            </p>
+          ) : null}
+          <div className='privateSendChoices' role='group' aria-label='Privacy Pools action'>
+            <Button
+              disabled={!canPay || (secondaryAction === 'send' && !hasFunds)}
+              onClick={() => changeScreen(secondaryAction)}
+            >
+              {titles[secondaryAction]}
+            </Button>
+            <Button disabled={!canPay || !hasFunds} onClick={() => changeScreen('unshield')}>
+              Unshield
+            </Button>
+          </div>
+          <div className='privateSendManagement'>
+            {showScreeningAction || showRecoveryAction ? (
+              <div className='privateSendActions' role='group' aria-label='Balance actions'>
+                {showScreeningAction ? (
+                  <Button compact aria-live='polite' disabled={!canCheck} onClick={() => run('refresh')}>
+                    {screeningLabel}
+                  </Button>
+                ) : null}
+                {showRecoveryAction ? (
+                  <Button compact disabled={Boolean(busy)} onClick={() => changeScreen('recover')}>
+                    Recover funds
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+            <details className='privateSendBalanceDetails'>
+              <summary>
+                Balance details <Icon name='chevron-right' size={16} />
+              </summary>
+              <p>
+                Controlled by {name(account)} <code>{account.id}</code>
+              </p>
+              {funded.map((balance) => (
+                <div key={balance.asset}>
+                  {Number(balance.availableInOnePayment) > 0 &&
+                  balance.availableInOnePayment !== balance.screened ? (
+                    <p>
+                      Largest payment from one deposit{' '}
+                      {quantity(balance.availableInOnePayment, balance.asset)}
+                    </p>
+                  ) : null}
+                  {Number(balance.rejected) > 0 ? (
+                    <p>{quantity(balance.rejected, balance.asset)} available for public recovery</p>
+                  ) : null}
+                </div>
+              ))}
+              <div className='privateSendActions'>
+                {!needsSync && !hasPendingScreening && !checkingPayment ? (
+                  <Button disabled={!canCheck} onClick={() => run('refresh')}>
+                    {refreshing ? 'Checking balance…' : 'Refresh'}
+                  </Button>
+                ) : null}
+                <Button disabled={Boolean(busy)} onClick={() => run('lock')}>
+                  Lock
+                </Button>
+              </div>
+            </details>
+          </div>
+        </>
+      ) : null}
+    </>
+  )
+}
+
+function RecoverView({
+  account,
+  canAct,
+  quantity,
+  recoverable,
+  redeemable,
+  run,
+  selectedNote,
+  setNoteId,
+  view
+}) {
+  return (
+    <>
+      {recoverable.length ? (
+        <div className='sendLedgerRow sendFeeRow privateSendRecoveryRow'>
+          <span className='sendRowLabel'>Deposit</span>
+          <Dropdown
+            label='Deposit to recover'
+            disabled={!canAct}
+            syncValue={selectedNote?.id || ''}
+            onChange={setNoteId}
+            options={[
+              ...(recoverable.length > 1 ? [{ text: 'Choose a deposit', value: '' }] : []),
+              ...recoverable.map((note) => ({
+                text: [
+                  quantity(note.amount, note.asset),
+                  '…' + note.reference,
+                  note.createdAt && recoveryDate.format(note.createdAt * 1000)
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+                value: note.id
+              }))
+            ]}
+          />
+          {selectedNote?.returnsShares ? (
+            <p className='sendRowHint'>
+              Returns pp{selectedNote.asset} shares. Redeem them here for{' '}
+              {selectedNote.asset === 'ETH' ? 'WETH' : 'USDC'}.
+            </p>
+          ) : null}
+        </div>
+      ) : (
+        <p className='sendRowHint'>There are no deposits to recover.</p>
+      )}
+      <p className='sendRowHint'>
+        Recovery returns a full deposit to {name(account)} and publicly links it to that wallet.
+      </p>
+      {redeemable.map((symbol) => {
+        const underlying = symbol === 'ETH' ? 'WETH' : 'USDC'
+        return (
+          <details key={symbol}>
+            <summary>
+              <span>{quantity(view.sharesToRedeem[symbol], 'pp' + symbol)} to redeem</span>
+              <Icon name='chevron-right' size={16} />
+            </summary>
+            <div className='privateSendActions'>
+              <Button disabled={!canAct} onClick={() => run('redeem', { asset: symbol, mode: 'underlying' })}>
+                Redeem to {underlying}
+              </Button>
+              <Button disabled={!canAct} onClick={() => run('redeem', { asset: symbol, mode: 'aToken' })}>
+                Redeem to Aave {underlying}
+              </Button>
+            </div>
+          </details>
+        )
+      })}
+    </>
   )
 }
 
@@ -106,6 +352,8 @@ function PoolAccount({
   const alive = useRef(false)
   const running = useRef(false)
   const heading = useRef(null)
+  const balanceRegion = useRef(null)
+  const recipientInput = useRef(null)
   const route = choosingRecipient ? 'recipient' : screen
   const previousScreen = useRef(route)
   const scope = { account: account.id, chainId }
@@ -128,7 +376,11 @@ function PoolAccount({
   }, [account.id, chainId])
 
   useEffect(() => {
-    if (previousScreen.current !== route && route !== 'recipient') heading.current?.focus()
+    if (previousScreen.current !== route && route !== 'recipient') {
+      if (previousScreen.current === 'recipient') recipientInput.current?.focus()
+      else if (route === 'balance') balanceRegion.current?.focus()
+      else heading.current?.focus()
+    }
     previousScreen.current = route
   }, [route])
 
@@ -423,6 +675,7 @@ function PoolAccount({
           accounts={accounts}
           addressBook={addressBook}
           currentAccount={account.id}
+          onClose={() => setChoosingRecipient(false)}
           onSelect={(address) => {
             updateDraft({ recipient: address })
             setChoosingRecipient(false)
@@ -452,12 +705,7 @@ function PoolAccount({
               Check the previous payout before sending again.
             </p>
           ) : null}
-          {confirmed ? (
-            <details className='privateSendReceipt'>
-              <summary>Transaction confirmed</summary>
-              <code>{confirmed}</code>
-            </details>
-          ) : null}
+          {confirmed ? <ConfirmedReceipt hash={confirmed} /> : null}
           {!online ? (
             <p className='sendRowHint' role='status'>
               Connect {chains[chainId]} in Settings to use Privacy Pools.
@@ -465,7 +713,7 @@ function PoolAccount({
           ) : null}
           {view && !view.supported ? (
             <p className='sendRowHint' role='status'>
-              Select a Wren software signer to use Privacy Pools.
+              Select a Wren software wallet to use Privacy Pools.
             </p>
           ) : null}
           {unlocked && !services ? (
@@ -475,187 +723,45 @@ function PoolAccount({
           ) : null}
 
           {home ? (
-            <>
-              <section className='sendAssetList' aria-label='Shielded balance'>
-                <div className='sendPickerSectionTitle privateSendBalanceHeading'>
-                  <span>Shielded balance</span>
-                  <Dropdown
-                    label='Network'
-                    options={networkOptions}
-                    syncValue={chainId}
-                    onChange={setChainId}
-                    disabled={Boolean(busy)}
-                  />
-                </div>
-                {view?.synced && funded.length ? (
-                  funded.map((balance) => (
-                    <div className='sendAssetOption privateSendBalanceRow' key={balance.asset}>
-                      <AssetMark appearance='plain' asset={assetMark(balance.asset)} />
-                      <span className='sendAssetIdentity'>
-                        <strong>{balance.asset}</strong>
-                        {Number(balance.pending) > 0 ? (
-                          <span>{quantity(balance.pending, balance.asset)} pending screening</span>
-                        ) : null}
-                        {Number(balance.screened) > 0 && !canRequestPayment(balance) ? (
-                          <span>Payout unavailable</span>
-                        ) : null}
-                      </span>
-                      <span className='sendAssetBalance'>
-                        <strong>{quantity(balance.screened, balance.asset)}</strong>
-                        <span>Screened</span>
-                      </span>
-                    </div>
-                  ))
-                ) : view && busy !== 'refresh' && !(checkingPayment && needsSync) ? (
-                  <p className='privateSendBalanceStatus'>
-                    {unlocked
-                      ? view.synced
-                        ? 'Nothing shielded yet.'
-                        : 'Refresh to check your shielded balance.'
-                      : 'Approve a signature to open this wallet’s shielded balance.'}
-                  </p>
-                ) : null}
-              </section>
-              {pendingScreening ? (
-                <p className='sendRowHint'>
-                  Privacy Pools reviews deposits before you can send or unshield them.
-                </p>
-              ) : null}
-
-              {unlocked ? (
-                <>
-                  {unreadable ? (
-                    <p className='sendComposerError sendComposerNotice' role='status'>
-                      Wren could not read the previous payment record. Public recovery is available.
-                    </p>
-                  ) : null}
-                  <div className='privateSendChoices' role='group' aria-label='Privacy Pools action'>
-                    <Button
-                      disabled={!canPay || (secondaryAction === 'send' && !hasFunds)}
-                      onClick={() => changeScreen(secondaryAction)}
-                    >
-                      {titles[secondaryAction]}
-                    </Button>
-                    <Button disabled={!canPay || !hasFunds} onClick={() => changeScreen('unshield')}>
-                      Unshield
-                    </Button>
-                  </div>
-                  <div className='privateSendManagement'>
-                    {showScreeningAction || showRecoveryAction ? (
-                      <div className='privateSendActions' role='group' aria-label='Balance actions'>
-                        {showScreeningAction ? (
-                          <Button
-                            compact
-                            aria-live='polite'
-                            disabled={!canCheck}
-                            onClick={() => run('refresh')}
-                          >
-                            {screeningLabel}
-                          </Button>
-                        ) : null}
-                        {showRecoveryAction ? (
-                          <Button compact disabled={Boolean(busy)} onClick={() => changeScreen('recover')}>
-                            Recover funds
-                          </Button>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    <details className='privateSendBalanceDetails'>
-                      <summary>
-                        Balance details <Icon name='chevron-right' size={16} />
-                      </summary>
-                      <p>
-                        Controlled by {name(account)} <code>{account.id}</code>
-                      </p>
-                      {funded.map((balance) => (
-                        <div key={balance.asset}>
-                          {Number(balance.availableInOnePayment) > 0 &&
-                          balance.availableInOnePayment !== balance.screened ? (
-                            <p>
-                              Largest payment from one deposit{' '}
-                              {quantity(balance.availableInOnePayment, balance.asset)}
-                            </p>
-                          ) : null}
-                          {Number(balance.rejected) > 0 ? (
-                            <p>{quantity(balance.rejected, balance.asset)} available for public recovery</p>
-                          ) : null}
-                        </div>
-                      ))}
-                      <div className='privateSendActions'>
-                        {!needsSync && !hasPendingScreening && !checkingPayment ? (
-                          <Button disabled={!canCheck} onClick={() => run('refresh')}>
-                            {refreshing ? 'Checking balance…' : 'Refresh'}
-                          </Button>
-                        ) : null}
-                        <Button disabled={Boolean(busy)} onClick={() => run('lock')}>
-                          Lock
-                        </Button>
-                      </div>
-                    </details>
-                  </div>
-                </>
-              ) : null}
-            </>
+            <BalanceView
+              account={account}
+              assetMark={assetMark}
+              balanceRegion={balanceRegion}
+              busy={busy}
+              canCheck={canCheck}
+              canPay={canPay}
+              chainId={chainId}
+              changeScreen={changeScreen}
+              checkingPayment={checkingPayment}
+              funded={funded}
+              hasFunds={hasFunds}
+              hasPendingScreening={hasPendingScreening}
+              needsSync={needsSync}
+              pendingScreening={pendingScreening}
+              quantity={quantity}
+              refreshing={refreshing}
+              run={run}
+              screeningLabel={screeningLabel}
+              secondaryAction={secondaryAction}
+              setChainId={setChainId}
+              showRecoveryAction={showRecoveryAction}
+              showScreeningAction={showScreeningAction}
+              unlocked={unlocked}
+              unreadable={unreadable}
+              view={view}
+            />
           ) : recovering ? (
-            <>
-              {recoverable.length ? (
-                <div className='sendLedgerRow sendFeeRow privateSendRecoveryRow'>
-                  <span className='sendRowLabel'>Deposit</span>
-                  <Dropdown
-                    label='Deposit to recover'
-                    disabled={!canAct}
-                    syncValue={selectedNote?.id || ''}
-                    onChange={setNoteId}
-                    options={[
-                      ...(recoverable.length > 1 ? [{ text: 'Choose a deposit', value: '' }] : []),
-                      ...recoverable.map((note) => ({
-                        text: [
-                          quantity(note.amount, note.asset),
-                          '…' + note.reference,
-                          note.createdAt && recoveryDate.format(note.createdAt * 1000)
-                        ]
-                          .filter(Boolean)
-                          .join(' · '),
-                        value: note.id
-                      }))
-                    ]}
-                  />
-                  {selectedNote?.returnsShares ? (
-                    <p className='sendRowHint'>
-                      Returns pp{selectedNote.asset} shares. Redeem them here for{' '}
-                      {selectedNote.asset === 'ETH' ? 'WETH' : 'USDC'}.
-                    </p>
-                  ) : null}
-                </div>
-              ) : (
-                <p className='sendRowHint'>There are no deposits to recover.</p>
-              )}
-              <p className='sendRowHint'>
-                Recovery returns a full deposit to {name(account)} and publicly links it to that wallet.
-              </p>
-              {redeemable.map((symbol) => {
-                const underlying = symbol === 'ETH' ? 'WETH' : 'USDC'
-                return (
-                  <details key={symbol}>
-                    <summary>{quantity(view.sharesToRedeem[symbol], 'pp' + symbol)} to redeem</summary>
-                    <div className='privateSendActions'>
-                      <Button
-                        disabled={!canAct}
-                        onClick={() => run('redeem', { asset: symbol, mode: 'underlying' })}
-                      >
-                        Redeem to {underlying}
-                      </Button>
-                      <Button
-                        disabled={!canAct}
-                        onClick={() => run('redeem', { asset: symbol, mode: 'aToken' })}
-                      >
-                        Redeem to Aave {underlying}
-                      </Button>
-                    </div>
-                  </details>
-                )
-              })}
-            </>
+            <RecoverView
+              account={account}
+              canAct={canAct}
+              quantity={quantity}
+              recoverable={recoverable}
+              redeemable={redeemable}
+              run={run}
+              selectedNote={selectedNote}
+              setNoteId={setNoteId}
+              view={view}
+            />
           ) : (
             <>
               {shielding ? (
@@ -761,13 +867,13 @@ function PoolAccount({
                         ) : checkedShield === null ? (
                           <>
                             <span>Couldn’t load balance and limits.</span>
-                            <button
-                              type='button'
-                              className='sendInlineAction'
+                            <Button
+                              compact
+                              variant='Ghost'
                               onClick={() => setShieldCheck((check) => check + 1)}
                             >
                               Retry
-                            </button>
+                            </Button>
                           </>
                         ) : online ? (
                           <span role='status'>Checking balance and limits…</span>
@@ -785,7 +891,10 @@ function PoolAccount({
                   ) : (
                     <span className='sendAmountHints'>
                       {amountFeedback}
-                      <span id='pool-amount-hint'>{paymentHint}</span>
+                      <span id='pool-amount-hint'>
+                        {useMax ? 'Using the single-payment limit including the fee. ' : ''}
+                        {paymentHint}
+                      </span>
                     </span>
                   )}
                 </span>
@@ -823,6 +932,7 @@ function PoolAccount({
                     className={`sendInputWrap wrenInputGroup${recipientError ? ' wrenInputGroupError' : ''}`}
                   >
                     <input
+                      ref={recipientInput}
                       autoComplete='off'
                       aria-describedby={recipientError ? 'pool-recipient-feedback' : undefined}
                       aria-invalid={recipientError || undefined}

@@ -178,7 +178,7 @@ const TypedDataReviewSummary = ({ context, typedMessage, originName, chainName }
             <>
               <div className='typedDataReviewMessage'>
                 <span className='signingReviewLabel'>Message to sign</span>
-                <p>{typedMessage.data.message.purpose}</p>
+                <p>{typedMessage.data?.message?.purpose}</p>
               </div>
               <p className='typedDataReviewHelp'>{presentation.help}</p>
             </>

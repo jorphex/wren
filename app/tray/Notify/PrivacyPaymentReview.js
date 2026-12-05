@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Cluster, ClusterBox } from '../../../resources/Components/Cluster'
 import DialogSurface from '../../../resources/Components/DialogSurface'
 import { DisplayValue } from '../../../resources/Components/DisplayValue'
 import { ReviewDecisionAccount, ReviewDetails } from '../../../resources/Components/SigningReview'
 import useCopiedMessage from '../../../resources/Hooks/useCopiedMessage'
+import { privacyPoolChainNames } from '../../../resources/domain/privacyPools'
 import { privacyPoolDecimals, privacyPoolUsdcAddresses } from '../../../resources/domain/privacyPoolAmounts'
 import { parseTokenDecimalAmount } from '../../../resources/domain/token/amount'
 import link from '../../../resources/link'
@@ -27,6 +28,7 @@ function paymentProgress(status, network) {
     case 'submitting':
       return {
         ...transactionLifecyclePresentation({ status: 'sending' }),
+        title: 'Preparing proof',
         detail: 'Preparing the proof and submitting it to the relayer.'
       }
     case 'confirming':
@@ -34,6 +36,7 @@ function paymentProgress(status, network) {
     case 'updating-balance':
       return {
         ...transactionLifecyclePresentation({ status: 'confirming' }),
+        title: 'Updating balance',
         detail: 'Checking the payout and updating your balance.'
       }
     case 'confirmed':
@@ -64,21 +67,32 @@ export default function PrivacyPaymentReview({
 }) {
   const [busy, setBusy] = useState(false)
   const [hashCopied, setHashCopied] = useState(false)
+  const hashCopyTimer = useRef(null)
   const [recipientCopied, copyRecipient] = useCopiedMessage(quote.recipient)
   const inFlight = useRef(false)
   const dialog = useRef(null)
   const backButton = useRef(null)
   const unshield = quote.purpose === 'unshield'
-  const network = chainId === 1 ? 'Ethereum' : 'Base'
+  const network = privacyPoolChainNames[chainId] || 'Ethereum'
   const monitoring = Boolean(status)
   const receipt = status?.receipt
   const asset = {
     symbol: quote.asset,
     chainId,
-    ...(quote.asset === 'ETH' ? { native: true } : { address: privacyPoolUsdcAddresses[chainId] })
+    ...(quote.asset === 'ETH'
+      ? { native: true }
+      : { address: privacyPoolUsdcAddresses[chainId], artworkKey: 'base-yvusdc-h' })
   }
   const decimals = privacyPoolDecimals(quote.asset)
   const rawAmount = (amount) => parseTokenDecimalAmount(amount, decimals)?.toString()
+
+  useEffect(() => () => clearTimeout(hashCopyTimer.current), [])
+
+  const onHashCopied = () => {
+    clearTimeout(hashCopyTimer.current)
+    setHashCopied(true)
+    hashCopyTimer.current = setTimeout(() => setHashCopied(false), 2000)
+  }
 
   useLayoutEffect(() => {
     if (monitoring && !busy && !dialog.current?.contains(document.activeElement)) backButton.current?.focus()
@@ -168,9 +182,13 @@ export default function PrivacyPaymentReview({
             ) : null}
             {(!monitoring || quote.legacyNativeEth) && (
               <ReviewDetails>
-                {quote.legacyNativeEth ? <p>Native ETH note</p> : null}
+                {quote.legacyNativeEth ? (
+                  <p className='signingReviewTechnical'>Legacy native ETH deposit</p>
+                ) : null}
                 {!monitoring ? (
-                  <p>Quote expires at {new Date(quote.expiresAt).toLocaleTimeString()}.</p>
+                  <p className='signingReviewTechnical'>
+                    Quote expires at {new Date(quote.expiresAt).toLocaleTimeString()}.
+                  </p>
                 ) : null}
               </ReviewDetails>
             )}
@@ -188,14 +206,15 @@ export default function PrivacyPaymentReview({
               chain={{ type: 'ethereum', id: chainId }}
               explorer={hasExplorer}
               copied={hashCopied}
-              onCopy={() => setHashCopied(true)}
+              onCopy={onHashCopied}
               facts={transactionReceiptFacts({
                 chainId,
                 receipt,
                 confirmations: receipt?.confirmations,
                 confirmationsAtReceipt: true,
                 nativeCurrency,
-                pricesEnabled
+                pricesEnabled,
+                feeLabel: 'Relayer gas'
               })}
             />
           ) : null}

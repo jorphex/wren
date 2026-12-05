@@ -790,17 +790,7 @@ button.sendSweepSelectAll.wrenControl
   background var(--wren-surface-card)
   box-shadow 0 10px 26px rgba(0, 0, 0, .34), inset 1px 1px 0 rgba(150, 182, 150, .04)
 
-  h3
-    margin 0
-    padding 12px 14px 10px
-    border-bottom 1px solid var(--wren-ledger-rule)
-    color var(--wren-text-tertiary)
-    font-size var(--wren-type-caption)
-    font-weight 620
-    letter-spacing .055em
-    text-transform uppercase
-
-.sendPickerSectionTitle
+.sendPickerSection h3, .sendPickerSectionTitle
   margin 0
   padding 12px 14px 10px
   border-bottom 1px solid var(--wren-ledger-rule)
@@ -1416,7 +1406,7 @@ button.sendSweepSelectAll.wrenControl
     grid-row 1
 
 .sendComposer.privateSend
-  .sendAmountRow
+  .sendAmountRow, .sendFeeRow, .sendInputRow
     order 0
 
   .sendContactPicker
@@ -1534,11 +1524,40 @@ button.sendSweepSelectAll.wrenControl
     color var(--wren-text-secondary)
     font-size var(--wren-type-small)
 
-    summary
+    > summary
+      display flex
+      align-items center
+      justify-content space-between
+      gap var(--wren-space-2)
       cursor pointer
+      list-style none
+
+      &::-webkit-details-marker
+        display none
+
+    &[open] > summary svg
+      transform rotate(90deg)
 
     code
+      font-family var(--wren-font-mono)
       overflow-wrap anywhere
+      user-select text
 
-  .privateSendReceipt
+  .sendRowHint code
+    font-family var(--wren-font-mono)
+    user-select text
+
+  .privateSendReceipt > summary
     color var(--wren-success)
+
+  .privateSendReceiptRow
+    display flex
+    align-items flex-start
+    justify-content space-between
+    gap var(--wren-space-2)
+    margin-top var(--wren-space-2)
+
+    code
+      flex 1
+      min-width 0
+      color var(--wren-text-primary)

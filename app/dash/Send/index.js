@@ -1610,7 +1610,7 @@ export class Send extends React.Component {
           services={externalServiceEnabled(this.store('main.externalServices'), 'privacyPools')}
         />
       ) : (
-        <div className='sendComposer cardShow'>
+        <div className='sendComposer privateSend cardShow'>
           {this.renderModeSwitch(context)}
           <div className='sendLedger'>
             <p className='sendRowHint'>Switch to a Wren software wallet to use Privacy Pools.</p>

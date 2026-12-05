@@ -65,7 +65,8 @@ export function transactionReceiptFacts({
   transactionData = {},
   nativeCurrency,
   isTestnet,
-  pricesEnabled
+  pricesEnabled,
+  feeLabel
 }) {
   const facts = []
   if (typeof confirmations === 'number') {
@@ -96,7 +97,7 @@ export function transactionReceiptFacts({
     ) : (
       'Unavailable'
     )
-  const label = chainId === 8453 && l1Fee === undefined ? 'Execution fee' : 'Network fee'
+  const label = feeLabel || (chainId === 8453 && l1Fee === undefined ? 'Execution fee' : 'Network fee')
   facts.push(['Block', parseInt(receipt.blockNumber, 16)], [label, value])
   return facts
 }
