@@ -214,7 +214,9 @@ it('confirms stopping ambiguous-submission monitoring and restores focus on Esca
   expect(screen.getByRole('alertdialog').getAttribute('aria-modal')).toBe('true')
   expect(screen.getByText('Stop monitoring this revocation?')).toBeTruthy()
   expect(
-    screen.getByText('This revocation may already be on the network. Stopping monitoring cannot cancel it.')
+    screen.getByText(
+      'This revocation may already be on the network. Stopping monitoring cannot cancel a transaction.'
+    )
   ).toBeTruthy()
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep monitoring' }))

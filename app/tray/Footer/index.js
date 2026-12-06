@@ -383,7 +383,7 @@ export class Footer extends React.Component {
       ? 'Stop monitoring this revocation?'
       : 'Stop monitoring this submitted revocation?'
     const detail = dialog.ambiguous
-      ? 'This revocation may already be on the network. Stopping monitoring cannot cancel it.'
+      ? 'This revocation may already be on the network. Stopping monitoring cannot cancel a transaction.'
       : 'This revocation was submitted, but clearance isn’t verified yet. Stopping monitoring won’t cancel it, and your request queue will resume.'
 
     return (
