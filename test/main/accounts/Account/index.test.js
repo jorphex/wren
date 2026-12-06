@@ -86,8 +86,7 @@ let account
 const accounts = {
   update: jest.fn(),
   getSelectedAddresses: jest.fn(),
-  setSigningProgress: jest.fn(),
-  setTransactionSigningProgress: jest.fn()
+  setSigningProgress: jest.fn()
 }
 
 const accountState = {
@@ -255,7 +254,6 @@ beforeEach(() => {
   provider.accountsChanged.mockClear()
   accounts.update.mockClear()
   accounts.setSigningProgress.mockClear()
-  accounts.setTransactionSigningProgress.mockClear()
   accounts.getSelectedAddresses.mockReturnValue([accountState.address.toLowerCase()])
   simulateTransaction.mockReset().mockImplementation(() => new Promise(() => {}))
   simulateWalletCalls.mockReset().mockImplementation(() => new Promise(() => {}))
@@ -1225,8 +1223,8 @@ describe('#addRequest', () => {
 
     refreshSigner()
     expect(request.approvals[0]?.data).toMatchObject({
-      title: 'Hash-only device review',
-      message: 'Your device receives only hashes. Review the signed fields in Wren.',
+      title: 'Limited device preview',
+      message: 'Your device can only show a hash. Check the details in Wren first.',
       riskCodes: 'device-hash-only'
     })
 
@@ -1236,7 +1234,7 @@ describe('#addRequest', () => {
     expect(combined.approvals[0]?.data).toMatchObject({
       title: 'Typed signature warnings',
       message:
-        '2 warnings in this signature. Your device receives only hashes. Review the signed fields in Wren.',
+        '2 warnings in this signature. Your device can only show a hash. Check the details in Wren first.',
       riskCodes: 'domain-chain-mismatch,device-hash-only'
     })
 
@@ -2990,7 +2988,7 @@ describe('#signTransaction', () => {
     expect(signer.signTransaction).toHaveBeenCalledWith(1, rawTx, expect.any(Function), expect.any(Function))
     expect(callback).toHaveBeenCalledTimes(1)
     expect(callback).toHaveBeenCalledWith(null, '0xsigned')
-    expect(accounts.setTransactionSigningProgress.mock.calls.map((call) => call[2])).toEqual([
+    expect(accounts.setSigningProgress.mock.calls.map((call) => call[2])).toEqual([
       'rechecking-safety',
       'sending-to-signer',
       'waiting-for-signer',

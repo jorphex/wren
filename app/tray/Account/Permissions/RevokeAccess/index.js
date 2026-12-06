@@ -9,7 +9,7 @@ let revokeDescriptionIndex = 0
 export const REVOKE_CONFIRMATION_UNAVAILABLE =
   'Revocation confirmation is unavailable. Wren will keep checking for the access change.'
 export const REVOKE_ACCESS_UNCERTAIN =
-  'Blocked for this session, but couldn’t confirm it was saved. Restarting may restore access.'
+  'Blocked for this session, but Wren couldn’t confirm it was saved. Restarting may restore access.'
 export const REVOKE_ACCESS_SESSION_ONLY =
   'Blocked for this session, but couldn’t be saved. Restarting may restore access.'
 export const isSessionOnlyPersistenceFailure = (result) =>

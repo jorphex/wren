@@ -27,6 +27,7 @@ import {
   AnyAccountRequest,
   AccessRequest,
   TransactionRequest,
+  SigningProgress,
   TransactionReceipt,
   ReplacementType,
   RequestStatus,
@@ -2790,7 +2791,7 @@ export class Accounts extends EventEmitter {
     storedRequest.notice = hwSigner ? 'See Signer' : ''
     if (storedRequest.type === 'transaction') {
       const transactionRequest = storedRequest as TransactionRequest
-      this.setTransactionSigningProgress(
+      this.setSigningProgress(
         transactionRequest.account,
         transactionRequest.handlerId,
         transactionRequest.data.nonce ? 'rechecking-safety' : 'preparing-nonce'
@@ -2809,7 +2810,7 @@ export class Accounts extends EventEmitter {
   setSigningProgress(
     accountId: string,
     handlerId: string,
-    phase: NonNullable<TransactionRequest['signingProgress']>['phase'],
+    phase: SigningProgress['phase'],
     signer?: { type?: string | undefined; name?: string | undefined }
   ) {
     const currentAccount = this.requestAccount(handlerId, accountId)
@@ -2858,15 +2859,6 @@ export class Accounts extends EventEmitter {
     }
     currentAccount.update()
     return true
-  }
-
-  setTransactionSigningProgress(
-    accountId: string,
-    handlerId: string,
-    phase: NonNullable<TransactionRequest['signingProgress']>['phase'],
-    signer?: { type?: string | undefined; name?: string | undefined }
-  ) {
-    return this.setSigningProgress(accountId, handlerId, phase, signer)
   }
 
   setRequestError(handlerId: string, err: unknown, accountId?: string) {
@@ -3154,7 +3146,7 @@ export class Accounts extends EventEmitter {
         }
         currentAccount.requests[handlerId].status = RequestStatus.Sending
         currentAccount.requests[handlerId].notice = 'Sending'
-        this.setTransactionSigningProgress(currentAccount.id, handlerId, 'sending')
+        this.setSigningProgress(currentAccount.id, handlerId, 'sending')
         currentAccount.update()
         cb(null)
       }

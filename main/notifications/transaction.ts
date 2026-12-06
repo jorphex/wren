@@ -13,13 +13,13 @@ import {
 const pendingCopy = {
   'long-pending': {
     title: 'Transaction still pending',
-    status: 'Still waiting for confirmation.',
-    statusWithElapsed: (elapsed: string) => `Submitted ${elapsed} ago, still waiting for confirmation.`
+    status: 'Waiting for confirmation.',
+    statusWithElapsed: (elapsed: string) => `Submitted ${elapsed} ago. Waiting for confirmation.`
   },
   'long-pending-broadcasting': {
     title: 'Checking transaction status',
-    status: 'Waiting for network confirmation.',
-    statusWithElapsed: (elapsed: string) => `Submitted ${elapsed} ago, waiting for network confirmation.`
+    status: 'Checking network status.',
+    statusWithElapsed: (elapsed: string) => `Submitted ${elapsed} ago. Checking network status.`
   }
 }
 

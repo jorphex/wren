@@ -85,11 +85,7 @@ export const ReviewApprovalArguments = ({ approval, assessment }) => (
     <AddressSafetyStatus address={approval.spender} assessment={assessment} />
     <div className='signingReviewAddressRow'>
       <span className='signingReviewLabel'>
-        {approval.kind === 'erc721'
-          ? 'Token ID'
-          : approval.kind === 'erc20'
-            ? 'Amount in base units'
-            : 'Raw value'}
+        {approval.kind === 'erc721' ? 'Token ID' : approval.kind === 'erc20' ? 'Raw amount' : 'Raw value'}
       </span>
       <code>{approval.amount}</code>
     </div>
@@ -99,7 +95,7 @@ export const ReviewApprovalArguments = ({ approval, assessment }) => (
 export const HardwareContractReview = ({ signer, hasCalldata }) =>
   signer?.type?.toLowerCase() === 'ledger' && hasCalldata ? (
     <p className='signingReviewTechnical'>
-      Ledger can’t decode this call on-screen. Verify the details in Wren first.
+      Ledger can’t show these details on-screen. Check them in Wren first.
     </p>
   ) : null
 

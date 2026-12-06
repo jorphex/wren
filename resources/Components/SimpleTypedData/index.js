@@ -48,7 +48,7 @@ const SigningTokenAmount = ({
     <div>
       {!compact ? (
         <span className='signingAuthorityLabel'>
-          {unlimited || formatted !== undefined ? 'Amount' : 'Amount in base units'}
+          {unlimited || formatted !== undefined ? 'Amount' : 'Raw amount'}
         </span>
       ) : null}
       <strong className={formatted === undefined ? '' : 'signingTokenAmountFormatted'}>
@@ -112,8 +112,8 @@ const RISK_MESSAGES = {
   'permit2-maximum-amount': () => 'Requests the maximum possible spending limit.',
   'permit2-noncanonical-contract': ({ permit2 }) =>
     permit2?.verifyingContract
-      ? `Verifying contract ${permit2.verifyingContract} is not the standard Uniswap Permit2 contract.`
-      : 'The verifying contract is unknown and not the standard Uniswap Permit2 contract.',
+      ? 'This contract is not the standard Uniswap Permit2 contract.'
+      : 'The contract is unknown and not the standard Uniswap Permit2 contract.',
   'eip3009-transfer': ({ eip3009 }) =>
     eip3009?.kind === 'transfer'
       ? 'This ERC-3009 signature directly authorizes the displayed token transfer without an onchain approval transaction. Anyone holding the signature can relay this transfer.'
@@ -296,7 +296,7 @@ export const getTypedDataDeviceWarning = (signer, request) => {
 
   if (signer?.signingCapabilities?.typedDataHashOnly) {
     if (signer.type?.toLowerCase() === 'ledger')
-      return 'Ledger receives only hashes. Review the signed fields in Wren.'
+      return 'Ledger can only show a hash. Check the details in Wren first.'
     return `${signer.model || 'This signer'} will display only the EIP-712 domain and message hashes. Verify every structured field in Wren before approving on-device.`
   }
 

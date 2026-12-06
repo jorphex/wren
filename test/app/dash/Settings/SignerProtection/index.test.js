@@ -97,7 +97,7 @@ it('makes clear that insecure basic-text storage is refused', async () => {
   render(<SignerProtection />)
 
   await screen.findByRole('button', { name: 'Retry' })
-  expect(screen.getByText(/refuses insecure basic-text fallback/)).toBeTruthy()
+  expect(screen.getByText(/device protection is unavailable/)).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Enable protection' })).toBeNull()
 })
 

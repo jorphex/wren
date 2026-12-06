@@ -1114,12 +1114,12 @@ class FrameAccount {
       return
     }
 
-    const hashOnlyNotice = 'Your device receives only hashes. Review the signed fields in Wren.'
+    const hashOnlyNotice = 'Your device can only show a hash. Check the details in Wren first.'
     const warningSummary = `${risks.length} warning${risks.length === 1 ? '' : 's'} in this signature.`
     this.syncManagedApproval(req, ApprovalType.SignatureRisk, {
       title:
         hashOnly && risks.length === 1
-          ? 'Hash-only device review'
+          ? 'Limited device preview'
           : kind === 'message'
             ? 'Message signature warnings'
             : 'Typed signature warnings',
@@ -2342,11 +2342,7 @@ class FrameAccount {
       if (err) return cb(err)
       const reviewed = this.reviewedAccountCodeEvidence(rawTx)
       if (reviewed?.request) {
-        this.accounts.setTransactionSigningProgress?.(
-          this.id,
-          reviewed.request.handlerId,
-          'rechecking-safety'
-        )
+        this.accounts.setSigningProgress?.(this.id, reviewed.request.handlerId, 'rechecking-safety')
       }
       inspectTransactionAccountCode(rawTx, {
         send: (payload, callback, targetChain) => provider.connection.send(payload, callback, targetChain)
@@ -2377,12 +2373,7 @@ class FrameAccount {
           const signerIdentity = { type: signerSummary.type, name: signerSummary.model || signerSummary.name }
           const setPhase = (phase: 'sending-to-signer' | 'waiting-for-signer' | 'signed') => {
             if (!reviewed?.request) return
-            this.accounts.setTransactionSigningProgress?.(
-              this.id,
-              reviewed.request.handlerId,
-              phase,
-              signerIdentity
-            )
+            this.accounts.setSigningProgress?.(this.id, reviewed.request.handlerId, phase, signerIdentity)
           }
           const checkBeforeSign = () => beforeSign?.(transactionForSigner(rawTx, signerSummary))
           checkBeforeSign()

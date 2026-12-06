@@ -508,9 +508,9 @@ export function getProxyImplementationChangesPresentation(simulation) {
   const count = evidence.changes.length
   return {
     className: '_txMainTagBad',
-    label: `Changes contract code (${evidence.truncated ? 'at least ' : ''}${count} proxy upgrade${
+    label: `Changes contract code (${count}${evidence.truncated ? '+' : ''} proxy upgrade${
       count === 1 ? '' : 's'
-    })${evidence.truncated ? ' (truncated)' : ''}`
+    })`
   }
 }
 

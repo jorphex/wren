@@ -894,8 +894,9 @@ function PoolAccount({
                     <span className='sendAmountHints'>
                       {amountFeedback}
                       <span id='pool-amount-hint'>
-                        {useMax ? 'Using the single-payment limit including the fee. ' : ''}
-                        {paymentHint}
+                        {useMax && paymentLimit !== null
+                          ? `Using max for one payment (${quantity(paymentLimit, asset)}, fee included).`
+                          : paymentHint}
                       </span>
                     </span>
                   )}

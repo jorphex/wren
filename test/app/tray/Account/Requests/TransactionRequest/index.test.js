@@ -780,7 +780,7 @@ describe('approval editing', () => {
   it.each([
     ['erc721', 'Approve NFT', 'Token ID', 'Approved address'],
     ['unknown', 'Approval type unknown', 'Raw value', 'Target address'],
-    ['erc20', 'Allow token spending', 'Amount in base units', 'Spender']
+    ['erc20', 'Allow token spending', 'Raw amount', 'Spender']
   ])(
     'shows the approval arguments before token metadata resolves for %s',
     (kind, title, valueLabel, addressLabel) => {
@@ -822,7 +822,7 @@ describe('approval editing', () => {
         screen.getByRole('button', { name: `Copy ${addressLabel.toLowerCase()}` }).textContent
       ).toContain(spender)
       expect(screen.queryByRole('button', { name: 'Edit USDC approval' })).toBeNull()
-      expect(screen.getByText(/can’t decode this call on-screen/)).toBeTruthy()
+      expect(screen.getByText(/can’t show these details on-screen/)).toBeTruthy()
     }
   )
 })

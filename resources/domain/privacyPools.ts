@@ -1,5 +1,4 @@
 import { z } from 'zod'
-export { privacyPoolChainNames } from './privacyPoolMessages'
 
 export const PrivacyPoolChainSchema = z.union([z.literal(1), z.literal(8453)])
 export const privacyPoolAssets = ['ETH', 'USDC'] as const

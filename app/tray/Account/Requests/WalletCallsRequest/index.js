@@ -421,7 +421,8 @@ export class WalletCallsRequest extends React.Component {
                           targetEvidence.status === 'delegated' &&
                           targetEvidence.delegateCodeStatus === 'no-code' && (
                             <span>
-                              No delegate bytecode was returned. This may be an empty account or a precompile.
+                              No code was found for this delegate. It may be an empty account or a built-in
+                              network contract.
                             </span>
                           )}
                         {expanded &&

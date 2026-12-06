@@ -300,7 +300,7 @@ it('qualifies empty delegate bytecode instead of implying that execution is impo
   const { user } = render(<WalletCallsRequest originName='example.test' req={req} />)
   expect(screen.getByText(/RPC returned empty code/)).toBeTruthy()
   await user.click(screen.getAllByRole('button', { name: /details/i })[0])
-  expect(screen.getByText(/may be an empty account or a precompile/i)).toBeTruthy()
+  expect(screen.getByText(/may be an empty account or a built-in network contract/i)).toBeTruthy()
 })
 
 it('keeps compact reverting-call evidence and qualified token effects', () => {

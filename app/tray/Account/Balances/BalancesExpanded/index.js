@@ -93,7 +93,7 @@ export class BalancesExpanded extends React.Component {
     const scanning = !lastBalanceUpdate || new Date() - new Date(lastBalanceUpdate) > 1000 * 60
     const hotSigner = ['ring', 'seed'].includes(lastSignerType)
     const hideBalances = this.store('selected.hideBalances')
-    const initialLoading = scanning && balances.length === 0
+    const initialLoading = scanning && storedBalances.length === 0
 
     return (
       <div className='accountViewScroll accountLedgerView balancesExpandedView'>
@@ -104,8 +104,7 @@ export class BalancesExpanded extends React.Component {
               <div className='signerBalancesLoading' role='status'>
                 <span>Loading balances…</span>
               </div>
-            ) : null}
-            {!initialLoading && balances.length === 0 ? (
+            ) : balances.length === 0 ? (
               this.state.balanceFilter ? (
                 <div className='wrenEmptyFilter'>No matching balances</div>
               ) : (

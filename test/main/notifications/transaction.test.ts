@@ -204,19 +204,19 @@ test('watch-only accounts are tagged and distinguish incoming tokens from native
   expect(notifyObservedActivity(watchSend)).toBe(true)
   expect(mockNotifications[0]?.options).toEqual({
     title: 'Sent assets on Base',
-    body: 'Treasury (Watch)\n0x0000…000d'
+    body: 'Treasury (watch-only)\n0x0000…000d'
   })
 
   expect(notifyObservedActivity(tokenReceive)).toBe(true)
   expect(mockNotifications[1]?.options).toEqual({
     title: 'Received tokens on Base',
-    body: 'Treasury (Watch)\n0x0000…000e'
+    body: 'Treasury (watch-only)\n0x0000…000e'
   })
 
   expect(notifyObservedActivity(ethReceive)).toBe(true)
   expect(mockNotifications[2]?.options).toEqual({
     title: 'Received assets on Base',
-    body: 'Treasury (Watch)\n0x0000…000f'
+    body: 'Treasury (watch-only)\n0x0000…000f'
   })
 })
 
@@ -280,12 +280,12 @@ test('pending alerts use calm contextual copy with elapsed time, open Wren, and 
   expect(notifyPendingWalletActivity(pending, 'long-pending')).toBe(true)
   expect(mockNotifications[0]?.options).toEqual({
     title: 'Transaction still pending on Base',
-    body: 'Main Account via app.example\nSubmitted 5m ago, still waiting for confirmation.'
+    body: 'Main Account via app.example\nSubmitted 5m ago. Waiting for confirmation.'
   })
   expect(notifyPendingWalletActivity(pending, 'long-pending-broadcasting')).toBe(true)
   expect(mockNotifications[1]?.options).toEqual({
     title: 'Checking transaction status on Base',
-    body: 'Main Account via app.example\nSubmitted 5m ago, waiting for network confirmation.'
+    body: 'Main Account via app.example\nSubmitted 5m ago. Checking network status.'
   })
   for (const notification of mockNotifications) {
     expect(notification.options.title).not.toContain('·')

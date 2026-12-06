@@ -266,7 +266,7 @@ it('stops known-submission monitoring once and reports the unverified terminal s
   expect(screen.getByText('Stop monitoring this submitted revocation?')).toBeTruthy()
   expect(
     screen.getByText(
-      'This revocation was submitted, but clearance isn’t verified yet. Stopping monitoring won’t cancel it, and your request queue will resume.'
+      'This revocation was submitted, but isn’t confirmed yet. Stopping monitoring won’t cancel it, and your other requests will resume.'
     )
   ).toBeTruthy()
 

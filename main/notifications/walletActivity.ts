@@ -22,12 +22,12 @@ export const walletAlertsEnabled = () =>
   store('main.transactionNotifications') !== false &&
   !windows.isAnyWrenVisible()
 
-export function formatShortHex(value: string | undefined): string {
+function formatShortHex(value: string | undefined): string {
   if (!value || value.length < 14) return ''
   return `${value.slice(0, 6)}…${value.slice(-4)}`
 }
 
-export function isWatchOnlyAccount(account: string): boolean {
+function isWatchOnlyAccount(account: string): boolean {
   const accountState = store('main.accounts', account)
   return Boolean(accountState && isWatchOnlyAccountType(accountState.lastSignerType))
 }
@@ -36,7 +36,7 @@ function notificationAccountLabel(account: string, outsideWren = false): string 
   const name = store('main.accounts', account, 'name')
   const base = typeof name === 'string' && name.trim() ? name.trim() : formatShortHex(account)
   if (!base) return ''
-  if (isWatchOnlyAccount(account)) return `${base} (Watch)`
+  if (isWatchOnlyAccount(account)) return `${base} (watch-only)`
   return outsideWren ? `${base} (outside Wren)` : base
 }
 
