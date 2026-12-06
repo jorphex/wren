@@ -98,7 +98,7 @@ export class SignerProtection extends Component {
       if (status.backend === 'windows_dpapi') {
         return 'Windows DPAPI encryption is unavailable, so device protection cannot be enabled. Existing signer password encryption remains active.'
       }
-      return 'Wren could not find Secret Service or KWallet. It refuses Electron’s insecure basic-text fallback.'
+      return 'No system keychain (Secret Service or KWallet) found. Wren refuses insecure basic-text fallback storage.'
     }
     if (status.state === 'enabled') {
       return `${status.signerFiles} signer file${status.signerFiles === 1 ? '' : 's'} protected by ${backendName(status.backend)}. Your signer password is still required.`

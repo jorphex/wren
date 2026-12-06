@@ -701,6 +701,10 @@
       > button
         width 100%
 
+    .recoveryOptionActions
+      flex-direction column
+      width 100%
+
     .recoveryFields
       grid-template-columns 1fr
 
@@ -732,12 +736,13 @@
   background var(--wren-surface-inset)
 
   button.wrenControl.wrenControlGhost
-    flex 1
+    flex 1 1 auto
     min-width 0
     min-height 44px
     height auto
     padding var(--wren-space-2)
     font-size var(--wren-type-small)
+    white-space nowrap
     border-color transparent
     border-radius var(--wren-radius-sm)
 

@@ -1130,6 +1130,22 @@ export class Settings extends Component {
               })}
             </section>
           ) : null}
+          {companionCredentials.length === 0 && nativeCredentials.length === 0 ? (
+            <section
+              hidden={this.state.category !== 'connections'}
+              className='wrenSettingsSection'
+              aria-labelledby='wren-settings-connections-empty'
+            >
+              <h2 id='wren-settings-connections-empty' className='wrenSettingsSectionTitle'>
+                Connections
+              </h2>
+              <div className='localSetting localSettingExplained'>
+                <div className='signerPermissionDetails'>
+                  No browser companions or local apps are paired with Wren yet.
+                </div>
+              </div>
+            </section>
+          ) : null}
           <section
             hidden={this.state.category !== 'advanced'}
             className='wrenSettingsSection'

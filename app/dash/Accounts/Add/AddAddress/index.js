@@ -234,7 +234,10 @@ class AddAddress extends React.Component {
                     <div className='addAccountResolvingEns'>
                       <div className='addAccountItemOptionTitle'>Resolving ENS name</div>
                       <div className='signerLoading'>
-                        <div className='signerLoadingLoader' />
+                        <span className='signerLoadingStatus' role='status'>
+                          <Icon name='pending' size={20} />
+                          <span>Looking up address…</span>
+                        </span>
                       </div>
                       <button
                         type='button'

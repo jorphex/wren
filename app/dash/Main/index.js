@@ -196,7 +196,7 @@ export class Main extends React.Component {
               }
             >
               <span>Add account</span>
-              <Icon name='external' size={14} />
+              <Icon name='next' size={14} />
             </button>
             <button
               type='button'

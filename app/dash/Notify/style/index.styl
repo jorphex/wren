@@ -174,6 +174,7 @@
 
         .notifyBodyLink
           appearance none
+          margin 0 var(--wren-space-2)
           padding 0
           border 0
           border-radius var(--wren-radius-sm)
@@ -192,11 +193,10 @@
             outline-offset 2px
 
         .notifyBodyHash
-          min-height 58px
-          max-height 58px
+          min-height 44px
           margin-top var(--wren-space-3)
           padding var(--wren-space-3)
-          overflow auto
+          overflow-wrap anywhere
           border 1px solid var(--wren-border-default)
           border-radius var(--wren-radius-sm)
           background var(--wren-surface-inset)
@@ -221,7 +221,7 @@
         position relative
         justify-content center
         align-items center
-        margin-top var(--wren-space-4)
+        margin var(--wren-space-4) auto 0
         padding var(--wren-space-1) var(--wren-space-3)
         border 0
         border-radius var(--wren-radius-sm)
@@ -258,10 +258,12 @@
             pointer-events none
 
           svg
+            width 16px
             height 16px
 
         .notifyCheckText
-          width 210px
+          width auto
+          max-width 100%
           text-align left
           font-size var(--wren-type-small)
           line-height 1.35

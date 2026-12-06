@@ -284,3 +284,31 @@ it('recovers with bounded copy when request admission fails', async () => {
   expect(screen.queryByRole('button', { name: 'Revoke delegation' })).toBeNull()
   expect(link.send).not.toHaveBeenCalled()
 })
+
+it('does not flash a hardware-wallet warning while revocation eligibility is still checking', async () => {
+  link.rpc.mockImplementation((method, ...args) => {
+    const callback = args.at(-1)
+    if (method === 'getAccountExecutionState') {
+      callback(null, {
+        status: 'delegated',
+        account,
+        chainId: 1,
+        source: 'eth_getCode',
+        delegate,
+        codeHash: `0x${'11'.repeat(32)}`
+      })
+    }
+    // Leave getEip7702RevocationEligibility pending
+  })
+  render(
+    <DelegationRevocation
+      accounts={accounts}
+      currentAccount={account}
+      networks={networks}
+      signers={{ [signer.id]: signer }}
+    />
+  )
+
+  expect(await screen.findByText(delegate)).toBeTruthy()
+  expect(screen.queryByText(delegationRevocationCopy.hardware)).toBeNull()
+})

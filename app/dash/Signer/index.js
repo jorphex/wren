@@ -350,19 +350,24 @@ export class Signer extends React.Component {
                     }
                     title={checkSummedAddress}
                     className={!added ? 'signerAccount' : 'signerAccount signerAccountAdded'}
-                    disabled={Boolean(this.state.accountRemovalPending)}
+                    disabled={Boolean(this.state.accountRemovalPending || this.state.accountCreationPending)}
                     onClick={() => {
                       if (this.store('main.accounts', address.toLowerCase())) {
                         this.removeAccount(address)
-                      } else {
+                      } else if (!this.state.accountCreationPending) {
                         const type = getSignerDisplayType(signer)
+                        this.setState({ accountCreationPending: address, accountCreationError: '' })
                         link.rpc(
                           'createAccount',
                           address,
                           `${capitalize(type)} Account`,
                           { type: signer.type },
                           (e) => {
-                            if (e) console.error(e)
+                            if (!this.mounted) return
+                            this.setState({
+                              accountCreationPending: '',
+                              accountCreationError: e ? 'Could not add this account. Try again.' : ''
+                            })
                           }
                         )
                       }
@@ -375,9 +380,9 @@ export class Signer extends React.Component {
                 )
               })}
             </div>
-            {this.state.accountRemovalError ? (
+            {this.state.accountRemovalError || this.state.accountCreationError ? (
               <div className='signerAccountActionError' role='alert'>
-                {this.state.accountRemovalError}
+                {this.state.accountRemovalError || this.state.accountCreationError}
               </div>
             ) : null}
             {this.state.accountRemovalStatus ? (
@@ -415,7 +420,10 @@ export class Signer extends React.Component {
           </>
         ) : signerStatus.busy ? (
           <div className='signerLoading'>
-            <div className='signerLoadingLoader' />
+            <span className='signerLoadingStatus' role='status'>
+              <Icon name='pending' size={20} />
+              <span>{signerStatus.label || 'Connecting…'}</span>
+            </span>
           </div>
         ) : (
           <></>
@@ -521,7 +529,10 @@ export class Signer extends React.Component {
             </div>
           </div>
           <div className='hardwareSignerPromptBusy'>
-            <div className='signerLoadingLoader' />
+            <span className='signerLoadingStatus' role='status'>
+              <Icon name='pending' size={20} />
+              <span>{signerStatus.label || 'Waiting for device…'}</span>
+            </span>
           </div>
           {this.props.promptDismissible ? (
             <button

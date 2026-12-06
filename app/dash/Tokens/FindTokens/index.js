@@ -104,11 +104,12 @@ function TokenResults({ scope, hideBalances, networkName }) {
   const cancel = () => {
     if (!activeRequest.current) return
     activeRequest.current.canceled = true
+    activeRequest.current = null
     if (alchemy) {
       void link.invoke('tokens:cancelAlchemy', requestScope).catch(() => {})
       setPage(null)
     }
-    setPending('canceled')
+    setPending('')
     setMessage('Lookup canceled.')
   }
   return (

@@ -168,7 +168,7 @@ export class Recovery extends Component {
           active: '',
           restorePassword: '',
           restorePending: false,
-          restoreStatus: 'Restore staged. Wren is restarting to replace this profile atomically.',
+          restoreStatus: 'Restore ready. Restarting Wren to apply your backup.',
           inspected: undefined,
           restoreToken: ''
         },

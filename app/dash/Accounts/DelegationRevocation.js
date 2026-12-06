@@ -266,7 +266,9 @@ export class DelegationRevocation extends React.Component {
                   <span>RPC-reported delegation target</span>
                   <strong title={delegate}>{delegate}</strong>
                   <small>Reported by configured RPC · eth_getCode</small>
-                  {eligibility?.status !== 'eligible' ? <small>{COPY.hardware}</small> : null}
+                  {!checking && eligibility?.status !== 'eligible' ? (
+                    <small>{eligibility?.status === 'unavailable' ? COPY.unavailable : COPY.hardware}</small>
+                  ) : null}
                 </div>
                 {eligibility?.status === 'eligible' ? (
                   <button

@@ -708,7 +708,7 @@ function PoolAccount({
           {confirmed ? <ConfirmedReceipt hash={confirmed} /> : null}
           {!online ? (
             <p className='sendRowHint' role='status'>
-              Connect {chains[chainId]} in Settings to use Privacy Pools.
+              Connect {chains[chainId]} in Networks to use Privacy Pools.
             </p>
           ) : null}
           {view && !view.supported ? (

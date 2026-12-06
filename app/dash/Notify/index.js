@@ -283,13 +283,7 @@ export class Notify extends React.Component {
 
   contractData() {
     return (
-      <div
-        className='notifyBoxWrap'
-        onMouseDown={(e) => e.stopPropagation()}
-        style={
-          this.store('view.notify') === 'contractData' ? { transform: 'translateX(calc(-100% - 100px))' } : {}
-        }
-      >
+      <div className='notifyBoxWrap' onMouseDown={(e) => e.stopPropagation()}>
         <div className='notifyBox'>
           <div id='wren-dash-notify-title' className='notifyTitle'>
             <div>Blind signing is disabled</div>
@@ -302,8 +296,6 @@ export class Notify extends React.Component {
               <span>If you understand and trust this request, open the Ethereum app and go to</span>
               <br />
               <span style={{ fontWeight: 'bold' }}>{'Settings > Blind signing'}</span>
-              <br />
-              <span>Only enable it when you understand and trust the request.</span>
             </div>
           </div>
           <div className='notifyInput'>
@@ -325,15 +317,7 @@ export class Notify extends React.Component {
 
   hotAccountWarning() {
     return (
-      <div
-        className='notifyBoxWrap'
-        onMouseDown={(e) => e.stopPropagation()}
-        style={
-          this.store('view.notify') === 'hotAccountWarning'
-            ? { transform: 'translateX(calc(-100% - 100px))' }
-            : {}
-        }
-      >
+      <div className='notifyBoxWrap' onMouseDown={(e) => e.stopPropagation()}>
         <div className='notifyBox'>
           <div id='wren-dash-notify-title' className='notifyTitle'>
             <div>Experimental hot signer</div>
@@ -363,15 +347,7 @@ export class Notify extends React.Component {
 
   hotSignerMismatch() {
     return (
-      <div
-        className='notifyBoxWrap'
-        onMouseDown={(e) => e.stopPropagation()}
-        style={
-          this.store('view.notify') === 'hotSignerMismatch'
-            ? { transform: 'translateX(calc(-100% - 100px))' }
-            : {}
-        }
-      >
+      <div className='notifyBoxWrap' onMouseDown={(e) => e.stopPropagation()}>
         <div className='notifyBox'>
           <div id='wren-dash-notify-title' className='notifyTitle'>
             <div>Hot signer address mismatch</div>

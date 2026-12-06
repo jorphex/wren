@@ -112,48 +112,54 @@ export class AddAccounts extends React.Component {
     if (!accountChooserMode)
       return (
         <div className='addAccounts addAccountsChooser cardShow'>
-          <h1>Add account</h1>
-          <div className='accountTypeList'>
-            <button
-              type='button'
-              className='accountTypeSelect'
-              onClick={() => this.createNewAccount('create-seed')}
-            >
-              <Icon name='add' size={20} /> Create wallet
-            </button>
-            <button
-              type='button'
-              className='accountTypeSelect'
-              onClick={() =>
-                link.send('tray:action', 'navDash', {
-                  view: 'accounts',
-                  data: { showAddAccounts: true, accountChooserMode: 'import' }
-                })
-              }
-            >
-              <Icon name='file' size={20} /> Import wallet
-            </button>
-            <button
-              type='button'
-              className='accountTypeSelect'
-              onClick={() =>
-                link.send('tray:action', 'navDash', {
-                  view: 'accounts',
-                  data: { showAddAccounts: true, accountChooserMode: 'hardware' }
-                })
-              }
-            >
-              <Icon name='hardware' size={20} /> Connect hardware wallet
-            </button>
-            <button
-              type='button'
-              className='accountTypeSelect'
-              onClick={() => this.createNewAccount('nonsigning')}
-            >
-              <Icon name='watch' size={20} /> Watch address
-            </button>
+          <div className='addAccountsHeader'>
+            <div className='addAccountsHeaderTitle'>
+              <h1>Add account</h1>
+            </div>
           </div>
-          <section className='accountTypeAdvanced' aria-labelledby='account-type-advanced'>
+          <div className='accountTypeGroup'>
+            <div className='accountTypeList'>
+              <button
+                type='button'
+                className='accountTypeSelect'
+                onClick={() => this.createNewAccount('create-seed')}
+              >
+                <Icon name='add' size={20} /> Create wallet
+              </button>
+              <button
+                type='button'
+                className='accountTypeSelect'
+                onClick={() =>
+                  link.send('tray:action', 'navDash', {
+                    view: 'accounts',
+                    data: { showAddAccounts: true, accountChooserMode: 'import' }
+                  })
+                }
+              >
+                <Icon name='file' size={20} /> Import wallet
+              </button>
+              <button
+                type='button'
+                className='accountTypeSelect'
+                onClick={() =>
+                  link.send('tray:action', 'navDash', {
+                    view: 'accounts',
+                    data: { showAddAccounts: true, accountChooserMode: 'hardware' }
+                  })
+                }
+              >
+                <Icon name='hardware' size={20} /> Connect hardware wallet
+              </button>
+              <button
+                type='button'
+                className='accountTypeSelect'
+                onClick={() => this.createNewAccount('nonsigning')}
+              >
+                <Icon name='watch' size={20} /> Watch address
+              </button>
+            </div>
+          </div>
+          <section className='accountTypeGroup accountTypeAdvanced' aria-labelledby='account-type-advanced'>
             <h2 id='account-type-advanced'>Advanced</h2>
             <button
               type='button'

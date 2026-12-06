@@ -176,7 +176,7 @@ it('stages the exact inspected backup token only after explicit replacement conf
     password,
     'REPLACE_PROFILE_ON_RESTART'
   )
-  expect(screen.getByRole('status').textContent).toContain('restarting to replace this profile atomically')
+  expect(screen.getByRole('status').textContent).toContain('Restarting Wren to apply your backup.')
   expect(screen.queryByRole('alertdialog')).toBeNull()
 })
 

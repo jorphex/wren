@@ -540,22 +540,30 @@
   align-items center
   padding 20px
 
-.signerLoadingLoader, .signerLoadingLoaderafter
+.signerLoadingStatus
+  display inline-flex
+  align-items center
+  gap var(--wren-space-2)
+  color var(--wren-text-secondary)
+  font-size var(--wren-type-small)
+  font-weight 500
+
+.signerLoadingLoader, .signerLoadingLoader:after
   border-radius 50%
-  width 50px
-  height 50px
+  width 32px
+  height 32px
 
 .signerLoadingLoader
-  margin 60px auto
+  margin 0 auto
   font-size 10px // Spinner geometry; no visible text.
   position relative
   text-indent -9999em
-  border-top 3px solid var(--ghostZ)
-  border-right 3px solid var(--ghostZ)
-  border-bottom 3px solid var(--ghostZ)
-  border-left 3px solid var(--good)
+  border-top 3px solid var(--wren-border-subtle)
+  border-right 3px solid var(--wren-border-subtle)
+  border-bottom 3px solid var(--wren-border-subtle)
+  border-left 3px solid var(--wren-accent-primary)
   transform translateZ(0)
-  animation load8 0.5s infinite linear
+  animation load8 0.7s infinite linear
   will-change transform
 
 @keyframes load8
