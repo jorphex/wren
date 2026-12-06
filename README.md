@@ -235,5 +235,10 @@ Please report vulnerabilities privately through the
 [security policy](SECURITY.md). Only the latest published Wren release receives security fixes.
 
 Wren is a community-maintained continuation of the
-[Frame wallet](https://github.com/floating/frame). Wren's source uses the
-[GNU GPL v3.0](LICENSE). Dependencies have their own licenses.
+[Frame wallet](https://github.com/floating/frame). Wren's source code is licensed under the
+[GNU GPL v3.0](LICENSE) (see [NOTICE](NOTICE) for copyright and attribution notices).
+Dependencies have their own licenses.
+
+The **Wren** name, wordmark, logos, and brand assets are reserved and not covered by the
+GPL-3.0 code license. Forks and modified builds must rebrand so users can distinguish
+official Wren releases from third-party builds.

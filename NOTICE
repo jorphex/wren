@@ -1,0 +1,16 @@
+Wren
+Copyright (C) 2026 Jorphex and Wren contributors
+
+Wren is a modified, independently maintained derivative of Frame:
+Copyright (C) 2021 Frame Labs, Inc. (https://github.com/floating/frame)
+
+Source code is licensed under the GNU General Public License v3.0 (GPL-3.0).
+See LICENSE for the full license text. Redistributions and derivative works
+must retain both the original Frame Labs, Inc. copyright notice and this
+Wren attribution notice in accordance with GPL-3.0.
+
+Brand and trademarks:
+The "Wren" name, wordmark, logos, and brand assets are not licensed under
+GPL-3.0. If you distribute a modified version or fork of this source code,
+you must remove Wren's branding and use a distinct name and icon so users
+are not misled about the origin of the build.
