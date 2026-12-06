@@ -1378,12 +1378,16 @@
   position relative
   z-index 1
   margin-top 28px
+  padding-right 210px
+  overflow hidden
   color var(--wren-text-primary)
   font-family var(--wren-font-ui)
   font-size 40px
   font-weight 400
   line-height 1
   letter-spacing -.7px
+  text-overflow ellipsis
+  white-space nowrap
 
 .accountPortfolioSend
   position absolute
@@ -2007,6 +2011,9 @@ button.accountHomeRename.wrenControl
   .accountPortfolioCard
     height auto
     min-height 144px
+
+  .accountPortfolioValue
+    padding-right 0
 
   .accountPortfolioActions
     position relative

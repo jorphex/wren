@@ -166,7 +166,7 @@ export default function HistoryLookup({ account, networks, approvals = false, on
           ? ` Partial results. ${result.blocks < result.to - result.from + 1 ? `${format(result.blocks)} blocks checked. ` : ''}Matches found so far are saved.`
           : null}
         {result?.status === 'unavailable'
-          ? 'History is unavailable through this RPC. Try again when connected.'
+          ? 'Couldn’t scan history on this network. Check your connection and try again.'
           : null}
         {result?.status === 'busy' ? 'Wren is already scanning this network. Try again shortly.' : null}
         {result?.status === 'cleared'

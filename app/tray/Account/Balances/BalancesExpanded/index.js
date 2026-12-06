@@ -93,18 +93,19 @@ export class BalancesExpanded extends React.Component {
     const scanning = !lastBalanceUpdate || new Date() - new Date(lastBalanceUpdate) > 1000 * 60
     const hotSigner = ['ring', 'seed'].includes(lastSignerType)
     const hideBalances = this.store('selected.hideBalances')
+    const initialLoading = scanning && balances.length === 0
 
     return (
       <div className='accountViewScroll accountLedgerView balancesExpandedView'>
         {this.renderAccountFilter()}
         <div className='balancesExpandedScroll'>
           <section className='balancesExpandedLedger' aria-label='Balances'>
-            {scanning ? (
-              <div className='signerBalancesLoading'>
-                <div className='loader' />
+            {initialLoading ? (
+              <div className='signerBalancesLoading' role='status'>
+                <span>Loading balances…</span>
               </div>
             ) : null}
-            {!scanning && balances.length === 0 ? (
+            {!initialLoading && balances.length === 0 ? (
               this.state.balanceFilter ? (
                 <div className='wrenEmptyFilter'>No matching balances</div>
               ) : (
@@ -120,14 +121,14 @@ export class BalancesExpanded extends React.Component {
               <Cluster>
                 {balances.map(({ chainId, symbol, ...balance }, i) => {
                   return (
-                    <ClusterRow key={chainId + symbol}>
+                    <ClusterRow key={`${chainId}:${balance.address || symbol}`}>
                       <ClusterValue>
                         <Balance
                           chainId={chainId}
                           symbol={symbol}
                           balance={balance}
                           i={i}
-                          scanning={scanning}
+                          scanning={initialLoading}
                         />
                       </ClusterValue>
                     </ClusterRow>
@@ -135,42 +136,43 @@ export class BalancesExpanded extends React.Component {
                 })}
               </Cluster>
             )}
-            <div className='signerBalanceTotal' style={{ opacity: !scanning ? 1 : 0 }}>
-              <div className='signerBalanceButtons'>
-                <button
-                  type='button'
-                  className='signerBalanceButton signerBalanceAddToken wrenControl wrenControlSecondary'
-                  onClick={() => {
-                    link.send('tray:action', 'navDash', { view: 'tokens', data: { notify: 'addToken' } })
-                  }}
-                >
-                  <span>Add token</span>
-                </button>
-              </div>
-              {pricesEnabled ? (
-                <div className='signerBalanceTotalText'>
-                  <div className='signerBalanceTotalLabel'>{'Total'}</div>
-                  <div className='signerBalanceTotalValue'>
-                    {hideBalances ? (
-                      <span aria-label='Total balance hidden'>$••••</span>
-                    ) : (
-                      <>
-                        <span aria-hidden='true'>$</span>
-                        {balances.length > 0 ? totalDisplayValue : '---.--'}
-                      </>
-                    )}
-                  </div>
+            {!initialLoading ? (
+              <div className='signerBalanceTotal'>
+                <div className='signerBalanceButtons'>
+                  <button
+                    type='button'
+                    className='signerBalanceButton signerBalanceAddToken wrenControl wrenControlSecondary'
+                    onClick={() => {
+                      link.send('tray:action', 'navDash', { view: 'tokens', data: { notify: 'addToken' } })
+                    }}
+                  >
+                    <span>Add token</span>
+                  </button>
                 </div>
-              ) : null}
-            </div>
+                {pricesEnabled ? (
+                  <div className='signerBalanceTotalText'>
+                    <div className='signerBalanceTotalLabel'>{'Total'}</div>
+                    <div className='signerBalanceTotalValue'>
+                      {hideBalances ? (
+                        <span aria-label='Total balance hidden'>$••••</span>
+                      ) : (
+                        <>
+                          <span aria-hidden='true'>$</span>
+                          {balances.length > 0 ? totalDisplayValue : '---.--'}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </section>
-          {pricesEnabled && !hideBalances && totalValue.toNumber() > 10000 && hotSigner ? (
+          {!initialLoading && pricesEnabled && !hideBalances && totalValue.toNumber() > 10000 && hotSigner ? (
             <button
               type='button'
               className='signerBalanceWarning'
               aria-expanded={this.state.showHighHotMessage}
               onClick={() => this.setState({ showHighHotMessage: !this.state.showHighHotMessage })}
-              style={scanning ? { opacity: 0 } : { opacity: 1 }}
             >
               <div className='signerBalanceWarningTitle'>High-value account uses a hot signer</div>
               {this.state.showHighHotMessage ? (

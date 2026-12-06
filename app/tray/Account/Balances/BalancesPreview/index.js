@@ -85,8 +85,8 @@ export class BalancesPreview extends React.Component {
         </div>
         {initialLoading ? (
           hideBalances ? (
-            <div className='signerBalancesLoading' role='status' aria-label='Loading balances'>
-              <div className='loader' />
+            <div className='signerBalancesLoading' role='status'>
+              <span>Loading balances…</span>
             </div>
           ) : (
             <BalanceLoading />
@@ -106,7 +106,7 @@ export class BalancesPreview extends React.Component {
           <Cluster>
             {balances.map(({ chainId, symbol, ...balance }, i) => {
               return (
-                <ClusterRow key={chainId + symbol}>
+                <ClusterRow key={`${chainId}:${balance.address || symbol}`}>
                   <ClusterValue>
                     <Balance
                       chainId={chainId}

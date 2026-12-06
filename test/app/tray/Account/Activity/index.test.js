@@ -481,10 +481,7 @@ it.each([
 
 it.each([
   ['broadcasting', 'Broadcast may not have started; Wren is checking the signed transaction hash.'],
-  [
-    'unconfirmed',
-    'Broadcast was attempted, but the network response was not confirmed. Wren is checking the network.'
-  ]
+  ['unconfirmed', 'Sent, but network confirmation hasn’t arrived yet. Wren is checking the network.']
 ])('truthfully distinguishes the %s transaction submission phase', (broadcastPhase, detail) => {
   render(
     <ActivityHarness
@@ -591,7 +588,7 @@ it('announces session-only Activity clearing when persistence is not acknowledge
 
   expect(
     await screen.findByText(
-      'Activity history and address memory are cleared for this session, but Wren could not confirm the change was saved. Restart may restore prior data.'
+      'Cleared for this session, but couldn’t be saved. Restarting may restore prior history.'
     )
   ).toBeTruthy()
 })

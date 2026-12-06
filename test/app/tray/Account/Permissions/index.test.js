@@ -429,7 +429,7 @@ it.each([
     />
   )
   const alert = screen.getByRole('alert')
-  expect(alert.textContent).toContain('could not confirm the saved change')
+  expect(alert.textContent).toContain('couldn’t confirm it was saved')
   expect(alert.textContent).not.toContain('Access revoked for')
   act(() => jest.advanceTimersByTime(4_000))
   expect(screen.queryByRole('alert')).toBeNull()
@@ -851,7 +851,7 @@ it('reconciles clear-all store removal that arrives before a rejected invoke', a
   await act(async () => rejectClear(new Error('transport unavailable')))
 
   const alert = screen.getByRole('alert')
-  expect(alert.textContent).toContain('could not confirm the saved change')
+  expect(alert.textContent).toContain('couldn’t confirm it was saved')
   expect(screen.queryByText('All app access revoked.')).toBeNull()
 })
 
@@ -874,7 +874,7 @@ it('reconciles clear-all store removal that arrives after a rejected invoke', as
     <TestExpanded account={account} moduleId='permissions' permissions={{ managed: permissions.managed }} />
   )
   const alert = screen.getByRole('alert')
-  expect(alert.textContent).toContain('could not confirm the saved change')
+  expect(alert.textContent).toContain('couldn’t confirm it was saved')
   expect(screen.queryByText('All app access revoked.')).toBeNull()
 })
 

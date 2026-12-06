@@ -241,7 +241,8 @@
   .accountSelectorScroll
     height auto
     align-self start
-    overflow hidden
+    overflow-y auto
+    overflow-x hidden
 
     .accountSelectorScrollWrap
       padding 0
@@ -712,7 +713,7 @@ button.accountSwitcherTrigger.wrenControl.wrenControlGhost
   height 44px
   min-height 44px
   padding 0 var(--wren-space-2)
-  grid-template-columns 32px minmax(0, 1fr)
+  grid-template-columns 32px minmax(0, 1fr) 18px
   column-gap var(--wren-space-2)
   border 0
   border-radius 8px
@@ -764,10 +765,10 @@ button.accountSwitcherTrigger.wrenControl.wrenControlGhost
   height 38px !important
   min-height 38px !important
   padding 0 !important
-  border-color transparent !important
+  border-color transparent
   border-radius 8px !important
-  background transparent !important
-  box-shadow none !important
+  background transparent
+  box-shadow none
 
 .accountWorkspaceToggle
   width 48px !important

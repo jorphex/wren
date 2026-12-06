@@ -322,7 +322,11 @@ export const accountModuleHeight = (id, measuredHeight, account, activity = []) 
     const entryCount = activity.filter(
       (entry) => String(entry.account).toLowerCase() === normalizedAccount
     ).length
-    if (!entryCount) return EMPTY_ACTIVITY_MODULE_HEIGHT
+    if (!entryCount) {
+      return measuredHeight > 0
+        ? Math.max(measuredHeight, EMPTY_ACTIVITY_MODULE_HEIGHT)
+        : EMPTY_ACTIVITY_MODULE_HEIGHT
+    }
     return measuredHeight > 0 ? Math.max(measuredHeight, activityModuleMinHeight(entryCount)) : 0
   }
 
@@ -681,7 +685,9 @@ class _AccountBody extends React.Component {
             crumb.data.id === 'balances'
               ? 'Balances'
               : crumb.data.title ||
-                { requests: 'Requests', activity: 'Activity' }[crumb.data.id] ||
+                { requests: 'Requests', activity: 'Activity', permissions: 'Apps with access' }[
+                  crumb.data.id
+                ] ||
                 crumb.data.id
           }
         >

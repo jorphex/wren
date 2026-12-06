@@ -73,8 +73,7 @@ const submittedPresentation = (entry) => {
   if (entry.broadcastPhase === 'unconfirmed') {
     return {
       label: 'Submission unconfirmed',
-      detail:
-        'Broadcast was attempted, but the network response was not confirmed. Wren is checking the network.'
+      detail: 'Sent, but network confirmation hasn’t arrived yet. Wren is checking the network.'
     }
   }
   return null
@@ -694,7 +693,14 @@ export class Activity extends React.Component {
     this.loadActionDetails()
   }
 
-  componentDidUpdate() {
+  componentDidUpdate(prevProps) {
+    if (
+      this.state.navigating &&
+      (prevProps.expanded !== this.props.expanded ||
+        prevProps.expandedData?.detailActivityId !== this.props.expandedData?.detailActivityId)
+    ) {
+      this.setState({ navigating: false })
+    }
     this.focusSelectedEntry()
     this.announceMissingSelectedEntry()
     this.loadActionDetails()
@@ -828,8 +834,7 @@ export class Activity extends React.Component {
       if (result?.success === true && result.durable === true) {
         status = 'Activity history and address memory cleared from this device.'
       } else if (result?.success === false && result.sessionOnly === true) {
-        status =
-          'Activity history and address memory are cleared for this session, but Wren could not confirm the change was saved. Restart may restore prior data.'
+        status = 'Cleared for this session, but couldn’t be saved. Restarting may restore prior history.'
       }
     } catch {
       status = undefined
