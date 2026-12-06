@@ -1,7 +1,7 @@
 import ethProvider from 'eth-provider'
 import log from 'electron-log'
 
-import multicall from '../../../main/multicall'
+import multicall, { supportsChain } from '../../../main/multicall'
 import { Interface, toBeHex } from 'ethers'
 
 jest.mock('eth-provider', () => () => ({ request: jest.fn() }))
@@ -24,6 +24,55 @@ beforeEach(() => {
 it('rejects unsupported chains before making a request', () => {
   expect(() => multicall(999999, eth)).toThrow(/not supported on chain 999999/)
   expect(eth.request).not.toHaveBeenCalled()
+})
+
+it('enables discovery-only Multicall3 for verified catalog chains and excludes unverified ones', async () => {
+  const canonicalChains = [
+    130, 143, 196, 250, 314, 480, 1088, 1101, 1868, 4663, 5000, 8453, 42220, 43114, 57073, 59144, 80094,
+    81457, 534352, 7777777
+  ]
+  const nonCanonicalChains = [
+    [324, '0xf9cda624fbc7e059355ce98a31693d299facd963'],
+    [50104, '0x5f4867441d2416ca88b1b3fd38f21811680cd2c8']
+  ]
+
+  for (const chainId of canonicalChains) {
+    expect(supportsChain(chainId, 'discovery')).toBe(true)
+    expect(supportsChain(chainId, 'tracked')).toBe(false)
+  }
+  for (const [chainId] of nonCanonicalChains) {
+    expect(supportsChain(chainId, 'discovery')).toBe(true)
+    expect(supportsChain(chainId, 'tracked')).toBe(false)
+  }
+  for (const chainId of [4217, 1380012617]) {
+    expect(supportsChain(chainId, 'discovery')).toBe(false)
+    expect(supportsChain(chainId, 'tracked')).toBe(false)
+  }
+
+  const responseInterface = new Interface([
+    'function tryAggregate(bool requireSuccess, tuple(address target, bytes callData)[] calls) returns (tuple(bool success, bytes returndata)[] result)'
+  ])
+  eth.request.mockResolvedValue(responseInterface.encodeFunctionResult('tryAggregate', [[[true, '0x']]]))
+
+  for (const [chainId, expectedAddress] of [
+    [130, '0xca11bde05977b3631167028862be2a173976ca11'],
+    [43114, '0xca11bde05977b3631167028862be2a173976ca11'],
+    ...nonCanonicalChains
+  ]) {
+    await multicall(chainId, eth).call([
+      {
+        target: '0x0000000000000000000000000000000000000001',
+        call: ['function value() returns (uint256 result)'],
+        returns: [(value) => value]
+      }
+    ])
+    expect(eth.request).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        method: 'eth_call',
+        params: [expect.objectContaining({ to: expectedAddress }), 'latest']
+      })
+    )
+  }
 })
 
 it('rejects calls without a function signature', async () => {

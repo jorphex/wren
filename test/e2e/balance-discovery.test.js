@@ -161,9 +161,14 @@ it('keeps a saved custom balance when its contract is excluded from default disc
   evidence.push({ case: 'discovery-exclusion-with-custom-tracking', cached, refreshed })
 })
 
-it.each([8453, 4663])(
+it.each([
+  [8453, '0xca11bde05977b3631167028862be2a173976ca11'],
+  [4663, '0xca11bde05977b3631167028862be2a173976ca11'],
+  [130, '0xca11bde05977b3631167028862be2a173976ca11'],
+  [324, '0xf9cda624fbc7e059355ce98a31693d299facd963']
+])(
   'discovers catalog balances on chain %i and can refresh saved tokens without Multicall',
-  async (chainId) => {
+  async (chainId, multicallAddress) => {
     const catalog = new TokenLoader().getTokens([chainId])
     const expectedBatches = Math.ceil((catalog.length - 1) / 200)
     const [sample, saved] = catalog
@@ -175,7 +180,7 @@ it.each([8453, 4663])(
     let multicallAvailable = true
     server = await startJsonRpcFixture(({ params }) => {
       const [{ to, data }] = params
-      if (to.toLowerCase() !== '0xca11bde05977b3631167028862be2a173976ca11') {
+      if (to.toLowerCase() !== multicallAddress) {
         directCalls.push(to.toLowerCase())
         return { result: balance }
       }

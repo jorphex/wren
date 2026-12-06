@@ -34,11 +34,13 @@ export const abi = [
 
 export const functionSignatureMatcher = /function\s+(?<signature>\w+)/
 
-const catalogMulticall3 = {
+const catalogMulticall3 = (address: Address = '0xca11bde05977b3631167028862be2a173976ca11') => ({
   version: MulticallVersion.V2, // Multicall3 implements the V2 tryAggregate interface.
-  address: '0xca11bde05977b3631167028862be2a173976ca11',
+  address,
   discoveryOnly: true
-}
+})
+
+const canonicalCatalogMulticall3 = catalogMulticall3()
 
 export const multicallAddresses: Record<
   number,
@@ -84,18 +86,38 @@ export const multicallAddresses: Record<
     version: MulticallVersion.V1,
     address: '0xb5b692a88bdfc81ca69dcb1d924f59f0413a602a' // xdai
   },
+  130: canonicalCatalogMulticall3, // Unichain
   137: {
     version: MulticallVersion.V1,
     address: '0x11ce4b23bd875d7f5c6a31084f55fde1e9a87507' // polygon
   },
-  4663: catalogMulticall3, // Robinhood Chain
-  8453: catalogMulticall3, // Base
+  143: canonicalCatalogMulticall3, // Monad
+  196: canonicalCatalogMulticall3, // X Layer
+  250: canonicalCatalogMulticall3, // Fantom
+  314: canonicalCatalogMulticall3, // Filecoin
+  324: catalogMulticall3('0xf9cda624fbc7e059355ce98a31693d299facd963'), // ZKsync Era
+  480: canonicalCatalogMulticall3, // World Chain
+  1088: canonicalCatalogMulticall3, // Metis
+  1101: canonicalCatalogMulticall3, // Polygon zkEVM
+  1868: canonicalCatalogMulticall3, // Soneium
+  4663: canonicalCatalogMulticall3, // Robinhood Chain
+  5000: canonicalCatalogMulticall3, // Mantle
+  8453: canonicalCatalogMulticall3, // Base
   42161: {
     version: MulticallVersion.V2,
     address: '0x7a8eaD64B79C466d8A9Bcfd2a7B7BF938F9Cb542'
   },
+  42220: canonicalCatalogMulticall3, // Celo
+  43114: canonicalCatalogMulticall3, // Avalanche C-Chain
+  50104: catalogMulticall3('0x5f4867441d2416ca88b1b3fd38f21811680cd2c8'), // Sophon
+  57073: canonicalCatalogMulticall3, // Ink
+  59144: canonicalCatalogMulticall3, // Linea
   80001: {
     version: MulticallVersion.V1,
     address: '0x08411add0b5aa8ee47563b146743c13b3556c9cc' // mumbai
-  }
+  },
+  80094: canonicalCatalogMulticall3, // Berachain
+  81457: canonicalCatalogMulticall3, // Blast
+  534352: canonicalCatalogMulticall3, // Scroll
+  7777777: canonicalCatalogMulticall3 // Zora
 }
