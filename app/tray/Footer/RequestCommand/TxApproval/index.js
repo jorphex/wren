@@ -5,7 +5,7 @@ import link from '../../../../../resources/link'
 const TxApproval = ({ req, approval, inline = false, readOnly = false }) => {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
-  const title = approval?.data?.title || 'estimated to fail'
+  const title = approval?.data?.title || 'Estimated to fail'
   const label = approval?.data?.confirmLabel
   const confirmLabel =
     label === 'Proceed Anyway'

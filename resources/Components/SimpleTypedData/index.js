@@ -98,8 +98,7 @@ const completeAuthoritySummary = (context, typedMessage) => {
 }
 
 const RISK_MESSAGES = {
-  'legacy-v1': () =>
-    'Legacy V1 typed data has no EIP-712 domain separation. Verify every field before signing.',
+  'legacy-v1': () => 'Older signature format without network protection. Check every field before signing.',
   'domain-chain-missing': () =>
     'This signature does not declare a domain chain ID and may be valid on more than one chain.',
   'domain-chain-invalid': () =>
@@ -110,8 +109,7 @@ const RISK_MESSAGES = {
     'This Permit2 signature creates standing token allowances for the displayed spender until each allowance expires.',
   'permit2-transfer': () =>
     'This Permit2 signature authorizes the displayed spender to make one-time token transfers up to the displayed amounts.',
-  'permit2-maximum-amount': () =>
-    'At least one Permit2 amount is the maximum value supported by this permission type.',
+  'permit2-maximum-amount': () => 'Requests the maximum possible spending limit.',
   'permit2-noncanonical-contract': ({ permit2 }) =>
     permit2?.verifyingContract
       ? `Verifying contract ${permit2.verifyingContract} is not the standard Uniswap Permit2 contract.`
@@ -120,7 +118,7 @@ const RISK_MESSAGES = {
     eip3009?.kind === 'transfer'
       ? 'This ERC-3009 signature directly authorizes the displayed token transfer without an onchain approval transaction. Anyone holding the signature can relay this transfer.'
       : 'This ERC-3009 signature directly authorizes the displayed token transfer without an onchain approval transaction. The displayed recipient must submit the receive authorization.',
-  'eip3009-maximum-amount': () => 'This ERC-3009 transfer uses the maximum uint256 token amount.'
+  'eip3009-maximum-amount': () => 'Requests the maximum possible transfer amount.'
 }
 
 const displayKey = (key) => key.replace(/([A-Z])/g, ' $1').trim()

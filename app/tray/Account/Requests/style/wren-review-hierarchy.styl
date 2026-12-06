@@ -42,12 +42,16 @@
   position relative
   display grid
   grid-template-columns 112px minmax(0, 1fr)
-  align-items center
+  align-items start
   gap 12px
   padding 8px 0
 
+  > .signingReviewLabel
+    padding-top 6px
+
   > code
     min-width 0
+    padding-top 6px
     overflow-wrap anywhere
 
   &:not(:has(> .signingReviewLabel))
@@ -55,12 +59,16 @@
 
 .signingReviewAddress
   appearance none
-  display flex
+  display inline-flex
+  width fit-content
+  max-width 100%
+  justify-self start
   min-width 0
   min-height 32px
   align-items center
   gap 8px
-  padding 4px 0
+  padding 4px 6px
+  margin-left -6px
   border 0
   border-radius var(--wren-radius-sm)
   color var(--wren-text-secondary)
@@ -70,11 +78,14 @@
 
   .clusterAddress
     min-width 0
-    flex 1 1 auto
+    flex 0 1 auto
 
   > svg
     flex none
     color var(--wren-text-muted)
+
+  &.signingReviewAddressCopied > svg
+    color var(--wren-success)
 
   &:hover
     background var(--wren-surface-hover)
@@ -285,7 +296,10 @@
     margin-bottom 4px
 
     .signingReviewAddress
+      justify-self end
       justify-content flex-end
+      margin-left 0
+      margin-right -6px
 
     .clusterAddress
       flex 0 1 auto
@@ -372,7 +386,8 @@
   appearance none
   flex none
   min-height 32px
-  padding 4px 0 4px 4px
+  padding 4px 8px
+  margin-right -8px
   border 0
   border-radius var(--wren-radius-sm)
   color var(--wren-text-secondary)
@@ -460,7 +475,7 @@
 
   .simpleJson > .simpleJsonChild
     padding 7px 0
-    grid-template-columns 128px minmax(0, 1fr)
+    grid-template-columns 112px minmax(0, 1fr)
 
   .signingRawDisclosure
     border 0
@@ -697,7 +712,8 @@
   .transactionReviewRecipient .clusterAddress,
   .transactionReviewApprovalSpender .clusterAddress
     display grid
-    grid-template-columns minmax(0, 1fr) 16px
+    grid-template-columns minmax(0, max-content) 16px
+    justify-content start
     align-items center
     gap 8px
 
@@ -711,6 +727,9 @@
   display flex
   align-items center
   color var(--wren-text-muted)
+
+.signingReviewCopyIconCopied
+  color var(--wren-success)
 
 .signingDecisionFeeAdjust:focus-visible,
 .signingReviewDataLink:focus-visible

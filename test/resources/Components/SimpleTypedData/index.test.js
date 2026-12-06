@@ -96,7 +96,7 @@ it('shows legacy V1 fields and warnings', () => {
     />
   )
 
-  expect(screen.getByRole('alert').textContent).toMatch(/Legacy V1 typed data/)
+  expect(screen.getByRole('alert').textContent).toMatch(/Older signature format without network protection/)
   expect(screen.getByText('Signed Fields')).toBeTruthy()
   expect(screen.getByText('false')).toBeTruthy()
 })

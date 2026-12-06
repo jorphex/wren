@@ -23,7 +23,7 @@ export const ReviewAddress = ({ address, label, name, source, matchingPositions 
       {label ? <span className='signingReviewLabel'>{label}</span> : null}
       <button
         type='button'
-        className='signingReviewAddress wrenControlCompact'
+        className={`signingReviewAddress wrenControlCompact${copied ? ' signingReviewAddressCopied' : ''}`}
         aria-label={`Copy ${name || label?.toLowerCase() || 'address'}`}
         onClick={copy}
       >
@@ -37,7 +37,7 @@ export const ReviewAddress = ({ address, label, name, source, matchingPositions 
             revealOnHover={false}
           />
         </span>
-        <Icon name='copy' size={16} />
+        <Icon name={copied ? 'check' : 'copy'} size={16} />
       </button>
       <span className='signingReviewCopyStatus' role='status' aria-live='polite'>
         {copied ? 'Address copied' : ''}
@@ -79,7 +79,7 @@ export const ReviewApprovalArguments = ({ approval, assessment }) => (
   <>
     <ReviewAddress
       address={approval.spender}
-      label={{ unknown: 'Address argument', erc20: 'Spender', erc721: 'Approved address' }[approval.kind]}
+      label={{ unknown: 'Target address', erc20: 'Spender', erc721: 'Approved address' }[approval.kind]}
       matchingPositions={addressSafetyTarget(assessment, approval.spender)?.matchingPositions}
     />
     <AddressSafetyStatus address={approval.spender} assessment={assessment} />
@@ -89,7 +89,7 @@ export const ReviewApprovalArguments = ({ approval, assessment }) => (
           ? 'Token ID'
           : approval.kind === 'erc20'
             ? 'Amount in base units'
-            : 'Integer argument'}
+            : 'Raw value'}
       </span>
       <code>{approval.amount}</code>
     </div>
@@ -99,7 +99,7 @@ export const ReviewApprovalArguments = ({ approval, assessment }) => (
 export const HardwareContractReview = ({ signer, hasCalldata }) =>
   signer?.type?.toLowerCase() === 'ledger' && hasCalldata ? (
     <p className='signingReviewTechnical'>
-      Wren sends this call without Ledger display metadata. Check the details on your Ledger.
+      Ledger can’t decode this call on-screen. Verify the details in Wren first.
     </p>
   ) : null
 

@@ -779,7 +779,7 @@ describe('approval editing', () => {
 
   it.each([
     ['erc721', 'Approve NFT', 'Token ID', 'Approved address'],
-    ['unknown', 'Approval type unknown', 'Integer argument', 'Address argument'],
+    ['unknown', 'Approval type unknown', 'Raw value', 'Target address'],
     ['erc20', 'Allow token spending', 'Amount in base units', 'Spender']
   ])(
     'shows the approval arguments before token metadata resolves for %s',
@@ -822,7 +822,7 @@ describe('approval editing', () => {
         screen.getByRole('button', { name: `Copy ${addressLabel.toLowerCase()}` }).textContent
       ).toContain(spender)
       expect(screen.queryByRole('button', { name: 'Edit USDC approval' })).toBeNull()
-      expect(screen.getByText(/display metadata/)).toBeTruthy()
+      expect(screen.getByText(/can’t decode this call on-screen/)).toBeTruthy()
     }
   )
 })
@@ -943,7 +943,7 @@ describe('simulation review', () => {
       />
     )
     expect(screen.getByText('Partial estimate')).toBeTruthy()
-    expect(screen.getByText('From token events')).toBeTruthy()
+    expect(screen.getByText('Estimated from simulation')).toBeTruthy()
     expect(screen.getByText('40 base units')).toBeTruthy()
     expect(screen.getByText('7 base units')).toBeTruthy()
     expect(screen.getAllByText(/base units/)).toHaveLength(2)
@@ -1400,7 +1400,7 @@ describe('simulation review', () => {
 
     expect(getProxyImplementationChangesPresentation({ proxyImplementationCheck: evidence })).toEqual({
       className: '_txMainTagBad',
-      label: 'RPC reports 1 net ERC-1967 implementation slot change'
+      label: 'Changes contract code (1 proxy upgrade)'
     })
     render(<SimulationProxyImplementationChanges simulation={{ proxyImplementationCheck: evidence }} />)
 
@@ -1471,7 +1471,7 @@ describe('simulation review', () => {
 
     expect(getCallTracePresentation({ callTrace: evidence })).toEqual({
       className: '_txMainTagBad',
-      label: '2 RPC-reported execution traces (1 creation, 1 failed) (truncated)'
+      label: '2 internal contract calls (1 creation, 1 failed) (truncated)'
     })
     render(<SimulationCallTrace simulation={{ callTrace: evidence }} />)
 
@@ -1493,14 +1493,14 @@ describe('simulation review', () => {
   })
 
   it.each([
-    ['0', '42', '_txMainTagWarning', 'no current token allowance'],
-    ['7', '0', '_txMainTagGood', 'existing token allowance will be revoked'],
-    ['7', '7', '_txMainTagGood', 'allowance already matches request'],
-    ['7', '42', '_txMainTagBad', 'a different nonzero token allowance']
+    ['0', '42', '_txMainTagWarning', 'New token approval'],
+    ['7', '0', '_txMainTagGood', 'Revokes existing token approval'],
+    ['7', '7', '_txMainTagGood', 'Matches current token approval'],
+    ['7', '42', '_txMainTagBad', 'Replaces an existing token approval']
   ])('summarizes current allowance %s and request %s', (currentAmount, requestedAmount, className, label) => {
     expect(getAllowancePresentation({ allowance: { currentAmount, requestedAmount } })).toEqual({
       className,
-      label: `RPC reports ${label}`
+      label
     })
   })
 

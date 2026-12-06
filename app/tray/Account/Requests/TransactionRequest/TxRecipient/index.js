@@ -53,8 +53,8 @@ export const TransactionRecipientRow = ({
           revealOnHover={false}
           source={identity?.source}
         />
-        <span className='signingReviewCopyIcon'>
-          <Icon name='copy' size={16} />
+        <span className={`signingReviewCopyIcon${copied ? ' signingReviewCopyIconCopied' : ''}`}>
+          <Icon name={copied ? 'check' : 'copy'} size={16} />
         </span>
         <AddressSafetyStatus address={address} assessment={assessment} />
       </div>

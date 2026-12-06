@@ -204,7 +204,7 @@ export const BalanceChanges = ({ account, req, simulation, symbol, tokenFor, set
           ) : null}
           {changes.length || (!setup && tokenChangesUnavailable && title !== 'Token preview unavailable') ? (
             <span className='transactionReviewAssetChangesDisclaimer'>
-              {tokenChangesUnavailable ? 'Token preview unavailable' : 'From token events'}
+              {tokenChangesUnavailable ? 'Token preview unavailable' : 'Estimated from simulation'}
             </span>
           ) : null}
         </div>
@@ -495,7 +495,7 @@ export function getCallTracePresentation(simulation) {
 
   return {
     className: failures ? '_txMainTagBad' : '_txMainTagWarning',
-    label: `${count} RPC-reported execution trace${count === 1 ? '' : 's'}${
+    label: `${count} internal contract call${count === 1 ? '' : 's'}${
       details.length ? ` (${details.join(', ')})` : ''
     }${evidence.truncated ? ' (truncated)' : ''}`
   }
@@ -508,9 +508,9 @@ export function getProxyImplementationChangesPresentation(simulation) {
   const count = evidence.changes.length
   return {
     className: '_txMainTagBad',
-    label: `RPC reports ${evidence.truncated ? 'at least ' : ''}${count} net ERC-1967 implementation slot change${
+    label: `Changes contract code (${evidence.truncated ? 'at least ' : ''}${count} proxy upgrade${
       count === 1 ? '' : 's'
-    }${evidence.truncated ? ' (truncated)' : ''}`
+    })${evidence.truncated ? ' (truncated)' : ''}`
   }
 }
 
@@ -519,16 +519,16 @@ export function getAllowancePresentation(simulation) {
   if (!allowance) return null
 
   if (allowance.currentAmount === allowance.requestedAmount) {
-    return { className: '_txMainTagGood', label: 'RPC reports allowance already matches request' }
+    return { className: '_txMainTagGood', label: 'Matches current token approval' }
   }
   if (allowance.currentAmount === '0') {
-    return { className: '_txMainTagWarning', label: 'RPC reports no current token allowance' }
+    return { className: '_txMainTagWarning', label: 'New token approval' }
   }
   if (allowance.requestedAmount === '0') {
-    return { className: '_txMainTagGood', label: 'RPC reports existing token allowance will be revoked' }
+    return { className: '_txMainTagGood', label: 'Revokes existing token approval' }
   }
 
-  return { className: '_txMainTagBad', label: 'RPC reports a different nonzero token allowance' }
+  return { className: '_txMainTagBad', label: 'Replaces an existing token approval' }
 }
 
 export function getDelegationPresentation(simulation) {
