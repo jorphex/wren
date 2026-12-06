@@ -32,6 +32,7 @@ import {
   RequestStatus,
   RequestMode,
   TypedMessage,
+  SignatureRequest,
   PermitSignatureRequest,
   ApprovalData,
   WalletCallsRequest,
@@ -2794,22 +2795,30 @@ export class Accounts extends EventEmitter {
         transactionRequest.handlerId,
         transactionRequest.data.nonce ? 'rechecking-safety' : 'preparing-nonce'
       )
+    } else if (isSignatureRequest(storedRequest)) {
+      const activeSigner = currentAccount.signer ? store('main.signers', currentAccount.signer) : undefined
+      this.setSigningProgress(storedRequest.account, storedRequest.handlerId, 'sending-to-signer', {
+        type: activeSigner?.type || signerType,
+        name: activeSigner?.model || activeSigner?.name
+      })
     }
     currentAccount.update()
     return true
   }
 
-  setTransactionSigningProgress(
+  setSigningProgress(
     accountId: string,
     handlerId: string,
     phase: NonNullable<TransactionRequest['signingProgress']>['phase'],
-    signer?: { type?: string; name?: string }
+    signer?: { type?: string | undefined; name?: string | undefined }
   ) {
     const currentAccount = this.requestAccount(handlerId, accountId)
-    const request = currentAccount?.getRequest<TransactionRequest>(handlerId)
-    if (!currentAccount || !request || request.type !== 'transaction') return false
+    const request = currentAccount?.getRequest<TransactionRequest | SignatureRequest>(handlerId)
+    if (!currentAccount || !request || (request.type !== 'transaction' && !isSignatureRequest(request))) {
+      return false
+    }
     if (
-      [RequestStatus.Declined, RequestStatus.Error, RequestStatus.Confirmed].includes(
+      [RequestStatus.Declined, RequestStatus.Error, RequestStatus.Confirmed, RequestStatus.Success].includes(
         request.status as RequestStatus
       )
     ) {
@@ -2819,7 +2828,7 @@ export class Accounts extends EventEmitter {
     const previous = request.signingProgress
     if (previous && previous.phase !== phase) {
       const duration = Date.now() - previous.startedAt
-      log.info('transaction signing timing', {
+      log.info(request.type === 'transaction' ? 'transaction signing timing' : 'signature signing timing', {
         phase: previous.phase,
         duration:
           duration < 250
@@ -2849,6 +2858,15 @@ export class Accounts extends EventEmitter {
     }
     currentAccount.update()
     return true
+  }
+
+  setTransactionSigningProgress(
+    accountId: string,
+    handlerId: string,
+    phase: NonNullable<TransactionRequest['signingProgress']>['phase'],
+    signer?: { type?: string | undefined; name?: string | undefined }
+  ) {
+    return this.setSigningProgress(accountId, handlerId, phase, signer)
   }
 
   setRequestError(handlerId: string, err: unknown, accountId?: string) {

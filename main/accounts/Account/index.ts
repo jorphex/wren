@@ -2248,6 +2248,33 @@ class FrameAccount {
     this.accountObserver.remove()
   }
 
+  private pendingSignatureRequest(kind: 'sign', payload: string): AccountRequest | undefined
+  private pendingSignatureRequest(kind: 'typedData', payload: TypedMessage): AccountRequest | undefined
+  private pendingSignatureRequest(
+    kind: 'sign' | 'typedData',
+    payload: string | TypedMessage
+  ): AccountRequest | undefined {
+    return Object.values(this.requests).find((request) => {
+      if (request.status !== RequestStatus.Pending) return false
+      if (kind === 'sign') return request.type === 'sign' && request.data.rawMessage === payload
+      return (
+        (request.type === 'signTypedData' || request.type === 'signErc20Permit') &&
+        request.typedMessage === payload
+      )
+    })
+  }
+
+  private signerIdentityForProgress(s: {
+    type?: string
+    summary?: () => { type?: string; model?: string; name?: string }
+  }) {
+    const signerSummary =
+      typeof s.summary === 'function'
+        ? s.summary()
+        : { type: s.type || this.lastSignerType, model: '', name: '' }
+    return { type: signerSummary.type, name: signerSummary.model || signerSummary.name }
+  }
+
   signMessage(message: string, cb: Callback<string>, beforeSign?: () => void) {
     if (!message) return cb(new Error('No message to sign'))
     if (this.signer) {
@@ -2260,7 +2287,17 @@ class FrameAccount {
       } catch (error) {
         return cb(error instanceof Error ? error : new Error('Dapp guardrail changed before signing'))
       }
-      s.signMessage(index, message, cb)
+      const pendingRequest = this.pendingSignatureRequest('sign', message)
+      const signerIdentity = this.signerIdentityForProgress(s)
+      const setPhase = (phase: 'waiting-for-signer' | 'signed') => {
+        if (!pendingRequest) return
+        this.accounts.setSigningProgress?.(this.id, pendingRequest.handlerId, phase, signerIdentity)
+      }
+      setPhase('waiting-for-signer')
+      s.signMessage(index, message, (signError, signature) => {
+        if (!signError) setPhase('signed')
+        cb(signError, signature)
+      })
     } else {
       cb(new Error('No signer found for this account'))
     }
@@ -2279,7 +2316,17 @@ class FrameAccount {
       } catch (error) {
         return cb(error instanceof Error ? error : new Error('Dapp guardrail changed before signing'))
       }
-      s.signTypedData(index, typedMessage, cb)
+      const pendingRequest = this.pendingSignatureRequest('typedData', typedMessage)
+      const signerIdentity = this.signerIdentityForProgress(s)
+      const setPhase = (phase: 'waiting-for-signer' | 'signed') => {
+        if (!pendingRequest) return
+        this.accounts.setSigningProgress?.(this.id, pendingRequest.handlerId, phase, signerIdentity)
+      }
+      setPhase('waiting-for-signer')
+      s.signTypedData(index, typedMessage, (signError, signature) => {
+        if (!signError) setPhase('signed')
+        cb(signError, signature)
+      })
     } else {
       cb(new Error('No signer found for this account'))
     }

@@ -4298,6 +4298,29 @@ describe('#setRequestPending', () => {
     })
   })
 
+  it.each(['sign', 'signTypedData', 'signErc20Permit'])(
+    'records initial signingProgress for pending %s requests',
+    (type) => {
+      const currentAccount = Accounts.current()
+      currentAccount.lastSignerType = 'trezor'
+      const sigRequest = {
+        ...request,
+        handlerId: `signing-phase-${type}`,
+        type,
+        approvals: []
+      }
+      currentAccount.requests[sigRequest.handlerId] = sigRequest
+      currentAccount.activeReviewHandlerId = sigRequest.handlerId
+
+      expect(Accounts.setRequestPending(sigRequest)).toBe(true)
+      expect(sigRequest.signingProgress).toMatchObject({
+        phase: 'sending-to-signer',
+        signerType: 'trezor',
+        startedAt: expect.any(Number)
+      })
+    }
+  )
+
   it.each(['transaction', 'sign', 'signTypedData', 'signErc20Permit'])(
     'rejects a watch-only %s request before pending state',
     (type) => {

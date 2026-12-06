@@ -86,6 +86,7 @@ let account
 const accounts = {
   update: jest.fn(),
   getSelectedAddresses: jest.fn(),
+  setSigningProgress: jest.fn(),
   setTransactionSigningProgress: jest.fn()
 }
 
@@ -253,6 +254,7 @@ beforeEach(() => {
   nav.forward.mockClear()
   provider.accountsChanged.mockClear()
   accounts.update.mockClear()
+  accounts.setSigningProgress.mockClear()
   accounts.setTransactionSigningProgress.mockClear()
   accounts.getSelectedAddresses.mockReturnValue([accountState.address.toLowerCase()])
   simulateTransaction.mockReset().mockImplementation(() => new Promise(() => {}))
@@ -3263,6 +3265,48 @@ describe('signer address ownership', () => {
       expect(signer[method]).not.toHaveBeenCalled()
     }
   )
+
+  it('tracks waiting-for-signer and signed progress for pending message and typed-data requests', () => {
+    const messageReq = {
+      handlerId: 'pending-sign-msg',
+      type: 'sign',
+      status: 'pending',
+      data: { rawMessage: '0x68656c6c6f' }
+    }
+    const typedMessage = { data: { domain: {}, message: {} }, version: 'V4' }
+    const typedReq = {
+      handlerId: 'pending-sign-typed',
+      type: 'signErc20Permit',
+      status: 'pending',
+      typedMessage
+    }
+    account.requests[messageReq.handlerId] = messageReq
+    account.requests[typedReq.handlerId] = typedReq
+    account.signer = 'signer-id'
+    const signer = {
+      addresses: [accountState.address],
+      type: 'trezor',
+      summary: () => ({ type: 'trezor', model: 'Trezor Safe 5', name: 'Trezor' }),
+      signMessage: jest.fn((_index, _message, cb) => cb(null, '0xsig-msg')),
+      signTypedData: jest.fn((_index, _typed, cb) => cb(null, '0xsig-typed'))
+    }
+    signers.get.mockReturnValue(signer)
+
+    const msgCb = jest.fn()
+    account.signMessage('0x68656c6c6f', msgCb)
+    expect(msgCb).toHaveBeenCalledWith(null, '0xsig-msg')
+
+    const typedCb = jest.fn()
+    account.signTypedData(typedMessage, typedCb)
+    expect(typedCb).toHaveBeenCalledWith(null, '0xsig-typed')
+
+    expect(accounts.setSigningProgress.mock.calls).toEqual([
+      [account.id, 'pending-sign-msg', 'waiting-for-signer', { type: 'trezor', name: 'Trezor Safe 5' }],
+      [account.id, 'pending-sign-msg', 'signed', { type: 'trezor', name: 'Trezor Safe 5' }],
+      [account.id, 'pending-sign-typed', 'waiting-for-signer', { type: 'trezor', name: 'Trezor Safe 5' }],
+      [account.id, 'pending-sign-typed', 'signed', { type: 'trezor', name: 'Trezor Safe 5' }]
+    ])
+  })
 })
 
 describe('background signing metadata', () => {

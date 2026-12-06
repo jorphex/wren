@@ -184,18 +184,20 @@ export interface TransactionRequest extends AccountRequest<'transaction'> {
   retainedPreBroadcastError?: {
     responderPending: boolean
   }
-  signingProgress?: {
-    phase:
-      | 'preparing-nonce'
-      | 'rechecking-safety'
-      | 'sending-to-signer'
-      | 'waiting-for-signer'
-      | 'signed'
-      | 'sending'
-    startedAt: number
-    signerType?: string
-    signerName?: string
-  }
+  signingProgress?: SigningProgress
+}
+
+export interface SigningProgress {
+  phase:
+    | 'preparing-nonce'
+    | 'rechecking-safety'
+    | 'sending-to-signer'
+    | 'waiting-for-signer'
+    | 'signed'
+    | 'sending'
+  startedAt: number
+  signerType?: string
+  signerName?: string
 }
 
 export interface SignRequest extends AccountRequest<'sign'> {
@@ -205,6 +207,7 @@ export interface SignRequest extends AccountRequest<'sign'> {
     context: MessageSigningContext
   }
   approvals: Approval[]
+  signingProgress?: SigningProgress
 }
 
 export type MessageSigningMethod = 'personal_sign' | 'eth_sign'
@@ -257,6 +260,7 @@ export interface DefaultSignTypedDataRequest extends AccountRequest<'signTypedDa
   context: TypedDataContext
   signingMetadata?: import('../reveal/signingMetadata').SigningMetadata
   approvals: Approval[]
+  signingProgress?: SigningProgress
 }
 
 interface EIP2612PermitDomain {
@@ -287,6 +291,7 @@ export interface PermitSignatureRequest extends AccountRequest<'signErc20Permit'
   context: TypedDataContext
   signingMetadata?: import('../reveal/signingMetadata').SigningMetadata
   approvals: Approval[]
+  signingProgress?: SigningProgress
 }
 
 export interface AccessRequest extends AccountRequest<'access'> {
