@@ -6,6 +6,8 @@ import { requireStoreAction } from '../store/action'
 import { createAccountActivityRPC } from './rpc'
 import type { ApprovalHistoryRequest, HistoryRequest, HistoryResult } from './historySchema'
 import { createAccountActivityScanner } from './scanner'
+import { createActivityTokenDiscovery } from './tokenDiscovery'
+import TokenLoader from '../externalData/inventory/tokens'
 import { tokenApprovals } from '../tokenApprovals/runtime'
 import {
   activityTransactionReferenceForOperation,
@@ -18,6 +20,7 @@ import type { WalletCallBatch } from '../store/state/types/walletCallBatch'
 import type { AccountActivityCursors } from '../store/state/types/accountActivity'
 
 const rpc = createAccountActivityRPC(chains)
+const tokenLoader = new TokenLoader()
 const accounts = () => Object.keys(store('main.accounts') || {}).map((a) => a.toLowerCase())
 const networks = () =>
   (Object.values(store('main.networks.ethereum') || {}) as Chain[]).filter(
@@ -33,17 +36,36 @@ function start() {
   enabled = true
   const current = ++generation
   const active = () => enabled && generation === current
+  const isTrackedToken = (chainId: number, account: string, token: string) => {
+    const known: Token[] = store('main.tokens.known', account) || []
+    const custom: Token[] = store('main.tokens.custom') || []
+    return [...known, ...custom].some(
+      ({ chainId: chain, address }) => chain === chainId && address.toLowerCase() === token
+    )
+  }
+  const tokenDiscovery = createActivityTokenDiscovery({
+    rpc,
+    active,
+    isAccountTracked: (account) => accounts().includes(account),
+    isTrackedToken,
+    isExcludedToken: (chainId, token) =>
+      tokenLoader.getDiscoveryExclusions([chainId]).some(({ address }) => address.toLowerCase() === token),
+    catalogToken: (chainId, token) =>
+      tokenLoader.getTokens([chainId]).find(({ address }) => address.toLowerCase() === token),
+    retainTokenBalance: (account, balance) => {
+      if (!active() || !networks().some((chain) => chain.id === balance.chainId)) return
+      if (!accounts().includes(account)) return
+      requireStoreAction('setBalances')(account, [balance])
+      requireStoreAction('addKnownTokens')(account, [balance])
+      requireStoreAction('accountTokensUpdated')(account)
+    }
+  })
   const currentScanner = createAccountActivityScanner({
     rpc,
     tokenApprovals,
     accounts,
-    isTrackedToken: (chainId, account, token) => {
-      const known: Token[] = store('main.tokens.known', account) || []
-      const custom: Token[] = store('main.tokens.custom') || []
-      return [...known, ...custom].some(
-        ({ chainId: chain, address }) => chain === chainId && address.toLowerCase() === token
-      )
-    },
+    isTrackedToken,
+    onObservedTokens: (chainId, tokens) => tokenDiscovery.enqueue(chainId, tokens),
     retainVerifiedTokenGain: (entry) => {
       if (!active() || !networks().some((chain) => chain.id === entry.chainId)) return false
       const entries: ActivityEntry[] = store('main.activity') || []

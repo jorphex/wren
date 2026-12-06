@@ -14,6 +14,7 @@ import { ACTIVITY_RETENTION_MS, type ActivityEntry } from '../store/state/types/
 import { ACTIVITY_HISTORY_BLOCKS, APPROVAL_HISTORY_BLOCKS } from '../../resources/domain/activity/history'
 import { isRecentActivityBlock } from '../../resources/domain/activity/notifications'
 import { hasVerifiedTokenGain, tokenMovements, verifiedWethAction, type Transfer } from './assetEvidence'
+import type { ObservedTokenCandidate } from './tokenDiscovery'
 import type { ApprovalHistoryRequest, HistoryRequest, HistoryResult } from './historySchema'
 import {
   approvalFilter,
@@ -61,6 +62,7 @@ export interface ActivityScannerDependencies {
   accounts: () => string[]
   isTrackedToken?: (chainId: number, account: string, token: string) => boolean
   retainVerifiedTokenGain?: (entry: ActivityEntry) => boolean
+  onObservedTokens?: (chainId: number, tokens: ObservedTokenCandidate[]) => void
   cursor: (chainId: number) => AccountActivityCursor | undefined
   localActivity: (chainId: number, hash: string) => LocalActivity | undefined
   commit: (
@@ -230,12 +232,8 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
         const number = height(evidence.block.number)
         const watched = accounts.filter((account) => number >= cursor!.watchFrom[account]!)
         if (watched.length && evidence.partial) throw new Error('Activity event evidence unavailable')
-        const { entries, approvals, events, notifications, notified, tokenGains } = await materialize(
-          rpc,
-          chainId,
-          evidence,
-          watched,
-          {
+        const { entries, approvals, events, notifications, notified, tokenGains, observedTokens } =
+          await materialize(rpc, chainId, evidence, watched, {
             kind: 'live',
             notified: cursor.notified,
             cutoff,
@@ -248,8 +246,7 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
                 if (oldest) incoming.delete(oldest)
               }
             }
-          }
-        )
+          })
         const block = evidence.block
         // Recheck the block after collecting receipts/logs to avoid committing a replaced block.
         const verified = Header.parse(await rpc('eth_getBlockByNumber', [hex(number), false]))
@@ -272,6 +269,7 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
           events
         )
         for (const entry of notifications) if (entry.completedAt > clearedAt) deps.notify(entry)
+        if (observedTokens.length) deps.onObservedTokens?.(chainId, observedTokens)
         for (const proof of tokenGains) {
           if (tokenProofQueue.length >= MAX_QUEUED_TOKEN_PROOFS) break
           if (proof.gains.length) tokenProofQueue.push({ ...proof, rpc, block })
@@ -313,6 +311,8 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
     const verifyTokens = recent && isTrackedToken && deps.retainVerifiedTokenGain
     const events: ObservedApprovalEvent[] = []
     const entries: ActivityEntry[] = []
+    const observedTokens: ObservedTokenCandidate[] = []
+    const observedTokenKeys = new Set<string>()
     const approvals: ObservedTokenApprovalCall[] = []
     const notifications: ActivityEntry[] = []
     const tokenCandidates: TokenGain[] = []
@@ -451,6 +451,17 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
             tokenCandidates.push({ entry, gains })
           }
         }
+        if (!historical && receipt.status === '0x1' && movements) {
+          let addedForTx = 0
+          for (const [token, amount] of movements) {
+            if (amount <= 0n || isTrackedToken?.(chainId, account, token)) continue
+            const key = `${account}:${token}`
+            if (observedTokenKeys.has(key) || observedTokens.length >= 32 || addedForTx >= 4) continue
+            observedTokenKeys.add(key)
+            observedTokens.push({ account, token })
+            addedForTx++
+          }
+        }
         if (
           recent &&
           !local &&
@@ -479,6 +490,7 @@ export function createAccountActivityScanner(deps: ActivityScannerDependencies) 
       events,
       notifications,
       tokenGains,
+      observedTokens,
       notified,
       partial,
       inspected: selected.length

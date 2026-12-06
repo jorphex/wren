@@ -476,3 +476,21 @@ test.each(['cleared', 'reorged'])('a proof cannot publish a receipt after the ro
   expect(f.entries.size).toBe(change === 'cleared' ? 0 : 1)
   expect(f.notify).not.toHaveBeenCalled()
 })
+
+test('emits unknown incoming ERC-20 contracts to onObservedTokens without emitting tracked ones', async () => {
+  const f = fixture()
+  const unknownToken = '0x00000000000000000000000000000000000000dd'
+  const onObservedTokens = jest.fn()
+  f.deps.isTrackedToken.mockImplementation((_chainId, _account, addr) => addr === token)
+  const scanner = createAccountActivityScanner({ ...f.deps, onObservedTokens })
+
+  await scanner.scan(8453)
+  f.tx(3, outside, token, '0x12345678', [transfer(), { ...transfer(), address: unknownToken }])
+  f.head(5)
+  await scanner.scan(8453)
+
+  expect(onObservedTokens).toHaveBeenCalledTimes(1)
+  expect(onObservedTokens).toHaveBeenCalledWith(8453, [
+    { account: f.deps.accounts()[1], token: unknownToken }
+  ])
+})
