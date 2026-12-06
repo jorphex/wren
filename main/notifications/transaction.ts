@@ -3,17 +3,33 @@ import type { OperationLifecycle } from '../store/state/types/operationLifecycle
 import type { WalletCallBatch } from '../store/state/types/walletCallBatch'
 import type { OperationLifecycleRpc } from '../operationLifecycle/rpc'
 import { Header, height } from '../accountActivity/evidence'
-import { showWalletActivityAlert, walletAlertsEnabled } from './walletActivity'
+import {
+  formatAlertBody,
+  formatAlertTitle,
+  showWalletActivityAlert,
+  walletAlertsEnabled
+} from './walletActivity'
 
 const pendingCopy = {
   'long-pending': {
-    title: 'Wallet activity still pending',
-    body: 'Wren is still checking a submitted wallet activity.'
+    title: 'Transaction still pending',
+    status: 'Still waiting for confirmation.',
+    statusWithElapsed: (elapsed: string) => `Submitted ${elapsed} ago, still waiting for confirmation.`
   },
   'long-pending-broadcasting': {
-    title: 'Wallet activity broadcast status unknown',
-    body: 'Wren is checking whether a signed wallet activity was broadcast.'
+    title: 'Checking transaction status',
+    status: 'Waiting for network confirmation.',
+    statusWithElapsed: (elapsed: string) => `Submitted ${elapsed} ago, waiting for network confirmation.`
   }
+}
+
+function formatPendingElapsed(createdAt: number, now = Date.now()): string {
+  const minutes = Math.floor((now - createdAt) / 60_000)
+  if (minutes < 1) return ''
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  const remainingMinutes = minutes % 60
+  return remainingMinutes > 0 ? `${hours}h ${remainingMinutes}m` : `${hours}h`
 }
 
 const minedTitles = {
@@ -26,7 +42,16 @@ type PendingOutcome = keyof typeof pendingCopy
 export type MinedOutcome = keyof typeof minedTitles
 
 export function notifyPendingWalletActivity(operation: OperationLifecycle, outcome: PendingOutcome) {
-  return showWalletActivityAlert(operation, pendingCopy[outcome])
+  const copy = pendingCopy[outcome]
+  const elapsed = formatPendingElapsed(operation.createdAt)
+  return showWalletActivityAlert(operation, {
+    title: formatAlertTitle(copy.title, operation.chainId),
+    body: formatAlertBody({
+      account: operation.account,
+      origin: operation.origin,
+      status: elapsed ? copy.statusWithElapsed(elapsed) : copy.status
+    })
+  })
 }
 
 function receiptForAlert(operation: OperationLifecycle, outcome: MinedOutcome) {
@@ -68,7 +93,14 @@ export function notifyMinedWalletActivity(
   const show = (blockTime: number) =>
     showWalletActivityAlert(
       { ...operation, outcome: operation.state, completedAt: operation.updatedAt },
-      { title: minedTitles[outcome], body: store('main.networks.ethereum', chainId, 'name') || '' },
+      {
+        title: formatAlertTitle(minedTitles[outcome], chainId),
+        body: formatAlertBody({
+          account: operation.account,
+          origin: operation.origin,
+          hash: receipt.transactionHash
+        })
+      },
       { chainId, hash: receipt.transactionHash, blockTime }
     )
   if ('blockTime' in receipt && receipt.blockTime !== undefined) return show(receipt.blockTime)

@@ -121,8 +121,8 @@ export class OperationLifecycleProjection {
     if (pendingDue) {
       const outcome =
         operation.broadcast?.phase === 'broadcasting' ? 'long-pending-broadcasting' : 'long-pending'
-      const delivered = notifyPendingWalletActivity(operation, outcome)
-      if (delivered) notification.longPendingShownAt = Math.min(now, operation.expiresAt)
+      notifyPendingWalletActivity(operation, outcome)
+      notification.longPendingShownAt = Math.min(now, operation.expiresAt)
     }
 
     if (unhandledTerminal && !this.pendingTerminal.has(operation.id)) {

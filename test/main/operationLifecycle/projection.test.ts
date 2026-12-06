@@ -203,6 +203,19 @@ test('uses broadcast-neutral long-pending copy after pre-invocation recovery and
   )
 })
 
+test('does not re-fire a long-pending alert later when it was already suppressed at the threshold', () => {
+  const now = 10 + LONG_PENDING_NOTIFICATION_MS
+  const current = operation()
+  const { ledger, projection } = fixture(current)
+  mocks.notify.mockReturnValueOnce(false)
+
+  projection.project(current.id, now, true, true)
+  projection.project(current.id, now + 60_000, true, true)
+
+  expect(mocks.notify).toHaveBeenCalledTimes(1)
+  expect(ledger.listStored()[0]?.notification.longPendingShownAt).toBe(now)
+})
+
 test.each([
   ['confirmed', 'confirmed'],
   ['verified-clearance', 'confirmed'],

@@ -579,8 +579,8 @@ class Chains extends EventEmitter {
       if (fromIndex < 0 || toIndex < 0 || !Notification?.isSupported?.()) return
 
       new Notification({
-        title: 'Connection switched',
-        body: `Wren lost connection to RPC ${fromIndex + 1} on ${chain.name} and switched to RPC ${toIndex + 1}. Manage endpoint order and availability in the network editor.`
+        title: `RPC switched on ${chain.name}`,
+        body: `Switched from RPC ${fromIndex + 1} to RPC ${toIndex + 1}.`
       }).show()
     }
 

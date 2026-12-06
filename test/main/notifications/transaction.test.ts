@@ -98,6 +98,8 @@ const readBlock = (time = now, hash = blockHash) =>
   jest.fn(async () => ({ number: '0x1', hash, timestamp: `0x${(time / 1000).toString(16)}` }))
 let activity: ActivityEntry[]
 let accountAvailable: boolean
+let accountName: string | undefined
+let accountSignerType: string | undefined
 let enabled: boolean
 
 beforeEach(() => {
@@ -105,38 +107,46 @@ beforeEach(() => {
   mockNotifications.length = 0
   activity = []
   accountAvailable = true
+  accountName = 'Main Account'
+  accountSignerType = 'ledger'
   enabled = true
   mocks.supported = true
   mocks.visible.mockReset().mockReturnValue(false)
   mocks.showTray.mockReset()
   mocks.openBlockExplorer.mockReset().mockResolvedValue(undefined)
   mocks.showAccountActivity.mockReset()
-  mocks.store.mockImplementation(
-    (path) =>
-      ({
-        'main.activity': activity,
-        'main.accounts': accountAvailable ? {} : undefined,
-        'main.networks.ethereum': 'Base',
-        'main.transactionNotifications': enabled
-      })[path]
-  )
+  mocks.store.mockImplementation((path, _key, field) => {
+    if (path === 'main.activity') return activity
+    if (path === 'main.accounts') {
+      if (!accountAvailable) return undefined
+      return field === 'name' ? accountName : { name: accountName, lastSignerType: accountSignerType }
+    }
+    if (path === 'main.networks.ethereum') return 'Base'
+    if (path === 'main.transactionNotifications') return enabled
+    return undefined
+  })
 })
 
-test('a fresh observed wrap opens the exact explorer transaction and omits private wallet details', () => {
-  const wrap = entry(1, now - 60_000)
+test('a fresh observed wrap opens Wren activity detail with account, network, and short hash', () => {
+  const wrap = entry(1, now - 120_000)
   activity = [wrap]
   expect(notifyObservedActivity(wrap)).toBe(true)
   const [notification] = mockNotifications
-  expect(notification?.options).toEqual({ title: 'Wrapped ETH', body: 'Base' })
-  expect(mocks.openBlockExplorer).not.toHaveBeenCalled()
+  expect(notification?.options).toEqual({
+    title: 'Wrapped ETH on Base',
+    body: 'Main Account (outside Wren)\n0x0000…0001'
+  })
+  expect(notification?.options.title).not.toContain('·')
+  expect(notification?.options.body).not.toContain('·')
   notification?.emit('click')
-  expect(mocks.openBlockExplorer).toHaveBeenCalledWith({ id: chainId, type: 'ethereum' }, wrap.observed?.hash)
-  expect(mocks.showTray).not.toHaveBeenCalled()
+  expect(mocks.openBlockExplorer).not.toHaveBeenCalled()
+  expect(mocks.showAccountActivity).toHaveBeenCalledWith(account, activityId)
+  expect(mocks.showTray).toHaveBeenCalledTimes(1)
   expect(notifyObservedActivity(wrap)).toBe(false)
 })
 
 test('old, future, pruned and unverified incoming events stay quiet', () => {
-  const stale = entry(2, now - 60_001)
+  const stale = entry(2, now - 120_001)
   const future = entry(3, now + 1)
   const tokenEvent = entry(4)
   tokenEvent.observed!.action = 'token-event'
@@ -146,20 +156,69 @@ test('old, future, pruned and unverified incoming events stay quiet', () => {
   expect(mockNotifications).toHaveLength(0)
 })
 
-test.each(['unconfigured', 'rejected'])(
-  'opens the matching Wren detail when the explorer is %s',
-  async (failure) => {
-    const wrap = entry(failure === 'unconfigured' ? 6 : 7)
-    activity = [wrap]
-    if (failure === 'unconfigured') mocks.openBlockExplorer.mockReturnValue(undefined)
-    else mocks.openBlockExplorer.mockRejectedValue(new Error('Browser unavailable'))
-    expect(notifyObservedActivity(wrap)).toBe(true)
-    mockNotifications[0]?.emit('click')
-    await Promise.resolve()
-    expect(mocks.showAccountActivity).toHaveBeenCalledWith(account, activityId)
-    expect(mocks.showTray).toHaveBeenCalledTimes(1)
+test('external outgoing activity tags outside Wren and falls back to a short address when unnamed', () => {
+  accountName = undefined
+  const sentOutside = entry(6)
+  sentOutside.observed!.action = 'sent'
+  sentOutside.observed!.source = 'external'
+  const approveOutside = entry(7)
+  approveOutside.observed!.action = 'approve'
+  approveOutside.observed!.source = 'external'
+  const received = entry(16)
+  received.observed!.action = 'received'
+  received.observed!.source = 'external'
+  activity = [sentOutside, approveOutside, received]
+  expect(notifyObservedActivity(sentOutside)).toBe(true)
+  expect(mockNotifications[0]?.options).toEqual({
+    title: 'Sent assets on Base',
+    body: '0xaaaa…aaaa (outside Wren)\n0x0000…0006'
+  })
+  expect(notifyObservedActivity(approveOutside)).toBe(true)
+  expect(mockNotifications[1]?.options).toEqual({
+    title: 'Approve on Base',
+    body: '0xaaaa…aaaa (outside Wren)\n0x0000…0007'
+  })
+  expect(notifyObservedActivity(received)).toBe(true)
+  expect(mockNotifications[2]?.options).toEqual({
+    title: 'Received assets on Base',
+    body: '0xaaaa…aaaa\n0x0000…0010'
+  })
+  for (const notification of mockNotifications) {
+    expect(notification.options.title).not.toContain('·')
+    expect(notification.options.body).not.toContain('·')
   }
-)
+})
+
+test('watch-only accounts are tagged and distinguish incoming tokens from native assets', () => {
+  accountName = 'Treasury'
+  accountSignerType = 'address'
+  const watchSend = entry(13)
+  watchSend.observed!.action = 'sent'
+  watchSend.observed!.source = 'external'
+  const tokenReceive = entry(14)
+  tokenReceive.observed!.action = 'received-token'
+  const ethReceive = entry(15)
+  ethReceive.observed!.action = 'received'
+  activity = [watchSend, tokenReceive, ethReceive]
+
+  expect(notifyObservedActivity(watchSend)).toBe(true)
+  expect(mockNotifications[0]?.options).toEqual({
+    title: 'Sent assets on Base',
+    body: 'Treasury (Watch)\n0x0000…000d'
+  })
+
+  expect(notifyObservedActivity(tokenReceive)).toBe(true)
+  expect(mockNotifications[1]?.options).toEqual({
+    title: 'Received tokens on Base',
+    body: 'Treasury (Watch)\n0x0000…000e'
+  })
+
+  expect(notifyObservedActivity(ethReceive)).toBe(true)
+  expect(mockNotifications[2]?.options).toEqual({
+    title: 'Received assets on Base',
+    body: 'Treasury (Watch)\n0x0000…000f'
+  })
+})
 
 test('uses canonical block time rather than the time a managed transaction was rediscovered', async () => {
   const row = entry(8)
@@ -170,9 +229,14 @@ test('uses canonical block time rather than the time a managed transaction was r
     false
   )
   expect(await notifyMinedWalletActivity(readBlock(), managed, 'confirmed')).toBe(true)
-  expect(mockNotifications[0]?.options).toEqual({ title: 'Transaction confirmed', body: 'Base' })
+  expect(mockNotifications[0]?.options).toEqual({
+    title: 'Transaction confirmed on Base',
+    body: 'Main Account via app.example\n0x0000…0008'
+  })
   mockNotifications[0]?.emit('click')
-  expect(mocks.openBlockExplorer).toHaveBeenCalledWith({ id: chainId, type: 'ethereum' }, row.observed?.hash)
+  expect(mocks.openBlockExplorer).not.toHaveBeenCalled()
+  expect(mocks.showAccountActivity).toHaveBeenCalledWith(account, activityId)
+  expect(mocks.showTray).toHaveBeenCalledTimes(1)
   expect(notifyObservedActivity(row)).toBe(false)
   expect(mockNotifications).toHaveLength(1)
 })
@@ -182,7 +246,7 @@ test('checks freshness again after asynchronous block lookup', async () => {
   activity = [row]
   const block = await readBlock()()
   const rpc = async () => {
-    jest.setSystemTime(now + 60_001)
+    jest.setSystemTime(now + 120_001)
     return block
   }
   expect(await notifyMinedWalletActivity(rpc, operation(row), 'confirmed')).toBe(false)
@@ -193,7 +257,7 @@ test('uses the receipt time captured during reconciliation without a second RPC'
   activity = [row]
   const managed = operation(row)
   const rpc = jest.fn().mockRejectedValue(new Error('temporary rate limit'))
-  managed.receipt!.blockTime = now - 60_001
+  managed.receipt!.blockTime = now - 120_001
   expect(notifyMinedWalletActivity(rpc, managed, 'confirmed')).toBe(false)
   managed.receipt!.blockTime = now
   expect(notifyMinedWalletActivity(rpc, managed, 'confirmed')).toBe(true)
@@ -201,10 +265,10 @@ test('uses the receipt time captured during reconciliation without a second RPC'
   expect(mockNotifications).toHaveLength(1)
 })
 
-test('pending alerts open Wren and honor visibility, platform support and preferences', () => {
+test('pending alerts use calm contextual copy with elapsed time, open Wren, and honor visibility, platform support and preferences', () => {
   const row = { ...entry(10), outcome: 'submitted' as const }
   activity = [row]
-  const pending = operation(row, 'submitted')
+  const pending = { ...operation(row, 'submitted'), createdAt: now - 5 * 60_000 }
   mocks.supported = false
   expect(notifyPendingWalletActivity(pending, 'long-pending')).toBe(false)
   mocks.supported = true
@@ -214,6 +278,19 @@ test('pending alerts open Wren and honor visibility, platform support and prefer
   mocks.visible.mockReturnValueOnce(true)
   expect(notifyPendingWalletActivity(pending, 'long-pending')).toBe(false)
   expect(notifyPendingWalletActivity(pending, 'long-pending')).toBe(true)
+  expect(mockNotifications[0]?.options).toEqual({
+    title: 'Transaction still pending on Base',
+    body: 'Main Account via app.example\nSubmitted 5m ago, still waiting for confirmation.'
+  })
+  expect(notifyPendingWalletActivity(pending, 'long-pending-broadcasting')).toBe(true)
+  expect(mockNotifications[1]?.options).toEqual({
+    title: 'Checking transaction status on Base',
+    body: 'Main Account via app.example\nSubmitted 5m ago, waiting for network confirmation.'
+  })
+  for (const notification of mockNotifications) {
+    expect(notification.options.title).not.toContain('·')
+    expect(notification.options.body).not.toContain('·')
+  }
   mockNotifications[0]?.emit('click')
   expect(mocks.openBlockExplorer).not.toHaveBeenCalled()
   expect(mocks.showAccountActivity).toHaveBeenCalledWith(account, activityId)

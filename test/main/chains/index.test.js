@@ -384,8 +384,8 @@ it('creates a standby provider only after the active endpoint loses connectivity
         expect(mockEthProvider).toHaveBeenCalledTimes(2)
         expect(mockEthProvider).toHaveBeenLastCalledWith(fallbackTarget, expect.any(Object))
         expect(mockNotification).toHaveBeenCalledWith({
-          title: 'Connection switched',
-          body: 'Wren lost connection to RPC 1 on Polygon and switched to RPC 2. Manage endpoint order and availability in the network editor.'
+          title: 'RPC switched on Polygon',
+          body: 'Switched from RPC 1 to RPC 2.'
         })
       } catch (error) {
         return done(error)
