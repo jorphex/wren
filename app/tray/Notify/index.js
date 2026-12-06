@@ -254,7 +254,6 @@ export class Notify extends React.Component {
         ) : (
           <div className='notifyBodyLine'>Fee in USD unavailable.</div>
         )}
-        <div className='notifyBodyQuestion'></div>
       </RequestApprovalWarning>
     )
   }
@@ -358,13 +357,7 @@ export class Notify extends React.Component {
 
   contractData() {
     return (
-      <div
-        className='notifyBoxWrap'
-        onMouseDown={(e) => e.stopPropagation()}
-        style={
-          this.store('view.notify') === 'contractData' ? { transform: 'translateX(calc(-100% - 100px))' } : {}
-        }
-      >
+      <div className='notifyBoxWrap' onMouseDown={(e) => e.stopPropagation()}>
         <div className='notifyBox'>
           <h2 id='wren-notify-title' className='notifyTitle'>
             <div>Blind signing is disabled</div>
@@ -399,15 +392,7 @@ export class Notify extends React.Component {
 
   hotAccountWarning() {
     return (
-      <div
-        className='notifyBoxWrap'
-        onMouseDown={(e) => e.stopPropagation()}
-        style={
-          this.store('view.notify') === 'hotAccountWarning'
-            ? { transform: 'translateX(calc(-100% - 100px))' }
-            : {}
-        }
-      >
+      <div className='notifyBoxWrap' onMouseDown={(e) => e.stopPropagation()}>
         <div className='notifyBox'>
           <h2 id='wren-notify-title' className='notifyTitle'>
             <div>Hot signer warning</div>
@@ -436,15 +421,7 @@ export class Notify extends React.Component {
 
   hotSignerMismatch() {
     return (
-      <div
-        className='notifyBoxWrap'
-        onMouseDown={(e) => e.stopPropagation()}
-        style={
-          this.store('view.notify') === 'hotSignerMismatch'
-            ? { transform: 'translateX(calc(-100% - 100px))' }
-            : {}
-        }
-      >
+      <div className='notifyBoxWrap' onMouseDown={(e) => e.stopPropagation()}>
         <div className='notifyBox'>
           <h2 id='wren-notify-title' className='notifyTitle'>
             <div>Hot signer address mismatch</div>
@@ -522,8 +499,7 @@ export class Notify extends React.Component {
             </div>
           ) : (
             <div className='notifyBody'>
-              <div className='notifyBodyLine'>{`Wren will open the ${chainName} block explorer`}</div>
-              <div className='notifyBodyLine'>in your browser:</div>
+              <div className='notifyBodyLine'>{`Wren will open the ${chainName} block explorer in your browser:`}</div>
               <div className='notifyBodyHash'>{explorerUrl}</div>
             </div>
           )}

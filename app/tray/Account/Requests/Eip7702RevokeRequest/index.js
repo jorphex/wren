@@ -285,7 +285,7 @@ export class Eip7702RevokeRequest extends React.Component {
           </section>
 
           {presentation.kind !== 'review' ? (
-            <section className='eip7702RevokeOutcome' role='status' aria-live='polite'>
+            <section className='eip7702RevokeOutcome'>
               <strong>{presentation.title}</strong>
               <span>{presentation.detail}</span>
               {req.tx?.hash ? (

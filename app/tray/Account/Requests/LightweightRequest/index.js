@@ -14,7 +14,8 @@ const LightweightRequestNotice = ({ notice, status }) => (
   <div className='requestNotice' role={status === 'error' ? 'alert' : 'status'}>
     {status === 'pending' ? (
       <div className='requestNoticeInner'>
-        <div className='loader' />
+        <Icon name='pending' size={28} />
+        <div className='requestNoticeInnerText'>{notice || 'Working…'}</div>
       </div>
     ) : status === 'success' ? (
       <div className='requestNoticeInner'>
@@ -29,6 +30,10 @@ const LightweightRequestNotice = ({ notice, status }) => (
       <div className='requestNoticeInner'>
         <Icon name='close' size={80} />
         {notice ? <div className='requestNoticeInnerText'>{notice}</div> : null}
+      </div>
+    ) : notice ? (
+      <div className='requestNoticeInner'>
+        <div className='requestNoticeInnerText'>{notice}</div>
       </div>
     ) : null}
   </div>
@@ -48,7 +53,7 @@ export const LightweightRequest = ({ children, eyebrow, help, icon, req, title }
             <div>
               <div className='lightweightRequestEyebrow'>{eyebrow}</div>
               <h2>{title}</h2>
-              <p>{help}</p>
+              {help ? <p>{help}</p> : null}
             </div>
           </section>
           {children}

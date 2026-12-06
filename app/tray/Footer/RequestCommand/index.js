@@ -840,6 +840,11 @@ export class RequestCommand extends React.Component {
             <div className='requestActionContext'>
               <span className='requestActionContextCopy'>
                 <strong>{this.state.requestActionPending ? 'Preparing to sign' : ''}</strong>
+                {this.state.requestActionError ? (
+                  <span className='requestActionError' role='alert'>
+                    {this.state.requestActionError}
+                  </span>
+                ) : null}
               </span>
             </div>
             <div className='requestActionButtons'>

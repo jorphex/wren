@@ -902,11 +902,6 @@
     min-width 0
     padding 0
 
-    .clusterAddressRecipient,
-    .clusterAddressRecipientLabeled
-      justify-content flex-end
-      text-align right
-
 .requestNoticeTransactionReview
   height var(--wren-request-review-shelf-height, 114px)
   background linear-gradient(180deg, rgba(14, 18, 16, .72), var(--wren-bg-subtle) 30px)
@@ -917,7 +912,7 @@
     display block
 
 .requestNoticeTransactionStatus
-  height 114px
+  height auto
   min-height 114px
   background var(--wren-bg-subtle)
 
@@ -928,10 +923,16 @@
     padding 8px 20px
     box-sizing border-box
     grid-template-columns minmax(0, 1fr) auto
-    grid-template-rows 44px 18px
+    grid-template-rows auto auto
     align-content center
     align-items center
     gap 2px 16px
+
+  .requestActionError
+    grid-column 1 / -1
+    color var(--wren-danger)
+    font-size var(--wren-type-small)
+    line-height 18px
 
 .requestNoticeTransactionUnconfirmed
   height 114px
@@ -1152,8 +1153,8 @@
 .requestApproveLightweight.requestApproveCompact
   .requestActionButtons
     display grid
-    width 240px
-    grid-template-columns 104px 128px
+    width auto
+    grid-template-columns minmax(96px, auto) minmax(144px, auto)
     justify-self end
 
   .requestDecline,
@@ -1624,6 +1625,9 @@ button.wrenControl.txLifecycleActionIcon
   .txLifecycleFacts
     grid-template-columns repeat(2, minmax(0, 1fr))
 
+    > div:nth-child(2):last-child
+      grid-column auto
+
   .txLifecycleEvidence
     grid-template-columns 1fr
 
@@ -1928,13 +1932,19 @@ button.wrenControl.txLifecycleActionIcon
       line-height 18px
 
   .requestActionButtons button
-    min-width 0
-    width auto
-    padding 0 14px
+    min-width 116px
+
+.walletCallsSweepChanged
+  height auto
+  min-height 114px
 
 @media (max-width: 560px)
   .requestApproveTransaction.requestApproveRecoveryStatus
     grid-template-columns minmax(0, 1fr)
+
+    .requestActionButtons button
+      width 100%
+      min-width 0
 
 button.fundingExactAmounts
   min-height 44px

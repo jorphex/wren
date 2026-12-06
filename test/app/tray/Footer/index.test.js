@@ -214,9 +214,7 @@ it('confirms stopping ambiguous-submission monitoring and restores focus on Esca
   expect(screen.getByRole('alertdialog').getAttribute('aria-modal')).toBe('true')
   expect(screen.getByText('Stop monitoring this revocation?')).toBeTruthy()
   expect(
-    screen.getByText(
-      'Wren does not yet know whether this revocation was submitted. Stopping monitoring cannot cancel a transaction that may already be on the network.'
-    )
+    screen.getByText('This revocation may already be on the network. Stopping monitoring cannot cancel it.')
   ).toBeTruthy()
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep monitoring' }))
@@ -266,7 +264,7 @@ it('stops known-submission monitoring once and reports the unverified terminal s
   expect(screen.getByText('Stop monitoring this submitted revocation?')).toBeTruthy()
   expect(
     screen.getByText(
-      'Wren knows the revocation was submitted but can’t verify whether delegation was cleared. Stopping monitoring cannot cancel the transaction or prove that delegation was cleared. Your account request queue will continue.'
+      'This revocation was submitted, but clearance isn’t verified yet. Stopping monitoring won’t cancel it, and your request queue will resume.'
     )
   ).toBeTruthy()
 

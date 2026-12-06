@@ -158,7 +158,9 @@ export class Footer extends React.Component {
     else link.rpc('approveRequest', req, onResult) // Move to link.send
   }
   decline(reqId, req) {
-    link.rpc('declineRequest', req, () => {}) // Move to link.send
+    link.rpc('declineRequest', req, (error) => {
+      if (error && this.mounted) this.setState({ walletCallsActionId: undefined })
+    })
   }
 
   rejectRequest(req) {
@@ -381,8 +383,8 @@ export class Footer extends React.Component {
       ? 'Stop monitoring this revocation?'
       : 'Stop monitoring this submitted revocation?'
     const detail = dialog.ambiguous
-      ? 'Wren does not yet know whether this revocation was submitted. Stopping monitoring cannot cancel a transaction that may already be on the network.'
-      : 'Wren knows the revocation was submitted but can’t verify whether delegation was cleared. Stopping monitoring cannot cancel the transaction or prove that delegation was cleared. Your account request queue will continue.'
+      ? 'This revocation may already be on the network. Stopping monitoring cannot cancel it.'
+      : 'This revocation was submitted, but clearance isn’t verified yet. Stopping monitoring won’t cancel it, and your request queue will resume.'
 
     return (
       <DialogSurface

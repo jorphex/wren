@@ -937,3 +937,16 @@ it('allows retry after a missing compatibility reply and ignores its late respon
   expect(link.rpc.mock.calls.map(([method]) => method)).toEqual(['signerCompatibility'])
   view.unmount()
 })
+
+it('renders compatibility timeout errors on signature requests', async () => {
+  const req = { ...request, type: 'sign' }
+  const view = renderMountedCommand(req, 'renderSignDataCommand', commandStore(), 0)
+  act(() => jest.advanceTimersByTime(0))
+
+  await view.user.click(screen.getByRole('button', { name: 'Sign message' }))
+  act(() => jest.advanceTimersByTime(10000))
+
+  expect(screen.getByRole('alert').textContent).toMatch(/signer check unavailable/i)
+  expect(screen.getByRole('button', { name: 'Sign message' }).disabled).toBe(false)
+  view.unmount()
+})

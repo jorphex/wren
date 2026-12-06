@@ -39,7 +39,7 @@ const EnsOverview = ({ type, data }) => {
       <>
         <div className='_txDescriptionSummaryLine'>Renewing ENS Name</div>
         <div className='_txDescriptionSummaryLine _txDescriptionSummaryHeadline'>{data.name}</div>
-        <div className='_txDescriptionSummaryLine'>{`for ${formatDuration(data.duration)}`}</div>
+        <div className='_txDescriptionSummaryLine'>{formatDuration(data.duration)}</div>
       </>
     )
   }

@@ -421,9 +421,7 @@ export class WalletCallsRequest extends React.Component {
                           targetEvidence.status === 'delegated' &&
                           targetEvidence.delegateCodeStatus === 'no-code' && (
                             <span>
-                              The configured RPC returned empty code for this delegate. Precompiles can
-                              execute without bytecode, and code lookup alone cannot distinguish them from
-                              empty accounts.
+                              No delegate bytecode was returned. This may be an empty account or a precompile.
                             </span>
                           )}
                         {expanded &&

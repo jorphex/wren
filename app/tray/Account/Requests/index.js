@@ -117,10 +117,17 @@ export class Requests extends React.Component {
   }
 
   componentDidUpdate() {
-    if (this.state.clearing && this.renderedRequests?.length === 0) {
-      this.setState({ clearing: false }, () => {
-        window.setTimeout(() => this.focusFirstRequestOrHeading(), 0)
-      })
+    if (this.state.clearing) {
+      const currentIds = new Set((this.renderedRequests || []).map((req) => req.handlerId))
+      const clearingDone =
+        currentIds.size === 0 ||
+        (this.clearingIds && [...this.clearingIds].every((id) => !currentIds.has(id)))
+      if (clearingDone) {
+        this.clearingIds = null
+        this.setState({ clearing: false }, () => {
+          window.setTimeout(() => this.focusFirstRequestOrHeading(), 0)
+        })
+      }
     }
   }
 
@@ -167,6 +174,7 @@ export class Requests extends React.Component {
 
   confirmClearRequests() {
     if (this.state.clearing) return
+    this.clearingIds = new Set((this.renderedRequests || []).map((req) => req.handlerId))
     this.setState({ clearConfirm: false, clearing: true })
     link.send('tray:clearRequests', this.props.account)
   }

@@ -424,7 +424,7 @@ class TxFeeOverlay extends Component {
               onDraftSafetyChange={this.updateDraftSafety}
               onReceiveValue={(value) => receiveValueHandler(value, 'priorityFee')}
               limiter={priorityFeeLimiter}
-              tabIndex={1}
+              tabIndex={0}
             />
           </>
         ) : (
@@ -441,7 +441,7 @@ class TxFeeOverlay extends Component {
           onDraftSafetyChange={this.updateDraftSafety}
           onReceiveValue={(value) => receiveValueHandler(value, 'gasLimit')}
           limiter={gasLimitLimiter}
-          tabIndex={2}
+          tabIndex={0}
         />
       </div>
     )
