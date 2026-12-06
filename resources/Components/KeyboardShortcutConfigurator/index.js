@@ -6,8 +6,13 @@ import { getShortcutFromKeyEvent, getDisplayShortcut, isShortcutKey } from '../.
 
 const EnterShortcut = ({ platform, shortcutName }) => {
   useEffect(() => {
-    hotkeys('*', { capture: true }, (event) => {
+    const handler = (event) => {
       event.preventDefault()
+
+      if (event.key === 'Escape') {
+        link.send('tray:action', 'setShortcut', shortcutName, { configuring: false })
+        return false
+      }
 
       const allowedModifierKeys = ['Meta', 'Alt', 'Control', 'Command']
       const isModifierKey = allowedModifierKeys.includes(event.key)
@@ -23,18 +28,20 @@ const EnterShortcut = ({ platform, shortcutName }) => {
       }
 
       return false
-    })
+    }
 
-    return () => hotkeys.unbind()
+    hotkeys('*', { capture: true }, handler)
+
+    return () => hotkeys.unbind('*', handler)
   }, [platform, shortcutName])
 
   const labelId = `shortcut-${shortcutName.toLowerCase()}-configure`
   return (
-    <div style={{ display: 'flex' }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
       <label id={labelId}>Press a new keyboard shortcut</label>
-      <div className='loaderWrap'>
-        <div className='loader' />
-      </div>
+      <span role='status' aria-label='Waiting for shortcut'>
+        …
+      </span>
     </div>
   )
 }

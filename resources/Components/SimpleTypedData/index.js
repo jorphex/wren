@@ -113,7 +113,9 @@ const RISK_MESSAGES = {
   'permit2-maximum-amount': () =>
     'At least one Permit2 amount is the maximum value supported by this permission type.',
   'permit2-noncanonical-contract': ({ permit2 }) =>
-    `The verifying contract ${permit2?.verifyingContract || 'is unknown and'} is not the canonical Uniswap Permit2 deployment.`,
+    permit2?.verifyingContract
+      ? `Verifying contract ${permit2.verifyingContract} is not the standard Uniswap Permit2 contract.`
+      : 'The verifying contract is unknown and not the standard Uniswap Permit2 contract.',
   'eip3009-transfer': ({ eip3009 }) =>
     eip3009?.kind === 'transfer'
       ? 'This ERC-3009 signature directly authorizes the displayed token transfer without an onchain approval transaction. Anyone holding the signature can relay this transfer.'

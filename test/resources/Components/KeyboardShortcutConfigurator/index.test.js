@@ -178,4 +178,29 @@ describe('when configuring', () => {
       expect(link.send).not.toHaveBeenCalled()
     })
   })
+
+  describe('and Escape is pressed', () => {
+    it('cancels shortcut capture without rendering a legacy spinner', async () => {
+      const { user } = render(
+        <KeyboardShortcutConfigurator
+          actionText='Test this component'
+          platform='linux'
+          shortcutName='Test'
+          shortcut={{
+            modifierKeys: ['Meta'],
+            shortcutKey: 'Slash',
+            enabled: true,
+            configuring: true
+          }}
+        />
+      )
+
+      expect(document.querySelector('.loader')).toBeNull()
+      await user.keyboard('{Escape}')
+
+      expect(link.send).toHaveBeenCalledWith('tray:action', 'setShortcut', 'Test', {
+        configuring: false
+      })
+    })
+  })
 })

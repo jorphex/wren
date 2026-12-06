@@ -4,7 +4,7 @@ import Icon from '../Icon'
 import useFocusableRef from '../../Hooks/useFocusableRef'
 import { MINIMUM_NEW_PASSWORD_SCORE, MINIMUM_PASSWORD_LENGTH } from '../../domain/password'
 
-import { debounce, isUnmodifiedEnter } from '../../utils'
+import { isUnmodifiedEnter } from '../../utils'
 
 const NO_PASSWORD_ENTERED = 'Enter password'
 
@@ -97,19 +97,35 @@ export const PasswordInput = ({
     }
   }
 
+  const validationTimerRef = useRef(null)
+
+  useEffect(
+    () => () => {
+      if (validationTimerRef.current) clearTimeout(validationTimerRef.current)
+    },
+    []
+  )
+
   const validateInput = () => {
+    if (validationTimerRef.current) {
+      clearTimeout(validationTimerRef.current)
+      validationTimerRef.current = null
+    }
     setOverrideAccepted(false)
     setOverrideAvailable(false)
     const validation = getValidation()
     if (validation.error) {
       setDisabled(true)
-      return debounce(() => {
+      validationTimerRef.current = setTimeout(() => {
+        validationTimerRef.current = null
         setDisabled(false)
         const nextValidation = getValidation()
         setError(nextValidation.error)
         setOverrideAvailable(nextValidation.overrideAvailable)
-      }, 300)()
+      }, 300)
+      return
     }
+    setDisabled(false)
     setError('')
   }
 

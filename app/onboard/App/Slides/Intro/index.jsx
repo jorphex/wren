@@ -15,8 +15,7 @@ const Welcome = styled.div`
   background:
     ${ONBOARDING_SCENE_SCRIM},
     url(${onboardingWelcome}) center / cover no-repeat;
-  animation: cardShow 400ms linear both;
-  animation-delay: 120ms;
+  animation: cardShow var(--wren-motion-page) var(--wren-ease) both;
 `
 
 const WelcomeContent = styled.div`

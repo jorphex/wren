@@ -50,7 +50,7 @@ export default function RequestApprovalWarning({
           disabled={pending}
           onClick={onToggleWarning}
         >
-          <div className='notifyCheckBox'>{muted ? <Icon name='check' size={26} /> : null}</div>
+          <div className='notifyCheckBox'>{muted ? <Icon name='check' size={16} /> : null}</div>
           <div className='notifyCheckText'>{"Don't show this warning again"}</div>
         </button>
       </div>

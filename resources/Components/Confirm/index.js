@@ -30,7 +30,11 @@ export default function ConfirmDialog({
 
   return (
     <div id='confirmationDialog' className='confirmDialog'>
-      <div role='heading' className={description ? 'confirmText confirmTextWithDescription' : 'confirmText'}>
+      <div
+        role='heading'
+        aria-level={2}
+        className={description ? 'confirmText confirmTextWithDescription' : 'confirmText'}
+      >
         {prompt}
       </div>
       {description && <div className='confirmDescription'>{description}</div>}

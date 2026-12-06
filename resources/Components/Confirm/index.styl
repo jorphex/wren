@@ -1,4 +1,4 @@
-.confirmationDialog
+.confirmDialog
   font-family 'MainFont'
   font-weight 300
 
@@ -8,29 +8,11 @@
   align-items center
 
   .confirmButton
-    appearance none
     margin 8px
     padding 0px 16px
     height 44px
-    font-weight 500
-    background var(--wren-surface-card)
-    color var(--wren-text-primary)
-    font-family var(--wren-font-ui)
-    border-radius var(--wren-radius-sm)
-    display flex
-    justify-content center
-    align-items center
-    border 1px solid var(--wren-border-default)
-    cursor pointer
     *
       pointer-events none
-
-  .confirmButton:hover:not(:disabled)
-    background var(--wren-surface-hover)
-
-  .confirmButton:disabled
-    opacity .5
-    cursor default
 
 .confirmText
   font-size var(--wren-type-heading)

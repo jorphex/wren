@@ -211,4 +211,19 @@ describe('confirming password', () => {
     await view.user.click(screen.getByRole('button', { name: 'Create' }))
     expect(onConfirm).toHaveBeenCalledTimes(2)
   })
+
+  it('immediately re-enables submit when a valid password follows an invalid one', async () => {
+    const onConfirm = jest.fn()
+    const view = render(
+      <ConfirmPassword password={validPassword} onConfirm={onConfirm} active={true} lastStep={true} />
+    )
+    const input = screen.getByRole('textbox', { name: 'Confirm password' })
+
+    await view.user.type(input, 'x')
+    expect(screen.queryByRole('button', { name: 'Create' })).toBeNull()
+
+    await view.user.clear(input)
+    await view.user.type(input, validPassword)
+    expect(screen.getByRole('button', { name: 'Create' }).disabled).toBe(false)
+  })
 })
