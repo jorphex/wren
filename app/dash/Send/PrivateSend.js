@@ -6,14 +6,16 @@ import Icon from '../../../resources/Components/Icon'
 import useCopiedMessage from '../../../resources/Hooks/useCopiedMessage'
 import link from '../../../resources/link'
 import { NATIVE_CURRENCY } from '../../../resources/constants'
-import { privacyPoolChainNames } from '../../../resources/domain/privacyPools'
 import {
   privacyPoolAmountLimit,
   privacyPoolDecimals,
   privacyPoolUsdcAddresses,
   shieldAmountError
 } from '../../../resources/domain/privacyPoolAmounts'
-import { privacyPoolFinalityUnavailable } from '../../../resources/domain/privacyPoolMessages'
+import {
+  privacyPoolChainNames,
+  privacyPoolFinalityUnavailable
+} from '../../../resources/domain/privacyPoolMessages'
 import { isWatchOnlyAccountType } from '../../../resources/domain/signer'
 import { parseTokenDecimalAmount } from '../../../resources/domain/token/amount'
 import { isNetworkConnected } from '../../../resources/utils/chains'
