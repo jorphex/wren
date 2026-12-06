@@ -83,7 +83,7 @@
     "qualify:ui": "npm run bundle && node scripts/qualify-ui.mjs",
     "test:usbAdapters": "cross-env ELECTRON_RUN_AS_NODE=true electron --experimental-vm-modules ./node_modules/jest/bin/jest.js --runTestsByPath ./test/main/signers/ledger/adapter.test.js --testPathIgnorePatterns='^$'",
     "test:ipfs": "npm run compile && node scripts/test-ipfs.mjs",
-    "verify:privacy": "node scripts/verify-no-upstream-telemetry.mjs && node scripts/verify-log-hygiene.mjs && node scripts/verify-independent-runtime.mjs",
+    "verify:privacy": "node scripts/verify-no-upstream-telemetry.mjs && node scripts/verify-log-hygiene.mjs && node scripts/verify-independent-runtime.mjs && node scripts/verify-workflows.mjs",
     "audit:release": "npm audit --audit-level=high",
     "test:trezor-suite": "node scripts/qualify-trezor-suite.mjs"
   },

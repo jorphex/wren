@@ -1,4 +1,5 @@
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
+import path from 'node:path'
 
 const forbidden = {
   'main/accounts/index.ts': ['JSON.stringify(req)'],
@@ -31,4 +32,29 @@ for (const [file, patterns] of Object.entries(forbidden)) {
   }
 }
 
-console.log('Verified signing, transaction, and pairing payload log hygiene')
+const secretLogPattern =
+  /\b(?:log|console)\.(?:error|warn|info|debug|verbose|silly|log)\([^)]*\b(?:privateKey|mnemonic|seedPhrase|apikey=)\b/u
+
+async function walkMain(dir) {
+  const entries = await readdir(dir, { withFileTypes: true })
+  let checked = 0
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      checked += await walkMain(full)
+    } else if (entry.name.endsWith('.ts') || entry.name.endsWith('.js')) {
+      const source = await readFile(full, 'utf8')
+      if (secretLogPattern.test(source)) {
+        throw new Error(`${path.relative(process.cwd(), full)} may log sensitive key or API credential data`)
+      }
+      checked++
+    }
+  }
+  return checked
+}
+
+const checkedFiles = await walkMain(new URL('../main', import.meta.url).pathname)
+
+console.log(
+  `Verified signing, transaction, pairing, and secret log hygiene across ${checkedFiles} main files`
+)

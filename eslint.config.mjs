@@ -207,6 +207,79 @@ export default [
       'testing-library/no-debugging-utils': 'error'
     }
   },
+  // Renderer/Main architectural & BrowserWindow security boundaries
+  {
+    files: ['app/**/*.js'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'electron',
+              message: 'Renderer must use the preload bridge instead of importing electron.'
+            },
+            { name: 'fs', message: 'Renderer must not import Node filesystem modules.' },
+            { name: 'node:fs', message: 'Renderer must not import Node filesystem modules.' },
+            { name: 'child_process', message: 'Renderer must not import child_process.' },
+            { name: 'node:child_process', message: 'Renderer must not import child_process.' },
+            { name: 'net', message: 'Renderer must not import Node networking modules.' },
+            { name: 'tls', message: 'Renderer must not import Node networking modules.' },
+            { name: 'http', message: 'Renderer must not import Node networking modules.' },
+            { name: 'https', message: 'Renderer must not import Node networking modules.' },
+            { name: 'os', message: 'Renderer must not import Node os module.' },
+            { name: 'vm', message: 'Renderer must not import Node vm module.' }
+          ],
+          patterns: [
+            {
+              // Pure data catalog (main/yearn/catalog) is the sole legacy exception; move to resources/domain/yearn if expanded.
+              regex: '(^|/)main/(?!yearn/catalog$)',
+              message: 'Renderer must not import main-process modules.'
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    files: ['main/**/*.{js,ts}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/app/**', 'app/**'],
+              message: 'Main process must not import renderer modules.'
+            }
+          ]
+        }
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "Property[key.name='webPreferences'] ObjectExpression > Property[key.name='nodeIntegration'][value.value=true]",
+          message: 'BrowserWindow webPreferences must never enable nodeIntegration.'
+        },
+        {
+          selector:
+            "Property[key.name='webPreferences'] ObjectExpression > Property[key.name='contextIsolation'][value.value=false]",
+          message: 'BrowserWindow webPreferences must never disable contextIsolation.'
+        },
+        {
+          selector:
+            "Property[key.name='webPreferences'] ObjectExpression > Property[key.name='sandbox'][value.value=false]",
+          message: 'BrowserWindow webPreferences must never disable sandbox.'
+        },
+        {
+          selector:
+            "Property[key.name='webPreferences'] ObjectExpression > Property[key.name='webviewTag'][value.value=true]",
+          message: 'BrowserWindow webPreferences must never enable webviewTag.'
+        }
+      ]
+    }
+  },
   // ensure all rules work with prettier
   prettier
 ]
