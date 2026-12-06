@@ -567,7 +567,18 @@ export class RequestCommand extends React.Component {
   }
 
   signingStatus(req) {
-    const progress = req.signingProgress || { phase: 'rechecking-safety', startedAt: Date.now() }
+    const isTransaction = req.type === 'transaction'
+    const subject = isTransaction
+      ? 'transaction'
+      : req.type === 'signErc20Permit'
+        ? 'approval'
+        : req.type === 'signTypedData'
+          ? 'signature request'
+          : 'message'
+    const progress = req.signingProgress || {
+      phase: isTransaction ? 'rechecking-safety' : 'waiting-for-signer',
+      startedAt: Date.now()
+    }
     const elapsed = Math.max(0, Date.now() - progress.startedAt)
     const signerName = progress.signerName || (progress.signerType === 'trezor' ? 'Trezor' : 'signer')
     const trezor = progress.signerType === 'trezor'
@@ -584,12 +595,14 @@ export class RequestCommand extends React.Component {
       },
       'sending-to-signer': {
         title: 'Sending to signer',
-        detail: `Wren is sending the transaction to your ${signerName}.`,
+        detail: `Wren is sending the ${subject} to your ${signerName}.`,
         button: 'Sending'
       },
       signed: {
-        title: 'Transaction signed',
-        detail: 'Wren is preparing to send the signed transaction.',
+        title: isTransaction ? 'Transaction signed' : 'Signed',
+        detail: isTransaction
+          ? 'Wren is preparing to send the signed transaction.'
+          : 'Wren is returning the signature.',
         button: 'Signed'
       }
     }
@@ -598,13 +611,13 @@ export class RequestCommand extends React.Component {
       if (trezor && elapsed >= 10_000) {
         presentation = {
           title: 'Still waiting for Trezor',
-          detail: 'Check that your Trezor is connected and showing this transaction.',
+          detail: `Check that your Trezor is connected and showing this ${subject}.`,
           button: 'Waiting'
         }
       } else if (trezor && elapsed >= 5_000) {
         presentation = {
           title: 'Still waiting for Trezor',
-          detail: 'Check your Trezor and approve the transaction.',
+          detail: `Check your Trezor and approve the ${subject}.`,
           button: 'Waiting'
         }
       } else if (trezor) {
@@ -616,19 +629,28 @@ export class RequestCommand extends React.Component {
       } else {
         presentation = {
           title: 'Waiting for signer',
-          detail: 'Review and approve the transaction on your signer.',
+          detail: `Review and approve the ${subject} on your signer.`,
           button: 'Waiting'
         }
       }
     }
-    presentation ||= {
-      title: 'Preparing transaction',
-      detail: 'Wren is preparing the transaction for signing.',
-      button: 'Preparing'
-    }
+    presentation ||= isTransaction
+      ? {
+          title: 'Preparing transaction',
+          detail: 'Wren is preparing the transaction for signing.',
+          button: 'Preparing'
+        }
+      : {
+          title: 'Waiting for signer',
+          detail: `Review and approve the ${subject} on your signer.`,
+          button: 'Waiting'
+        }
 
     return (
-      <div className='requestApprove requestApproveTransaction requestApproveSigning' aria-busy='true'>
+      <div
+        className={`requestApprove ${isTransaction ? 'requestApproveTransaction' : 'requestApproveSignature'} requestApproveSigning`}
+        aria-busy='true'
+      >
         <div className='requestActionContext' role='status' aria-live='polite'>
           <span className='requestActionContextIcon requestActionContextIconSign'>
             <Icon name='sign' size={19} />
@@ -772,6 +794,7 @@ export class RequestCommand extends React.Component {
     const { status, notice } = req
 
     if (status === 'declined') return this.declinedStatus(false, req.notice)
+    if (status === 'pending') return this.signingStatus(req)
 
     const requiredApproval = getRequiredRequestApproval(req)
     const signLabel = req.context?.privacyPoolsKey
@@ -785,19 +808,7 @@ export class RequestCommand extends React.Component {
         {notice ? (
           <div key={notice + status} className='requestNotice'>
             {(() => {
-              if (status === 'pending') {
-                return (
-                  <div key={status} className='requestNoticeInner'>
-                    <div style={{ paddingBottom: 20 }}>
-                      <div className='loader' />
-                    </div>
-                    <div className='requestNoticeInnerText'>View signer</div>
-                    <button type='button' className='cancelRequest' onClick={() => this.decline(req)}>
-                      Cancel
-                    </button>
-                  </div>
-                )
-              } else if (status === 'success') {
+              if (status === 'success') {
                 return (
                   <div key={status} className='requestNoticeInner requestNoticeSuccess'>
                     <div className='requestNoticeInnerSymbol'>

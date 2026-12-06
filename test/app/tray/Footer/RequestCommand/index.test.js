@@ -549,6 +549,67 @@ it('escalates truthful Trezor waiting guidance and keeps cancellation available'
   view.unmount()
 })
 
+it.each([
+  ['sign', 'message'],
+  ['signTypedData', 'signature request'],
+  ['signErc20Permit', 'approval']
+])(
+  'renders Trezor waiting guidance without a legacy spinner for pending %s requests',
+  async (type, subject) => {
+    const req = {
+      ...request,
+      type,
+      status: 'pending',
+      notice: 'See Signer',
+      signingProgress: {
+        phase: 'waiting-for-signer',
+        startedAt: Date.now(),
+        signerType: 'trezor',
+        signerName: 'Trezor Safe 5'
+      }
+    }
+    const view = renderMountedCommand(req, 'renderSignDataCommand', commandStore(), 0)
+
+    expect(document.querySelector('.loader')).toBeNull()
+    expect(document.querySelector('.requestApproveSignature.requestApproveSigning')).toBeTruthy()
+    expect(screen.getByText('Waiting for Trezor')).toBeTruthy()
+    expect(screen.getByText('Continue in Trezor Suite, then approve on your device.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Waiting' }).disabled).toBe(true)
+
+    act(() => jest.advanceTimersByTime(5000))
+    expect(screen.getByText(`Check your Trezor and approve the ${subject}.`)).toBeTruthy()
+
+    act(() => jest.advanceTimersByTime(5000))
+    expect(screen.getByText(`Check that your Trezor is connected and showing this ${subject}.`)).toBeTruthy()
+
+    await view.user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(link.rpc).toHaveBeenCalledWith(
+      'declineRequest',
+      { account: req.account, handlerId: req.handlerId, type },
+      expect.any(Function)
+    )
+    view.unmount()
+  }
+)
+
+it('enters a pending signature footer even when software signing has no notice text', () => {
+  const req = {
+    ...request,
+    type: 'sign',
+    status: 'pending',
+    notice: '',
+    signingProgress: { phase: 'waiting-for-signer', startedAt: Date.now(), signerType: 'seed' }
+  }
+  const view = renderMountedCommand(req, 'renderSignDataCommand', commandStore(), 0)
+
+  expect(document.querySelector('.loader')).toBeNull()
+  expect(screen.getByText('Waiting for signer')).toBeTruthy()
+  expect(screen.getByText('Review and approve the message on your signer.')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Sign message' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Waiting' }).disabled).toBe(true)
+  view.unmount()
+})
+
 it('keeps signing disabled while a fee field has an uncommitted or invalid draft', () => {
   const req = transaction()
   const view = renderMountedCommand(req, 'signOrDecline', commandStore(), 0)
