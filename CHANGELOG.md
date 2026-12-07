@@ -6,6 +6,16 @@ For release details and platform limits, see
 
 ## Unreleased
 
+## 0.1.16 - 2026-12-07
+
+- Clarified desktop notifications with account, network, origin, and short transaction hash details; clicking opens Wren's Activity view.
+- Kept the Send amount editable during Max quotes, auto-refreshed expired Max quotes, and polished Send and Sweep controls.
+- Added automatic discovery for unknown incoming ERC-20 tokens from monitored activity and enabled Multicall3 discovery across verified catalog chains.
+- Added signing progress status for signature requests and refined hardware hash-only and token approval review copy.
+- Hardened Privacy Pools relay recovery, validation, and UI alignment.
+- Added Wren empty-state illustrations for Activity, Approvals, and Privacy Pools, and cleaned up tray and dashboard styling.
+- Enforced renderer/main security boundaries, workflow SHA pinning, and expanded log hygiene checks.
+
 ## 0.1.15 - 2026-12-04
 
 - Added Privacy Pools for ETH and USDC on Ethereum and Base. Shield funds, send from your shielded balance, or unshield to a saved wallet.
