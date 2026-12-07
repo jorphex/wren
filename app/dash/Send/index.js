@@ -186,7 +186,9 @@ export class Send extends React.Component {
       queueError: '',
       queueing: false,
       maxQuote: null,
+      maxQuoteRefreshing: false,
       maxQuoteStatus: 'idle',
+      maxQuoteTick: 0,
       maxReview: false,
       mode: 'send',
       recipient: '',
@@ -245,7 +247,9 @@ export class Send extends React.Component {
       queueError: '',
       queueing: false,
       maxQuote: null,
+      maxQuoteRefreshing: false,
       maxQuoteStatus: 'idle',
+      maxQuoteTick: 0,
       maxReview: false,
       mode: 'send',
       recipient: '',
@@ -273,6 +277,7 @@ export class Send extends React.Component {
     clearTimeout(this.copyStatusTimer)
     clearTimeout(this.recipientTimer)
     clearTimeout(this.quoteExpiryTimer)
+    clearInterval(this.quoteCountdownTimer)
     this.maxSequence += 1
     this.queueSequence += 1
     this.recipientSequence += 1
@@ -440,11 +445,13 @@ export class Send extends React.Component {
 
   clearDerivedReview({ clearAmount = false, message = '' } = {}) {
     clearTimeout(this.quoteExpiryTimer)
+    clearInterval(this.quoteCountdownTimer)
     this.maxSequence += 1
     this.sweepQuoteSequence += 1
     this.setState({
       ...(clearAmount ? { amount: '' } : {}),
       maxQuote: null,
+      maxQuoteRefreshing: false,
       maxQuoteStatus: 'idle',
       maxReview: false,
       queueError: message,
@@ -456,13 +463,34 @@ export class Send extends React.Component {
 
   scheduleQuoteExpiry(kind, quote) {
     clearTimeout(this.quoteExpiryTimer)
+    clearInterval(this.quoteCountdownTimer)
     const expires = expiryTime(quote?.expiresAt)
     if (!Number.isFinite(expires)) return
+    if (kind === 'max') {
+      this.quoteCountdownTimer = setInterval(() => {
+        if (!this.mounted || this.state.maxQuote?.quoteId !== quote.quoteId) {
+          clearInterval(this.quoteCountdownTimer)
+          return
+        }
+        this.setState((prev) => ({ maxQuoteTick: prev.maxQuoteTick + 1 }))
+      }, 1000)
+    }
     this.quoteExpiryTimer = setTimeout(
       () => {
         if (!this.mounted) return
         if (kind === 'max' && this.state.maxQuote?.quoteId === quote.quoteId) {
-          this.clearDerivedReview({ clearAmount: true, message: COPY.maxQuoteExpired })
+          clearInterval(this.quoteCountdownTimer)
+          const { selected } = this.getContext()
+          if (
+            selected?.native &&
+            this.state.recipientResolved &&
+            !this.state.queueing &&
+            !this.state.requestId
+          ) {
+            void this.setMax(selected, { refreshing: true })
+          } else {
+            this.clearDerivedReview({ clearAmount: true, message: COPY.maxQuoteExpired })
+          }
         }
         if (kind === 'sweep' && this.state.sweepQuote?.quoteId === quote.quoteId) {
           this.clearDerivedReview({ message: 'Sweep quote expired. Scan again before queueing.' })
@@ -525,12 +553,14 @@ export class Send extends React.Component {
     clearTimeout(this.copyStatusTimer)
     clearTimeout(this.recipientTimer)
     clearTimeout(this.quoteExpiryTimer)
+    clearInterval(this.quoteCountdownTimer)
     this.maxSequence += 1
     this.recipientSequence += 1
     this.sweepQuoteSequence += 1
     this.setState({
       amount: this.state.maxQuote || this.state.maxQuoteStatus === 'loading' ? '' : this.state.amount,
       maxQuote: null,
+      maxQuoteRefreshing: false,
       maxQuoteStatus: 'idle',
       maxReview: false,
       copyStatus: '',
@@ -552,18 +582,27 @@ export class Send extends React.Component {
     }
   }
 
-  async setMax(asset) {
+  async setMax(asset, { refreshing = false } = {}) {
     const sequence = ++this.maxSequence
     const accountId = this.store('selected.current') || ''
     const selectedAsset = assetKey(asset)
     clearTimeout(this.quoteExpiryTimer)
-    this.setState({
-      amount: '',
-      maxQuote: null,
-      maxQuoteStatus: 'loading',
-      maxReview: false,
-      queueError: ''
-    })
+    clearInterval(this.quoteCountdownTimer)
+    if (refreshing && this.state.maxQuote) {
+      this.setState({
+        maxQuoteRefreshing: true,
+        queueError: ''
+      })
+    } else {
+      this.setState({
+        amount: '',
+        maxQuote: null,
+        maxQuoteRefreshing: false,
+        maxQuoteStatus: 'loading',
+        maxReview: false,
+        queueError: ''
+      })
+    }
     const result = await maxSendAmount({
       account: accountId,
       chainId: asset.chainId,
@@ -582,6 +621,7 @@ export class Send extends React.Component {
       return this.setState({
         amount: '',
         maxQuote: null,
+        maxQuoteRefreshing: false,
         maxQuoteStatus: 'error',
         maxReview: false,
         queueError: errorCopy[result.error] || COPY.maxQuoteFailed
@@ -593,6 +633,7 @@ export class Send extends React.Component {
       return this.setState({
         amount: '',
         maxQuote: null,
+        maxQuoteRefreshing: false,
         maxQuoteStatus: 'error',
         maxReview: false,
         queueError: COPY.maxQuoteFailed
@@ -601,8 +642,9 @@ export class Send extends React.Component {
     this.setState({
       amount: amount || '',
       maxQuote,
+      maxQuoteRefreshing: false,
       maxQuoteStatus: asset.native ? 'ready' : 'idle',
-      maxReview: false,
+      maxReview: refreshing ? this.state.maxReview : false,
       queueError: ''
     })
     if (maxQuote) this.scheduleQuoteExpiry('max', maxQuote)
@@ -1022,7 +1064,7 @@ export class Send extends React.Component {
   }
 
   renderMaxQuote(selected) {
-    const { maxQuote, maxQuoteStatus, maxReview } = this.state
+    const { maxQuote, maxQuoteRefreshing, maxQuoteStatus, maxReview } = this.state
     if (maxQuoteStatus === 'loading') {
       return (
         <section aria-busy='true' aria-live='polite' className='sendQuotePanel' role='status'>
@@ -1032,6 +1074,17 @@ export class Send extends React.Component {
     }
     if (!maxQuote) return null
     const reserve = maxQuote.reserve || {}
+    const expiresAt = expiryTime(maxQuote.expiresAt)
+    const remainingSec = Number.isFinite(expiresAt)
+      ? Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000))
+      : 0
+    const statusLabel = maxQuoteRefreshing
+      ? 'Updating quote…'
+      : remainingSec > 120
+        ? 'Auto-refreshes'
+        : remainingSec > 0
+          ? `Refreshes in ${remainingSec}s`
+          : 'Updating quote…'
     const rows = [
       ['Fee model', exactValue(reserve.feeModel)],
       ['Gas limit', exactValue(reserve.gasLimit)],
@@ -1049,32 +1102,39 @@ export class Send extends React.Component {
     )
     return (
       <section
-        className={`sendQuotePanel ${maxReview ? 'sendQuotePanelReview' : ''}`}
+        aria-busy={maxQuoteRefreshing ? 'true' : undefined}
+        className={`sendQuotePanel ${maxReview ? 'sendQuotePanelReview' : ''} ${
+          maxQuoteRefreshing ? 'sendQuotePanelRefreshing' : ''
+        }`}
         aria-label='Maximum-send quote'
       >
         <div className='sendQuoteHeading'>
           <div>
             <span>{maxReview ? 'Review maximum send' : 'Maximum sendable'}</span>
-            <strong>
+            <strong className={maxQuoteRefreshing ? 'sendQuoteValuePulse' : undefined}>
               {this.store('selected.hideBalances') ? '••••' : `${this.state.amount} ${selected.symbol}`}
             </strong>
           </div>
-          <span className='sendQuoteBadge'>Expires {expiryLabel(maxQuote.expiresAt)}</span>
+          <div className='sendQuoteMeta'>
+            <span className='sendQuoteStatus' role='status' aria-live='polite'>
+              {statusLabel}
+            </span>
+            <button
+              className='sendQuoteEdit wrenCommandLabel'
+              onClick={() => {
+                this.clearDerivedReview({ clearAmount: true })
+                setTimeout(() => this.amountRef.current?.focus(), 0)
+              }}
+              type='button'
+            >
+              Edit amount
+            </button>
+          </div>
         </div>
-        <button
-          className='wrenControl wrenControlGhost wrenCommandLabel wrenControlCompact sendQuoteEdit'
-          onClick={() => {
-            this.clearDerivedReview({ clearAmount: true })
-            setTimeout(() => this.amountRef.current?.focus(), 0)
-          }}
-          type='button'
-        >
-          Edit amount
-        </button>
         <dl className='sendQuoteFacts'>
           <div>
             <dt>Maximum fee reserve</dt>
-            <dd>
+            <dd className={maxQuoteRefreshing ? 'sendQuoteValuePulse' : undefined}>
               {this.store('selected.hideBalances')
                 ? '••••'
                 : amountLabel(reserve.total, selected.decimals, selected.symbol)}
@@ -1144,17 +1204,23 @@ export class Send extends React.Component {
               </div>
               <div className='sendSweepRecipient'>
                 <span>Recipient</span>
-                <code>{quote.recipient || this.state.recipientResolved}</code>
-                <button
-                  aria-label='Copy full sweep recipient address'
-                  className='wrenControl wrenControlGhost wrenCommandLabel wrenControlCompact'
-                  onClick={() =>
-                    this.copySweepValue('Recipient address', quote.recipient || this.state.recipientResolved)
-                  }
-                  type='button'
-                >
-                  Copy
-                </button>
+                <span className='sendRecipientAddressRow'>
+                  <code>{quote.recipient || this.state.recipientResolved}</code>
+                  <button
+                    aria-label='Copy full sweep recipient address'
+                    title='Copy full sweep recipient address'
+                    className='sendRecipientCopy wrenCommandLabel'
+                    onClick={() =>
+                      this.copySweepValue(
+                        'Recipient address',
+                        quote.recipient || this.state.recipientResolved
+                      )
+                    }
+                    type='button'
+                  >
+                    <Icon name={this.state.copyStatus ? 'check' : 'copy'} size={14} />
+                  </button>
+                </span>
               </div>
               {quotedAssets.map((asset, index) => {
                 const known = chainAssets.find(
@@ -1798,16 +1864,19 @@ export class Send extends React.Component {
                 (this.state.recipientResolved ? (
                   <span className='sendRecipientResolved'>
                     {recipientHint ? <span>{recipientHint}</span> : null}
-                    <code>{this.state.recipientResolved}</code>
-                    <button
-                      aria-label='Copy recipient address'
-                      className='sendRecipientCopy wrenCommandLabel'
-                      disabled={derivationBusy || this.state.queueing || this.state.sweepReview}
-                      onClick={() => this.copyAddress(this.state.recipientResolved)}
-                      type='button'
-                    >
-                      Copy
-                    </button>
+                    <span className='sendRecipientAddressRow'>
+                      <code>{this.state.recipientResolved}</code>
+                      <button
+                        aria-label='Copy recipient address'
+                        title='Copy recipient address'
+                        className='sendRecipientCopy wrenCommandLabel'
+                        disabled={derivationBusy || this.state.queueing || this.state.sweepReview}
+                        onClick={() => this.copyAddress(this.state.recipientResolved)}
+                        type='button'
+                      >
+                        <Icon name={this.state.copyStatus ? 'check' : 'copy'} size={14} />
+                      </button>
+                    </span>
                     {this.state.copyStatus ? (
                       <span aria-atomic='true' aria-live='polite' className='sendCopyStatus' role='status'>
                         {this.state.copyStatus}
@@ -1837,16 +1906,18 @@ export class Send extends React.Component {
                     .join(' ')}
                   aria-invalid={amountError ? 'true' : undefined}
                   className='sendAmountInput wrenInput'
-                  disabled={derivationBusy || this.state.queueing || Boolean(this.state.maxQuote)}
+                  disabled={derivationBusy || this.state.queueing}
                   id='send-amount'
                   inputMode='decimal'
                   ref={this.amountRef}
                   onChange={(event) => {
                     clearTimeout(this.quoteExpiryTimer)
+                    clearInterval(this.quoteCountdownTimer)
                     this.maxSequence += 1
                     this.setState({
                       amount: event.target.value,
                       maxQuote: null,
+                      maxQuoteRefreshing: false,
                       maxQuoteStatus: 'idle',
                       maxReview: false,
                       queueError: ''
@@ -1859,9 +1930,13 @@ export class Send extends React.Component {
                 <span className='sendAmountSymbol'>{selected.symbol}</span>
                 <button
                   aria-describedby={maxNeedsRecipient && !amountError ? 'sendMaxReason' : undefined}
-                  className='sendMaxAction wrenControl wrenControlGhost wrenCommandLabel wrenControlCompact'
+                  className='sendMaxAction wrenCommandLabel'
                   disabled={
-                    maxNeedsRecipient || derivationBusy || this.state.queueing || Boolean(this.state.maxQuote)
+                    maxNeedsRecipient ||
+                    derivationBusy ||
+                    this.state.queueing ||
+                    Boolean(this.state.maxQuote) ||
+                    this.state.maxQuoteRefreshing
                   }
                   onClick={() => {
                     this.setMax(selected)

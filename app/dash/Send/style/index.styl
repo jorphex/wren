@@ -294,12 +294,29 @@
   font-weight 620
 
 .sendMaxAction
+  display inline-flex
   min-width 0
   height 44px
   margin-left 10px
-  padding 0 9px
+  padding 0 8px
+  align-items center
+  justify-content center
+  border 0
+  border-radius var(--wren-radius-sm)
+  background transparent
+  box-shadow none
   font-size var(--wren-type-caption)
   font-weight 620
+  transition color var(--wren-motion-fast) var(--wren-ease)
+
+  &:hover:not(:disabled)
+    color var(--wren-text-primary)
+    background transparent
+
+  &:active:not(:disabled)
+    color var(--wren-text-secondary)
+    background transparent
+    transform none
 
   &:disabled,
   &:disabled:hover,
@@ -383,16 +400,51 @@
       font-family var(--wren-font-mono)
       font-size var(--wren-type-body)
 
-.sendQuoteBadge
+.sendQuoteMeta
+  display flex
+  flex-direction column
+  align-items flex-end
+  gap 2px
   flex none
-  padding 4px 7px
-  border-radius 999px
-  color var(--wren-text-secondary)
-  background var(--wren-success-soft)
+
+.sendQuoteStatus
+  color var(--wren-text-muted)
   font-size var(--wren-type-caption)
+  line-height 18px
 
 .sendQuoteEdit
-  align-self flex-start
+  min-height 44px
+  margin -10px 0 -12px
+  padding 0
+  border 0
+  background transparent
+  color var(--wren-text-secondary)
+  font-family var(--wren-font-ui)
+  font-size var(--wren-type-caption)
+  font-weight 600
+  cursor pointer
+
+  &:hover
+    color var(--wren-text-primary)
+
+  &:focus-visible
+    border-radius 4px
+    outline 2px solid var(--wren-focus)
+    outline-offset 2px
+
+.sendQuoteValuePulse
+  animation wrenQuotePulse 1.1s ease-in-out infinite
+
+@keyframes wrenQuotePulse
+  0%, 100%
+    opacity .45
+  50%
+    opacity .9
+
+@media (prefers-reduced-motion: reduce)
+  .sendQuoteValuePulse
+    animation none
+    opacity .65
 
 .sendQuoteFacts
   display grid
@@ -524,9 +576,9 @@ button.sendSweepSelectAll.wrenControl
     &:hover
       background var(--wren-ledger-hover)
 
-    &:focus-within
+    &:has(:focus-visible)
       outline 2px solid var(--wren-focus)
-      outline-offset 1px
+      outline-offset -2px
 
     &.sendSweepAssetSelected
       background var(--wren-ledger-selected)
@@ -1043,15 +1095,18 @@ button.sendSweepSelectAll.wrenControl
 
 .sendRecipientResolved
   min-width 0
-  display grid
-  grid-template-columns minmax(0, 1fr) auto
-  align-items center
-  gap 2px var(--wren-space-2)
+  display flex
+  flex-direction column
+  gap 4px
   text-overflow clip
   white-space normal
 
-  > span
-    grid-column 1 / -1
+.sendRecipientAddressRow
+  display inline-flex
+  min-width 0
+  max-width 100%
+  align-items center
+  gap 4px
 
   code
     min-width 0
@@ -1063,21 +1118,24 @@ button.sendSweepSelectAll.wrenControl
     line-height 18px
 
 .sendRecipientCopy
-  min-width 44px
-  min-height 44px
-  margin -13px 0
-  padding 0 var(--wren-space-2)
+  display inline-flex
+  flex none
+  width 44px
+  height 44px
+  margin -13px 0 -13px -8px
+  padding 0
+  align-items center
+  justify-content center
   border 0
   border-radius var(--wren-radius-sm)
   background transparent
   color var(--wren-text-secondary)
   cursor pointer
-  font-family var(--wren-font-ui)
-  font-size var(--wren-type-caption)
+  transition color var(--wren-motion-fast) var(--wren-ease)
 
-  &:hover
-    background var(--wren-surface-hover)
+  &:hover:not(:disabled)
     color var(--wren-text-primary)
+    background transparent
 
   &:focus-visible
     outline 2px solid var(--wren-focus)
@@ -1382,17 +1440,6 @@ button.sendSweepSelectAll.wrenControl
 
 .sendRecipientFeedback
   margin-top 10px
-
-.sendRecipientResolved
-  gap 4px 8px
-
-.sendRecipientCopy
-  margin 0
-  grid-column 2
-  grid-row 1 / span 2
-
-.sendRecipientResolved > span
-  grid-column 1
 
 .sendConfirmedActions
   margin-top 12px

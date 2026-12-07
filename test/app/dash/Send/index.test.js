@@ -1005,6 +1005,69 @@ it('never leaves a submit-able amount after Max failure and lets the user explic
   expect(screen.queryByText('Maximum sendable')).toBeNull()
 })
 
+it('lets the user type directly into the amount input while a Max quote is active', async () => {
+  resolveSendRecipient.mockResolvedValue({ success: true, address: recipient })
+  maxSendAmount.mockResolvedValueOnce({
+    success: true,
+    amount: '400000000000000000',
+    quoteId: 'direct-edit-max',
+    expiresAt: Date.now() + 60_000,
+    reserve: {
+      feeModel: 'legacy',
+      gasLimit: '21000',
+      gasPrice: '1000000000',
+      executionFee: '21000000000000',
+      l1Fee: '0',
+      total: '21000000000000'
+    }
+  })
+  renderSend()
+  const amount = screen.getByPlaceholderText('0.00')
+  fireEvent.change(screen.getByPlaceholderText('Enter an address'), { target: { value: recipient } })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Use Max' }).disabled).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: 'Use Max' }))
+  await screen.findByText('Maximum sendable')
+  expect(amount.disabled).toBe(false)
+  fireEvent.change(amount, { target: { value: '0.2' } })
+  expect(amount.value).toBe('0.2')
+  expect(screen.queryByText('Maximum sendable')).toBeNull()
+})
+
+it('auto-refreshes an expired native Max quote instead of clearing the amount', async () => {
+  resolveSendRecipient.mockResolvedValue({ success: true, address: recipient })
+  const baseReserve = {
+    feeModel: 'legacy',
+    gasLimit: '21000',
+    gasPrice: '1000000000',
+    executionFee: '21000000000000',
+    l1Fee: '0',
+    total: '21000000000000'
+  }
+  maxSendAmount
+    .mockResolvedValueOnce({
+      success: true,
+      amount: '400000000000000000',
+      quoteId: 'quote-1',
+      expiresAt: Date.now() + 300,
+      reserve: baseReserve
+    })
+    .mockResolvedValueOnce({
+      success: true,
+      amount: '390000000000000000',
+      quoteId: 'quote-2',
+      expiresAt: Date.now() + 60_000,
+      reserve: baseReserve
+    })
+  renderSend()
+  const amount = screen.getByPlaceholderText('0.00')
+  fireEvent.change(screen.getByPlaceholderText('Enter an address'), { target: { value: recipient } })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Use Max' }).disabled).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: 'Use Max' }))
+  await screen.findByText('0.4 ETH')
+  await waitFor(() => expect(amount.value).toBe('0.39'))
+  expect(screen.queryByText(/quote expired/i)).toBeNull()
+})
+
 it('trusts a valid bound native Max quote over a stale lower cached scanner balance', async () => {
   resolveSendRecipient.mockResolvedValue({ success: true, address: recipient })
   maxSendAmount.mockResolvedValue({
