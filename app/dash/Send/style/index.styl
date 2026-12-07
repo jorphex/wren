@@ -1487,6 +1487,34 @@ button.sendSweepSelectAll.wrenControl
     color var(--wren-text-secondary)
     font-size var(--wren-type-small)
 
+  .privateSendEmptyState
+    display flex
+    flex-direction column
+    align-items center
+    text-align center
+    padding var(--wren-space-4) var(--wren-space-3) var(--wren-space-5)
+    gap 4px
+    color var(--wren-text-tertiary)
+
+    strong
+      color var(--wren-text-primary)
+      font-size var(--wren-type-small)
+      font-weight 600
+      line-height 20px
+
+    span
+      max-width 320px
+      font-size var(--wren-type-caption)
+      line-height 18px
+      text-wrap pretty
+
+  .privateSendEmptyArt
+    display block
+    height 104px
+    width auto
+    margin 0 auto 4px
+    pointer-events none
+
   .privateSendChoices
     display grid
     grid-template-columns repeat(2, minmax(0, 1fr))
@@ -1502,7 +1530,7 @@ button.sendSweepSelectAll.wrenControl
       align-items center
       justify-content space-between
       padding-inline var(--wren-space-1)
-      border-top 1px solid var(--wren-ledger-rule)
+      border-top 0
       list-style none
 
       &::-webkit-details-marker

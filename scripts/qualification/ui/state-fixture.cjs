@@ -2130,7 +2130,7 @@ const fixtureFor = (scenario) => {
       requests: { height: 135 },
       chains: { height: 66 },
       balances: { height: scenario.balanceArtwork ? 396 : 318 },
-      activity: { height: 100 + (scenario.activityCount || 4) * 58 },
+      activity: { height: scenario.activityEmpty ? 244 : 100 + (scenario.activityCount || 4) * 58 },
       permissions: { height: 92 },
       signer: { height: 52 },
       settings: { height: scenario.settingsHeight || 104 }

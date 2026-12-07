@@ -1,5 +1,6 @@
 import React from 'react'
 import Restore from 'react-restore'
+import emptyApprovals from 'url:../../../../asset/ui/wren-empty-approvals-v1.png'
 
 import Icon from '../../../../resources/Components/Icon'
 import useCopiedMessage from '../../../../resources/Hooks/useCopiedMessage'
@@ -379,10 +380,16 @@ export class Approvals extends React.Component {
                   )
                 })}
             </ol>
-          ) : error ? null : (
+          ) : error ? null : !loaded ? (
             <p className='tokenApprovalsEmpty' role='status'>
-              {!loaded ? 'Loading approvals…' : 'No observed token approvals'}
+              Loading approvals…
             </p>
+          ) : (
+            <div className='tokenApprovalsEmpty tokenApprovalsEmptyState' role='status'>
+              <img className='tokenApprovalsEmptyArt' src={emptyApprovals} alt='' aria-hidden='true' />
+              <strong>No observed token approvals</strong>
+              <span>Token spending permissions you grant will appear here.</span>
+            </div>
           )}
           {pages > 1 ? (
             <nav className='tokenApprovalsPagination' aria-label='Approval pages'>
@@ -410,15 +417,10 @@ export class Approvals extends React.Component {
           <details className='tokenApprovalsAbout'>
             <summary>About this list</summary>
             <p>
-              This list comes from Wren submissions and observed approval events. Refresh checks current
-              allowances and NFT permissions through your RPC. A mined permit can appear when it emits a
-              standard approval event. Unused permits follow their own nonce and expiry rules. Wren signing
-              history is in Activity.
+              Shows approvals Wren has observed through your RPCs. Older approvals or unused off-chain permits
+              may not appear.
             </p>
-            <p>
-              Records stay on this device for up to a year, with a limit of 500. Forgetting them does not
-              change onchain permissions.
-            </p>
+            <p>Records are stored locally on this device. Forgetting them does not revoke on-chain access.</p>
             {entries.length ? (
               <button
                 type='button'

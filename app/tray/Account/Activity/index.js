@@ -1,3 +1,4 @@
+import emptyActivity from 'url:../../../../asset/ui/wren-empty-activity-v1.png'
 import { observedActivityLabels } from '../../../../resources/domain/activity/labels'
 import React from 'react'
 import Restore from 'react-restore'
@@ -971,7 +972,13 @@ export class Activity extends React.Component {
             })}
           </ol>
         ) : (
-          <div className='activityEmpty' role='status'>
+          <div
+            className={`activityEmpty${allEntries.length ? '' : ' activityEmptyIllustrated'}`}
+            role='status'
+          >
+            {!allEntries.length ? (
+              <img className='activityEmptyArt' src={emptyActivity} alt='' aria-hidden='true' />
+            ) : null}
             <strong>{allEntries.length ? 'No matching activity' : 'No activity yet'}</strong>
             <span>
               {allEntries.length

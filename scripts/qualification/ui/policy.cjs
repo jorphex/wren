@@ -3710,20 +3710,10 @@ const reviewScenarios = () => [
     captureScrollSelector: '.accountModule-activity',
     requiredText: ['ACTIVITY', 'No activity yet', 'Completed wallet requests will appear here'],
     layoutExpectations: [
-      { kind: 'size', selector: '.accountModule-activity', height: 100 },
+      { kind: 'size', selector: '.accountModule-activity', height: 244 },
       { kind: 'size', selector: '.activityModuleEmpty .moduleHeader', height: 36 },
-      { kind: 'size', selector: '.activityEmpty', height: 64 },
-      { kind: 'computed-style', selector: '.activityEmpty', property: 'gap', value: '1px' },
-      {
-        kind: 'aligned-left',
-        selector: '.activityEmpty strong',
-        with: '.activityModuleEmpty .moduleHeader > span:last-child'
-      },
-      {
-        kind: 'aligned-left',
-        selector: '.activityEmpty span',
-        with: '.activityModuleEmpty .moduleHeader > span:last-child'
-      },
+      { kind: 'size', selector: '.activityEmptyArt', height: 84 },
+      { kind: 'computed-style', selector: '.activityEmpty', property: 'gap', value: '3px' },
       {
         kind: 'computed-style',
         selector: '.activityEmpty span',

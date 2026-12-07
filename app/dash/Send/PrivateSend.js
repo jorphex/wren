@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { isAddress, ZeroAddress } from 'ethers'
+import emptyPrivacyPools from 'url:../../../asset/ui/wren-empty-privacy-pools-v1.png'
 import AssetMark from '../../../resources/Components/AssetMark'
 import Dropdown from '../../../resources/Components/Dropdown'
 import Icon from '../../../resources/Components/Icon'
@@ -168,12 +169,16 @@ function BalanceView({
           <p className='privateSendBalanceStatus' role='status'>
             Checking shielded balance…
           </p>
+        ) : unlocked && view.synced ? (
+          <div className='privateSendEmptyState'>
+            <img className='privateSendEmptyArt' src={emptyPrivacyPools} alt='' aria-hidden='true' />
+            <strong>Nothing shielded yet.</strong>
+            <span>Shield ETH or USDC to make private payments.</span>
+          </div>
         ) : (
           <p className='privateSendBalanceStatus'>
             {unlocked
-              ? view.synced
-                ? 'Nothing shielded yet.'
-                : 'Refresh to check your shielded balance.'
+              ? 'Refresh to check your shielded balance.'
               : 'Approve a signature to open this wallet’s shielded balance.'}
           </p>
         )}
