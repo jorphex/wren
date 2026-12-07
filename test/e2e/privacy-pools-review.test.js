@@ -58,13 +58,15 @@ store.switchOriginChain = (...args) => switchOriginChain(update, ...args)
 
 it('uses one reviewed unlock across Ethereum and Base and rechecks it after lock or signer change', async () => {
   let request
-  const account = {
+  const account = Object.assign(Object.create(Account.prototype), {
     id: address,
     address,
     signer: 'test-signer',
+    requests: {},
+    accounts,
     getSigner: () => mockSigner,
     getRequest: () => request
-  }
+  })
   const addRequest = jest.fn((req, respond) => {
     request = { ...req, respond }
   })
