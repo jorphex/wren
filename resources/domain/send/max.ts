@@ -87,23 +87,31 @@ export function calculateNativeMax(evidence: NativeMaxEvidence): NativeMaxCalcul
   }
 }
 
+const sameQuantity = (left: string | undefined, right: string | undefined): boolean => {
+  if (left === right) return true
+  if (left === undefined || right === undefined) return false
+  const leftParsed = parseRpcQuantity(left)
+  const rightParsed = parseRpcQuantity(right)
+  return leftParsed !== undefined && rightParsed !== undefined && leftParsed === rightParsed
+}
+
 export function sameNativeMaxEvidence(left: NativeMaxEvidence, right: NativeMaxEvidence): boolean {
   if (
-    left.balance !== right.balance ||
-    left.gasLimit !== right.gasLimit ||
-    left.l1Fee !== right.l1Fee ||
-    left.nonce !== right.nonce ||
+    !sameQuantity(left.balance, right.balance) ||
+    !sameQuantity(left.gasLimit, right.gasLimit) ||
+    !sameQuantity(left.l1Fee, right.l1Fee) ||
+    !sameQuantity(left.nonce, right.nonce) ||
     left.fee.feeModel !== right.fee.feeModel
   ) {
     return false
   }
   if (left.fee.feeModel === 'legacy' && right.fee.feeModel === 'legacy') {
-    return left.fee.gasPrice === right.fee.gasPrice
+    return sameQuantity(left.fee.gasPrice, right.fee.gasPrice)
   }
   if (left.fee.feeModel === 'eip1559' && right.fee.feeModel === 'eip1559') {
     return (
-      left.fee.maxFeePerGas === right.fee.maxFeePerGas &&
-      left.fee.maxPriorityFeePerGas === right.fee.maxPriorityFeePerGas
+      sameQuantity(left.fee.maxFeePerGas, right.fee.maxFeePerGas) &&
+      sameQuantity(left.fee.maxPriorityFeePerGas, right.fee.maxPriorityFeePerGas)
     )
   }
   return false

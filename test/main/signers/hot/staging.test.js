@@ -7,9 +7,12 @@ const PASSWORD = 'correct horse battery staple'
 const PHRASE = 'test test test test test test test test test test test junk'
 const PRIVATE_KEY = `0x${'1'.padStart(64, '0')}`
 const PASSWORD_OPTIONS = { allowWeakPassword: false }
-const SIGNER_PATH = path.resolve(__dirname, '../.userData/signers')
+const USER_DATA_PATH = path.resolve(__dirname, './.userData-staging')
+const SIGNER_PATH = path.join(USER_DATA_PATH, 'signers')
 
-jest.mock('electron')
+jest.mock('electron', () => ({
+  app: { getPath: () => require('path').resolve(__dirname, './.userData-staging') }
+}))
 jest.mock('../../../../main/store/persist')
 
 const { GeneratedWalletSessions } = require('../../../../main/signers/generated')
@@ -37,14 +40,14 @@ describe('staged hot signers', () => {
 
   beforeAll(async () => {
     log.transports.console.level = false
-    await rm(SIGNER_PATH, { recursive: true, force: true })
+    await rm(USER_DATA_PATH, { recursive: true, force: true })
     hot = await import('../../../../main/signers/hot')
   })
 
   afterAll(async () => {
     pending.forEach((signer) => signer.close())
     accepted.forEach((signer) => signer.close())
-    await rm(SIGNER_PATH, { recursive: true, force: true })
+    await rm(USER_DATA_PATH, { recursive: true, force: true })
     log.transports.console.level = 'debug'
   })
 

@@ -9,7 +9,8 @@ import log from 'electron-log'
 const PASSWORD = 'correct horse battery staple'
 const PASSWORD_OPTIONS = { allowWeakPassword: false }
 const PHRASE = 'test test test test test test test test test test test junk'
-const SIGNER_PATH = path.resolve(__dirname, '../.userData/signers')
+const USER_DATA_PATH = path.resolve(__dirname, '../.userData-seed')
+const SIGNER_PATH = path.join(USER_DATA_PATH, 'signers')
 const ADDRESS_HASH = 'a7e66a7d4449b33d6cee47576c58733426bc35f39a0884865e0c8f873a5281cb'
 const MESSAGE_SIGNATURES = {
   0: '0xf755d9a72d5b7386765e7f0e833af68795b739a267122dae933f41b781b5aed0626ce3263308ebd4c37bed84319b66da2794368771046825bd89b98ba68c4e871b',
@@ -40,13 +41,15 @@ const legacyEncrypt = (plaintext, password) => {
 const waitForCallback = (action) =>
   new Promise((resolve, reject) => action((error, result) => (error ? reject(error) : resolve(result))))
 
-jest.mock('electron')
+jest.mock('electron', () => ({
+  app: { getPath: () => require('path').resolve(__dirname, '../.userData-seed') }
+}))
 jest.mock('../../../../../main/store/persist')
 
 // Stubs
 const signers = { add: (signer) => store.updateSigner(signer.summary()) }
 // Util
-const clean = () => rm(SIGNER_PATH, { recursive: true, force: true })
+const clean = () => rm(USER_DATA_PATH, { recursive: true, force: true })
 
 let hot, store
 

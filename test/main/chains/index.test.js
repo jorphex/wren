@@ -653,11 +653,19 @@ it('detects sync completion without waiting for another head', async () => {
   const status = () => store('main.networks.ethereum', chainId, 'connection.endpoints.0.status')
 
   try {
-    const connected = once(chains.connections.ethereum[chainId], 'connect')
+    connectionObserver.remove()
+    const endpointReady = new Promise((resolve) => {
+      const subscription = store.api.feed(() => {
+        subscription.remove()
+        resolve()
+      })
+    })
     store.toggleEndpoint('ethereum', chainId, 'rpc-1', true)
-    await connected
-    await flushPromises()
+    await endpointReady
     jest.useFakeTimers()
+    connection.connect()
+    await jest.advanceTimersByTimeAsync(0)
+    expect(status()).toBe('connected')
 
     await jest.advanceTimersByTimeAsync(15_000)
     expect(checkSyncing).not.toHaveBeenCalled()

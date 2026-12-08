@@ -44,6 +44,7 @@ const PRIMARY_TYPES = {
   ]
 } as const
 
+const MAX_UINT48 = (1n << 48n) - 1n
 const MAX_UINT160 = (1n << 160n) - 1n
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -53,13 +54,13 @@ const matchesType = (actual: MessageTypeProperty[] | undefined, expected: readon
   actual?.length === expected.length &&
   expected.every(({ name, type }, index) => actual[index]?.name === name && actual[index]?.type === type)
 
-const numericString = (value: unknown) => {
+const numericString = (value: unknown, max: bigint = MAX_UINT256) => {
   if (!['bigint', 'number', 'string'].includes(typeof value)) return
   if (typeof value === 'number' && (!Number.isSafeInteger(value) || value < 0)) return
 
   try {
     const parsed = BigInt(value as bigint | number | string)
-    if (parsed < 0n) return
+    if (parsed < 0n || parsed > max) return
     return parsed.toString(10)
   } catch {
     return
@@ -72,8 +73,8 @@ const addressString = (value: unknown) =>
 const allowancePermission = (value: unknown): Permit2Permission | undefined => {
   if (!isRecord(value)) return
   const token = addressString(value['token'])
-  const amount = numericString(value['amount'])
-  const expiration = numericString(value['expiration'])
+  const amount = numericString(value['amount'], MAX_UINT160)
+  const expiration = numericString(value['expiration'], MAX_UINT48)
   if (!token || amount === undefined || expiration === undefined) return
   return { token, amount, expiration }
 }
@@ -81,7 +82,7 @@ const allowancePermission = (value: unknown): Permit2Permission | undefined => {
 const transferPermission = (value: unknown): Permit2Permission | undefined => {
   if (!isRecord(value)) return
   const token = addressString(value['token'])
-  const amount = numericString(value['amount'])
+  const amount = numericString(value['amount'], MAX_UINT256)
   if (!token || amount === undefined) return
   return { token, amount }
 }

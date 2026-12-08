@@ -1068,6 +1068,57 @@ it('auto-refreshes an expired native Max quote instead of clearing the amount', 
   expect(screen.queryByText(/quote expired/i)).toBeNull()
 })
 
+it('resets maxQuoteRefreshing and ignores stale refresh results when switching assets mid-refresh', async () => {
+  let finishRefresh
+  resolveSendRecipient.mockResolvedValue({ success: true, address: recipient })
+  const baseReserve = {
+    feeModel: 'legacy',
+    gasLimit: '21000',
+    gasPrice: '1000000000',
+    executionFee: '21000000000000',
+    l1Fee: '0',
+    total: '21000000000000'
+  }
+  maxSendAmount
+    .mockResolvedValueOnce({
+      success: true,
+      amount: '400000000000000000',
+      quoteId: 'quote-before-switch',
+      expiresAt: Date.now() + 250,
+      reserve: baseReserve
+    })
+    .mockReturnValueOnce(new Promise((resolve) => (finishRefresh = resolve)))
+
+  const { store } = renderSend()
+  fireEvent.change(screen.getByPlaceholderText('Enter an address'), { target: { value: recipient } })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Use Max' }).disabled).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: 'Use Max' }))
+  await screen.findByText('0.4 ETH')
+  await waitFor(() => expect(maxSendAmount).toHaveBeenCalledTimes(2))
+
+  // Switch asset while the background Max refresh is still in flight.
+  fireEvent.click(screen.getByRole('button', { name: 'Choose an asset' }))
+  setDashStep(store, 'assetPicker', 'Choose an asset')
+  fireEvent.click(screen.getByRole('button', { name: /Select USDC on Base/ }))
+  closeDashStep(store)
+
+  // Use Max must remain enabled (not stuck disabled by stale maxQuoteRefreshing: true).
+  expect(screen.getByRole('button', { name: 'Use Max' }).disabled).toBe(false)
+
+  // Completing the stale refresh must not overwrite the newly selected asset's amount.
+  await act(async () =>
+    finishRefresh({
+      success: true,
+      amount: '390000000000000000',
+      quoteId: 'stale-refresh-quote',
+      expiresAt: Date.now() + 60_000,
+      reserve: baseReserve
+    })
+  )
+  expect(screen.getByPlaceholderText('0.00').value).toBe('')
+  expect(screen.queryByText('Maximum sendable')).toBeNull()
+})
+
 it('trusts a valid bound native Max quote over a stale lower cached scanner balance', async () => {
   resolveSendRecipient.mockResolvedValue({ success: true, address: recipient })
   maxSendAmount.mockResolvedValue({

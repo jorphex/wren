@@ -6,7 +6,8 @@ import log from 'electron-log'
 
 const PASSWORD = 'correct horse battery staple'
 const PASSWORD_OPTIONS = { allowWeakPassword: false }
-const SIGNER_PATH = path.resolve(__dirname, '../.userData/signers')
+const USER_DATA_PATH = path.resolve(__dirname, '../.userData-ring')
+const SIGNER_PATH = path.join(USER_DATA_PATH, 'signers')
 const FILE_PATH = path.resolve(__dirname, 'keystore.json')
 const V1_FILE_PATH = path.resolve(__dirname, 'keystore-v1.json')
 
@@ -27,13 +28,15 @@ const legacyEncrypt = (plaintext, password) => {
 const waitForCallback = (action) =>
   new Promise((resolve, reject) => action((error, result) => (error ? reject(error) : resolve(result))))
 
-jest.mock('electron')
+jest.mock('electron', () => ({
+  app: { getPath: () => require('path').resolve(__dirname, '../.userData-ring') }
+}))
 jest.mock('../../../../../main/store/persist')
 
 // Stubs
 const signers = { add: (signer) => store.updateSigner(signer.summary()) }
 // Util
-const clean = () => rm(SIGNER_PATH, { recursive: true, force: true })
+const clean = () => rm(USER_DATA_PATH, { recursive: true, force: true })
 
 let hot, store
 

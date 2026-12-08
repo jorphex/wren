@@ -729,12 +729,14 @@ export class Send extends React.Component {
   setMode(mode, context) {
     if (mode === this.state.mode) return
     clearTimeout(this.quoteExpiryTimer)
+    clearInterval(this.quoteCountdownTimer)
     this.maxSequence += 1
     this.sweepQuoteSequence += 1
     const firstChain = context.assets[0]?.chainId || null
     this.setState({
       amount: '',
       maxQuote: null,
+      maxQuoteRefreshing: false,
       maxQuoteStatus: 'idle',
       maxReview: false,
       mode,
@@ -918,6 +920,7 @@ export class Send extends React.Component {
   resetRequest(clearDraft = false) {
     const clearMaxAmount = Boolean(this.state.maxQuote)
     clearTimeout(this.quoteExpiryTimer)
+    clearInterval(this.quoteCountdownTimer)
     this.maxSequence += 1
     this.queueSequence += 1
     this.sweepQuoteSequence += 1
@@ -932,6 +935,7 @@ export class Send extends React.Component {
       queueing: false,
       copyStatus: '',
       maxQuote: null,
+      maxQuoteRefreshing: false,
       maxQuoteStatus: 'idle',
       maxReview: false,
       requestAccount: '',
@@ -1007,17 +1011,18 @@ export class Send extends React.Component {
                   className={`sendAssetOption ${selected ? 'sendAssetOptionSelected' : ''}`}
                   key={assetKey(asset)}
                   onClick={() => {
-                    this.setState(() => {
-                      this.maxSequence += 1
-                      return {
-                        amount: '',
-                        assetFilter: '',
-                        maxQuote: null,
-                        maxQuoteStatus: 'idle',
-                        maxReview: false,
-                        queueError: '',
-                        selectedAsset: assetKey(asset)
-                      }
+                    clearTimeout(this.quoteExpiryTimer)
+                    clearInterval(this.quoteCountdownTimer)
+                    this.maxSequence += 1
+                    this.setState({
+                      amount: '',
+                      assetFilter: '',
+                      maxQuote: null,
+                      maxQuoteRefreshing: false,
+                      maxQuoteStatus: 'idle',
+                      maxReview: false,
+                      queueError: '',
+                      selectedAsset: assetKey(asset)
                     })
                     this.closePicker()
                   }}

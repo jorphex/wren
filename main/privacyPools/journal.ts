@@ -35,6 +35,10 @@ export function createRelayJournal(root: string, chainId: PrivacyPoolChain, acco
   const file = path.join(directory, `${name}.relay`)
   const scope = Buffer.from(`wren-privacy-pools-relay-v1:${name}`)
   const key = Buffer.from(hkdfSync('sha256', Buffer.from(secret.slice(2), 'hex'), scope, '', 32))
+  let closed = false
+  const assertOpen = () => {
+    if (closed) throw new Error('Relay journal is closed')
+  }
 
   const syncDirectory = async () => {
     if (process.platform === 'win32') return
@@ -48,6 +52,7 @@ export function createRelayJournal(root: string, chainId: PrivacyPoolChain, acco
 
   return {
     async read(): Promise<RelayReservation | null> {
+      assertOpen()
       const stored = await open(file, 'r').catch((error: unknown) => {
         if (missing(error)) return null
         throw error
@@ -57,6 +62,7 @@ export function createRelayJournal(root: string, chainId: PrivacyPoolChain, acco
         const stat = await stored.stat()
         if (!stat.isFile() || stat.size <= 28 || stat.size > 4096) throw new Error('Invalid relay journal')
         const bytes = await stored.readFile()
+        assertOpen()
         const decipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12))
         decipher.setAAD(scope)
         decipher.setAuthTag(bytes.subarray(12, 28))
@@ -67,6 +73,7 @@ export function createRelayJournal(root: string, chainId: PrivacyPoolChain, acco
       }
     },
     async write(entry: RelayReservation) {
+      assertOpen()
       const nonce = randomBytes(12)
       const cipher = createCipheriv('aes-256-gcm', key, nonce)
       cipher.setAAD(scope)
@@ -75,6 +82,7 @@ export function createRelayJournal(root: string, chainId: PrivacyPoolChain, acco
         cipher.final()
       ])
       await mkdir(directory, { recursive: true, mode: 0o700 })
+      assertOpen()
       const tempPath = `${file}.${nonce.toString('hex')}.tmp`
       const temp = await open(tempPath, 'wx', 0o600)
       try {
@@ -84,6 +92,7 @@ export function createRelayJournal(root: string, chainId: PrivacyPoolChain, acco
         } finally {
           await temp.close()
         }
+        assertOpen()
         await rename(tempPath, file)
         await syncDirectory()
       } catch (error) {
@@ -92,6 +101,7 @@ export function createRelayJournal(root: string, chainId: PrivacyPoolChain, acco
       }
     },
     async clear() {
+      assertOpen()
       try {
         await unlink(file)
         await syncDirectory()
@@ -99,6 +109,9 @@ export function createRelayJournal(root: string, chainId: PrivacyPoolChain, acco
         if (!missing(error)) throw error
       }
     },
-    close: () => key.fill(0)
+    close: () => {
+      closed = true
+      key.fill(0)
+    }
   }
 }
