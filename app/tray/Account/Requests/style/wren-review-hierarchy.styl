@@ -400,56 +400,80 @@
     background var(--wren-surface-hover)
 
 .signingReviewAcknowledgements
-  margin 16px 0
+  margin 12px 0
 
 .signingReviewAcknowledgement.approveTransactionWarning
   box-sizing border-box
   height auto
-  margin 0 0 12px
-  padding 14px 16px
+  margin 0 0 10px
+  padding 10px 14px
   border 1px solid rgba(221, 180, 103, .18)
   border-radius var(--wren-radius-sm)
   background var(--wren-warning-soft)
 
   .approveTransactionWarningBody
     display grid
-    gap 8px
-    padding 0
-
-  .approveTransactionWarningTitle
-    display flex
+    height auto
+    grid-template-columns minmax(0, 1fr) auto
+    grid-template-rows auto auto
     align-items center
-    gap 8px
-    margin 0
+    gap 2px 14px
     padding 0
-    color var(--wren-warning)
-    font-size 14px
-    line-height 20px
-    text-transform none
 
-  .approveTransactionWarningIcon
-    display flex
-    width 20px
-    height 20px
-    margin 0
+    .approveTransactionWarningTitle
+      grid-column 1
+      grid-row 1
+      display flex
+      align-items center
+      min-height 0
+      gap 6px
+      margin 0
+      padding 0
+      color var(--wren-warning)
+      font-size 13px
+      font-weight 600
+      line-height 18px
+      text-transform none
 
-    svg
-      width 20px
-      height 20px
+    .approveTransactionWarningIcon
+      display flex
+      flex none
+      width 16px
+      height 16px
+      margin 0
 
-  .approveTransactionWarningMessage
-    margin 0
-    padding 0
-    color var(--wren-text-secondary)
-    font-size 13px
-    line-height 19px
-    text-align left
+      svg
+        width 16px
+        height 16px
 
-  .approveTransactionWarningActions
-    display flex
-    justify-content flex-start
-    margin 0
-    padding 0
+    .approveTransactionWarningMessage
+      grid-column 1
+      grid-row 2
+      margin 0
+      padding 0
+      color var(--wren-text-secondary)
+      font-size 12.5px
+      line-height 18px
+      text-align left
+
+    .approveTransactionWarningActions
+      grid-column 2
+      grid-row 1 / 3
+      display flex
+      justify-content flex-end
+      align-items center
+      margin 0
+      padding 0
+
+      .wrenControl
+        min-height 44px
+        height 44px
+        padding 0 14px
+        white-space nowrap
+
+    .signingReviewAcknowledgementError
+      grid-column 1 / -1
+      margin-top 4px
 
 .signingReviewAcknowledgementError
   color var(--wren-danger)
@@ -557,14 +581,14 @@
     padding 8px 0
 
   .signMessageRaw
-    margin 0 0 16px
-    padding 18px 20px
+    margin 0 0 12px
+    padding 12px 14px
     border 1px solid var(--wren-border-subtle)
-    border-radius var(--wren-radius-md)
+    border-radius var(--wren-radius-sm)
     background var(--wren-surface-card)
     font-family var(--wren-font-ui)
-    font-size 16px
-    line-height 25px
+    font-size var(--wren-type-small)
+    line-height 20px
 
 .signingPermissionCard
   padding 16px 20px
