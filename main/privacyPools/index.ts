@@ -390,8 +390,13 @@ async function open(scope: Scope, approvedSignature?: Hex) {
       session.data = { ...session.data, relay: 'unreadable' }
     }
     assertCurrent(session)
-    session.operation = createPoolOperations(session.chainId, session.account, sdk, rpc, (tx) =>
-      queueTransaction(session, tx)
+    session.operation = createPoolOperations(
+      session.chainId,
+      session.account,
+      sdk,
+      rpc,
+      (tx) => queueTransaction(session, tx),
+      session.journal
     )
   } catch (error) {
     if (current === session) closeSession()

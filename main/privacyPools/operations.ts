@@ -119,7 +119,11 @@ export function createPoolOperations(
     receiptDetails
   }: PoolSession,
   read: ReadRpc,
-  submit: (tx: PreparedTransaction) => Promise<Hex>
+  submit: (tx: PreparedTransaction) => Promise<Hex>,
+  observedSpendStore?: {
+    readObservedSpends: () => Promise<Record<string, string>>
+    writeObservedSpends: (entries: Record<string, string>) => Promise<void>
+  }
 ) {
   const deployments = yieldRoutes[chainId]
   const vault = new EvmPoolVaultChainAdapter({
@@ -128,7 +132,26 @@ export function createPoolOperations(
   })
   const payout = new EvmPayoutRoutingCodec()
   let lastUnsettledFrom: bigint | undefined
+  let observedSpendsLoaded = false
+  let observedSpendsDirty = false
   const observedSpends = new Map<Hex, Hex>()
+  const recordObservedSpend = (commitment: Hex, block: Hex) => {
+    if (observedSpends.get(commitment) === block) return
+    observedSpends.set(commitment, block)
+    observedSpendsDirty = true
+  }
+  const deleteObservedSpend = (commitment: Hex) => {
+    if (observedSpends.delete(commitment)) observedSpendsDirty = true
+  }
+  const persistObservedSpends = async () => {
+    if (!observedSpendsDirty || !observedSpendsLoaded || !observedSpendStore) return
+    try {
+      await observedSpendStore.writeObservedSpends(Object.fromEntries(observedSpends.entries()))
+      observedSpendsDirty = false
+    } catch {
+      // Keep observedSpendsDirty true so the next sync retries persistence.
+    }
+  }
 
   const readContract = async (
     abi: Interface,
@@ -579,7 +602,8 @@ export function createPoolOperations(
         selectedQuote: { relayerInfo: route, quote }
       })
       if (!paymentConfirmed(reservation, receipt)) throw new Error('Unverified private payment receipt')
-      observedSpends.set(commitment, receipt.blockNumber)
+      recordObservedSpend(commitment, receipt.blockNumber)
+      await persistObservedSpends()
       return { hash: receipt.txHash, receipt: await receiptDetails(receipt.txHash, receipt.blockNumber) }
     }
     const total = BigInt(quote.amountSent)
@@ -601,7 +625,8 @@ export function createPoolOperations(
     if (!same(receipt.txHash, txHash) || !paymentConfirmed(reservation, receipt)) {
       throw new Error('Unverified private payment receipt')
     }
-    observedSpends.set(commitment, receipt.blockNumber)
+    recordObservedSpend(commitment, receipt.blockNumber)
+    await persistObservedSpends()
     return { hash: txHash, receipt: await receiptDetails(txHash, receipt.blockNumber) }
   }
 
@@ -730,6 +755,17 @@ export function createPoolOperations(
     spent,
     finalizedSpend,
     async sync() {
+      if (!observedSpendsLoaded && observedSpendStore) {
+        try {
+          const saved = await observedSpendStore.readObservedSpends()
+          for (const [commitment, block] of Object.entries(saved)) {
+            if (!observedSpends.has(hex32(commitment))) observedSpends.set(hex32(commitment), block as Hex)
+          }
+          observedSpendsLoaded = true
+        } catch {
+          // Leave observedSpendsLoaded false so we retry hydration and never overwrite disk with partial state.
+        }
+      }
       // Use the boundary from before discovery so recent SDK updates are included.
       const finalized = await rpc.getFinalizedBlockNumber()
       const unsettledFrom =
@@ -759,6 +795,7 @@ export function createPoolOperations(
         .filter(({ block }) => reorgFrom === undefined || block >= reorgFrom)
       if (!recentSpends.length && !notes.some(recoverable)) {
         if (unsettledFrom !== undefined) lastUnsettledFrom = unsettledFrom
+        await persistObservedSpends()
         return notes
       }
       const fromBlock = recentSpends.length ? reorgFrom : unsettledFrom
@@ -791,7 +828,7 @@ export function createPoolOperations(
         const nullifier = nullifierFor(note)
         const paymentBlock = spent.get(nullifier)
         if (paymentBlock) {
-          observedSpends.set(commitment, paymentBlock)
+          recordObservedSpend(commitment, paymentBlock)
           if (BigInt(paymentBlock) !== BigInt(note.spentAtBlock)) {
             updates.set(note.commitment, { ...note, spentAtBlock: paymentBlock })
           }
@@ -818,12 +855,20 @@ export function createPoolOperations(
         const screened = new Set(leaves.map(hex32))
         for (const { note, timestamp } of commitments) {
           if (timestamp === 0n) continue
+          deleteObservedSpend(hex32(note.commitment))
           updates.set(note.commitment, {
             ...note,
             createdAtBlock: hex(timestamp),
             spentAtBlock: null,
             status: screened.has(hex32(hash.hash([note.label]))) ? NoteStatus.ACTIVE : NoteStatus.PENDING
           })
+        }
+      }
+      if (reorgFrom !== undefined) {
+        for (const [commitment, block] of observedSpends) {
+          if (BigInt(block) < reorgFrom) {
+            deleteObservedSpend(commitment)
+          }
         }
       }
       if (updates.size) {
@@ -836,19 +881,23 @@ export function createPoolOperations(
       if (recentSpends.every(({ block }) => block <= headBlock)) {
         lastUnsettledFrom = unsettledFrom
       }
-      return notes.map((note) => {
+      const synced = notes.map((note) => {
         const updated = updates.get(note.commitment)
         if (updated) return updated
         if (!recoverable(note)) return note
         const nullifier = nullifierFor(note)
         const paymentBlock = spent.get(nullifier)
         if (paymentBlock) {
-          observedSpends.set(hex32(note.commitment), paymentBlock)
+          recordObservedSpend(hex32(note.commitment), paymentBlock)
           return { ...note, status: NoteStatus.SPENT, spentAtBlock: paymentBlock }
         }
         if (exitBlockFor(note, nullifier)) return { ...note, status: NoteStatus.EXIT_PENDING }
         return note
       })
+      // Persist observed spend updates only after importAccount commits restored notes
+      // and all newly observed spends (including recoverable notes) are recorded.
+      await persistObservedSpends()
+      return synced
     },
     async confirmed(reservation: RelayReservation) {
       if (!reservation.hash) return undefined

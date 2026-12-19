@@ -586,6 +586,7 @@ export class Send extends React.Component {
     const sequence = ++this.maxSequence
     const accountId = this.store('selected.current') || ''
     const selectedAsset = assetKey(asset)
+    const recipientResolved = this.state.recipientResolved
     clearTimeout(this.quoteExpiryTimer)
     clearInterval(this.quoteCountdownTimer)
     if (refreshing && this.state.maxQuote) {
@@ -607,7 +608,7 @@ export class Send extends React.Component {
       account: accountId,
       chainId: asset.chainId,
       assetAddress: asset.address,
-      recipient: this.state.recipientResolved || undefined
+      recipient: recipientResolved || undefined
     })
     if (
       !this.mounted ||
@@ -616,6 +617,12 @@ export class Send extends React.Component {
       selectedAsset !== this.state.selectedAsset
     ) {
       return
+    }
+    if (recipientResolved !== this.state.recipientResolved) {
+      return this.setState({
+        maxQuoteRefreshing: false,
+        maxQuoteStatus: this.state.maxQuote ? 'ready' : 'idle'
+      })
     }
     if (!result.success) {
       return this.setState({
@@ -659,6 +666,7 @@ export class Send extends React.Component {
       !selected ||
       !this.state.recipientResolved ||
       amountError ||
+      this.state.maxQuoteRefreshing ||
       this.state.queueing ||
       this.state.requestId
     ) {
@@ -1759,6 +1767,7 @@ export class Send extends React.Component {
       !amountError &&
       Boolean(this.state.amount && this.state.recipientResolved) &&
       !derivationBusy &&
+      !this.state.maxQuoteRefreshing &&
       !this.state.queueing
     const recipientHint =
       this.state.recipientStatus === 'resolving'

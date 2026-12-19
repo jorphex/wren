@@ -1119,6 +1119,53 @@ it('resets maxQuoteRefreshing and ignores stale refresh results when switching a
   expect(screen.queryByText('Maximum sendable')).toBeNull()
 })
 
+it('disables submit while a Max quote auto-refresh is in flight so the amount is not wiped', async () => {
+  let finishRefresh
+  resolveSendRecipient.mockResolvedValue({ success: true, address: recipient })
+  const baseReserve = {
+    feeModel: 'legacy',
+    gasLimit: '21000',
+    gasPrice: '1000000000',
+    executionFee: '21000000000000',
+    l1Fee: '0',
+    total: '21000000000000'
+  }
+  maxSendAmount
+    .mockResolvedValueOnce({
+      success: true,
+      amount: '400000000000000000',
+      quoteId: 'quote-expiring',
+      expiresAt: Date.now() + 250,
+      reserve: baseReserve
+    })
+    .mockReturnValueOnce(new Promise((resolve) => (finishRefresh = resolve)))
+
+  renderSend()
+  const amount = screen.getByPlaceholderText('0.00')
+  fireEvent.change(screen.getByPlaceholderText('Enter an address'), { target: { value: recipient } })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Use Max' }).disabled).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: 'Use Max' }))
+  await screen.findByText('0.4 ETH')
+  await waitFor(() => expect(maxSendAmount).toHaveBeenCalledTimes(2))
+
+  // While auto-refresh is in flight, submit must be disabled and amount preserved.
+  const reviewBtn = screen.getByRole('button', { name: 'Review maximum send' })
+  expect(reviewBtn.disabled).toBe(true)
+  expect(amount.value).toBe('0.4')
+
+  await act(async () =>
+    finishRefresh({
+      success: true,
+      amount: '380000000000000000',
+      quoteId: 'quote-refreshed',
+      expiresAt: Date.now() + 60_000,
+      reserve: baseReserve
+    })
+  )
+  await waitFor(() => expect(amount.value).toBe('0.38'))
+  expect(screen.getByRole('button', { name: 'Review maximum send' }).disabled).toBe(false)
+})
+
 it('trusts a valid bound native Max quote over a stale lower cached scanner balance', async () => {
   resolveSendRecipient.mockResolvedValue({ success: true, address: recipient })
   maxSendAmount.mockResolvedValue({

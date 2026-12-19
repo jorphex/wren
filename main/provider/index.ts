@@ -746,6 +746,8 @@ export class Provider extends EventEmitter {
             }
             try {
               this.assertYearnReviewAllowed(req, earnSignal)
+              this.assertManagedSendRuntimeAuthorization(req)
+              this.assertDappGuardrailReview(req)
             } catch (error) {
               resError(error as Error, payload, res)
               return cb(error as Error)

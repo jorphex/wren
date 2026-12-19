@@ -99,4 +99,36 @@ describe('Stateful invariant model checks', () => {
       reopened.close()
     }
   })
+
+  test('Privacy Pools observed spends journal persists across restarts and rejects post-close access', async () => {
+    const account = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+    const secret = `0x${'7c'.repeat(32)}`
+    const commitment = `0x${'12'.repeat(32)}`
+
+    const writer = createRelayJournal(root, 1, account, secret)
+    await expect(writer.readObservedSpends()).resolves.toEqual({})
+    await writer.writeObservedSpends({ [commitment]: '0x64' })
+    writer.close()
+
+    await expect(writer.readObservedSpends()).rejects.toThrow('Relay journal is closed')
+    await expect(writer.writeObservedSpends({ [commitment]: '0x65' })).rejects.toThrow(
+      'Relay journal is closed'
+    )
+
+    // Simulated restart: fresh journal with same secret reads back observed spends.
+    const restarted = createRelayJournal(root, 1, account, secret)
+    try {
+      await expect(restarted.readObservedSpends()).resolves.toEqual({ [commitment]: '0x64' })
+    } finally {
+      restarted.close()
+    }
+
+    // Wrong secret must fail GCM authentication.
+    const wrongSecret = createRelayJournal(root, 1, account, `0x${'ff'.repeat(32)}`)
+    try {
+      await expect(wrongSecret.readObservedSpends()).rejects.toThrow()
+    } finally {
+      wrongSecret.close()
+    }
+  })
 })
