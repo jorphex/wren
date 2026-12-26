@@ -262,7 +262,7 @@ class FrameAccount {
   private actionRecognitionBindings: Record<string, ActionRecognitionBinding> = {}
   private actionRecognitionVersions: Record<string, number> = {}
   private preparationVersions: Record<string, number> = {}
-  private activeTransactionSigningHandlerId: string | undefined
+  private transactionSignings = new WeakMap<TransactionRequest, AbortController>()
   private preparationTimers: Record<string, ReturnType<typeof setTimeout>> = {}
   private requestAbortCleanup: Record<string, () => void> = {}
   private nextRequestQueueIndex = 0
@@ -2378,16 +2378,17 @@ class FrameAccount {
           }
           const checkBeforeSign = () => beforeSign?.(transactionForSigner(rawTx, signerSummary))
           checkBeforeSign()
-          const signingHandlerId = reviewed?.request?.handlerId
+          const request = reviewed?.request
+          const controller = request ? new AbortController() : undefined
+          if (request && controller) this.transactionSignings.set(request, controller)
           const clearActiveSigning = () => {
-            if (signingHandlerId && this.activeTransactionSigningHandlerId === signingHandlerId) {
-              this.activeTransactionSigningHandlerId = undefined
+            if (request && this.transactionSignings.get(request) === controller) {
+              this.transactionSignings.delete(request)
             }
           }
-          if (signingHandlerId) this.activeTransactionSigningHandlerId = signingHandlerId
-          setPhase('sending-to-signer')
-          if (!['trezor', 'ledger', 'lattice'].includes(s.type)) setPhase('waiting-for-signer')
           try {
+            setPhase('sending-to-signer')
+            if (!['trezor', 'ledger', 'lattice'].includes(s.type)) setPhase('waiting-for-signer')
             s.signTransaction(
               index,
               rawTx,
@@ -2400,7 +2401,8 @@ class FrameAccount {
                 // A hardware signer can queue the request after the initial check.
                 if (phase === 'waiting') checkBeforeSign()
                 setPhase(phase === 'waiting' ? 'waiting-for-signer' : 'sending-to-signer')
-              }
+              },
+              controller?.signal
             )
           } catch (error) {
             clearActiveSigning()
@@ -2416,13 +2418,11 @@ class FrameAccount {
 
   cancelTransactionSigning(handlerId: string) {
     const request = this.requests[handlerId]
-    if (request?.type !== 'transaction' || request.status !== RequestStatus.Pending || !this.signer) {
-      return false
-    }
-    if (this.activeTransactionSigningHandlerId && this.activeTransactionSigningHandlerId !== handlerId) {
-      return false
-    }
-    return signers.get(this.signer)?.cancelTransactionSigning?.() === true
+    if (request?.type !== 'transaction' || request.status !== RequestStatus.Pending) return false
+    const controller = this.transactionSignings.get(request)
+    if (!controller || controller.signal.aborted) return false
+    controller.abort()
+    return true
   }
 
   private reviewedAccountCodeEvidence(rawTx: TransactionData):

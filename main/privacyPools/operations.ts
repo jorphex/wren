@@ -782,17 +782,15 @@ export function createPoolOperations(
       await session.discoverNotes()
       const account = await session.exportAccount()
       const notes = account.notes.filter((note) => assetFor(note) !== undefined)
-      const recentSpends = notes
-        .filter(
-          (note): note is Note & { spentAtBlock: Hex } =>
-            note.status === NoteStatus.SPENT && note.spentAtBlock !== null
-        )
-        .map((note) => {
-          const commitment = hex32(note.commitment)
-          const observed = observedSpends.get(commitment)
-          return { note, commitment, observed, block: BigInt(observed ?? note.spentAtBlock) }
-        })
-        .filter(({ block }) => reorgFrom === undefined || block >= reorgFrom)
+      const recentSpends = notes.flatMap((note) => {
+        const commitment = hex32(note.commitment)
+        const observed = observedSpends.get(commitment)
+        const reported = note.status === NoteStatus.SPENT ? note.spentAtBlock : null
+        if (!reported && !recoverable(note)) return []
+        const block = observed ?? reported
+        if (!block || (!observed && reorgFrom !== undefined && BigInt(block) < reorgFrom)) return []
+        return [{ note, commitment, observed, block: BigInt(block) }]
+      })
       if (!recentSpends.length && !notes.some(recoverable)) {
         if (unsettledFrom !== undefined) lastUnsettledFrom = unsettledFrom
         await persistObservedSpends()
@@ -802,12 +800,15 @@ export function createPoolOperations(
       if (fromBlock === undefined) throw new PoolActionError('Could not check recent pool activity')
       const head = await rpc.getBlockNumber()
       const headBlock = BigInt(head)
-      if (fromBlock > headBlock) return notes
+      if (fromBlock > headBlock + 1n) return notes
       const start = hex(fromBlock > 0n ? fromBlock : 0n)
-      const [recoveries, payments] = await Promise.all([
-        vault.fetchRagequitEvents(start, head),
-        vault.fetchTransactedEvents(start, head)
-      ])
+      const [recoveries, payments] =
+        fromBlock > headBlock
+          ? [[], []]
+          : await Promise.all([
+              vault.fetchRagequitEvents(start, head),
+              vault.fetchTransactedEvents(start, head)
+            ])
       const exits = new Map(
         recoveries
           .filter((event) => same(event.ragequitter, owner))
@@ -817,28 +818,42 @@ export function createPoolOperations(
         const exit = exits.get(hex32(note.commitment))
         return exit && hex32(exit.nullifierHash) === nullifier ? exit.blockNumber : undefined
       }
-      const spent = new Map(
+      const paymentBlocks = new Map(
         payments.flatMap(({ blockNumber, nullifierHashes }) =>
           nullifierHashes.map((nullifier) => [hex32(nullifier), blockNumber] as const)
         )
       )
       const updates = new Map<Hex, Note>()
+      const settledSpends = new Set<Hex>()
       const orphaned: Note[] = []
       for (const { note, commitment, observed, block } of recentSpends) {
         const nullifier = nullifierFor(note)
-        const paymentBlock = spent.get(nullifier)
+        const paymentBlock = paymentBlocks.get(nullifier)
+        const exitBlock = exitBlockFor(note, nullifier)
+        // Discovery can lag the journal, even across multiple syncs. Check the
+        // prefix before the log window only for previously verified spends.
+        if (observed && !paymentBlock && !exitBlock && block <= headBlock && fromBlock > 0n) {
+          if (await spent({ nullifier }, toRpcQuantity(fromBlock - 1n))) {
+            if (recoverable(note)) paymentBlocks.set(nullifier, observed)
+            else settledSpends.add(commitment)
+            continue
+          }
+        }
+        // Recoverable notes get a view-only overlay below until the SDK catches up.
+        if (recoverable(note)) continue
         if (paymentBlock) {
           recordObservedSpend(commitment, paymentBlock)
-          if (BigInt(paymentBlock) !== BigInt(note.spentAtBlock)) {
+          if (unsettledFrom !== undefined && BigInt(paymentBlock) < unsettledFrom) {
+            settledSpends.add(commitment)
+          }
+          if (note.spentAtBlock === null || BigInt(paymentBlock) !== BigInt(note.spentAtBlock)) {
             updates.set(note.commitment, { ...note, spentAtBlock: paymentBlock })
           }
           continue
         }
-        const exitBlock = exitBlockFor(note, nullifier)
         if (exitBlock) {
           updates.set(note.commitment, { ...note, status: NoteStatus.EXIT_PENDING, spentAtBlock: exitBlock })
         } else if (observed && block <= headBlock) {
-          // Missing recent logs only prove a rollback for a spend Wren previously verified.
           orphaned.push(note)
         }
       }
@@ -855,7 +870,6 @@ export function createPoolOperations(
         const screened = new Set(leaves.map(hex32))
         for (const { note, timestamp } of commitments) {
           if (timestamp === 0n) continue
-          deleteObservedSpend(hex32(note.commitment))
           updates.set(note.commitment, {
             ...note,
             createdAtBlock: hex(timestamp),
@@ -864,29 +878,12 @@ export function createPoolOperations(
           })
         }
       }
-      if (reorgFrom !== undefined) {
-        for (const [commitment, block] of observedSpends) {
-          if (BigInt(block) < reorgFrom) {
-            deleteObservedSpend(commitment)
-          }
-        }
-      }
-      if (updates.size) {
-        // Rebuild SDK lineages along with note status. Its SPENT transition is terminal.
-        await session.importAccount({
-          ...account,
-          notes: account.notes.map((note) => updates.get(note.commitment) ?? note)
-        })
-      }
-      if (recentSpends.every(({ block }) => block <= headBlock)) {
-        lastUnsettledFrom = unsettledFrom
-      }
       const synced = notes.map((note) => {
         const updated = updates.get(note.commitment)
         if (updated) return updated
         if (!recoverable(note)) return note
         const nullifier = nullifierFor(note)
-        const paymentBlock = spent.get(nullifier)
+        const paymentBlock = paymentBlocks.get(nullifier)
         if (paymentBlock) {
           recordObservedSpend(hex32(note.commitment), paymentBlock)
           return { ...note, status: NoteStatus.SPENT, spentAtBlock: paymentBlock }
@@ -894,9 +891,23 @@ export function createPoolOperations(
         if (exitBlockFor(note, nullifier)) return { ...note, status: NoteStatus.EXIT_PENDING }
         return note
       })
-      // Persist observed spend updates only after importAccount commits restored notes
-      // and all newly observed spends (including recoverable notes) are recorded.
-      await persistObservedSpends()
+      try {
+        if (updates.size) {
+          // Rebuild SDK lineages along with note status. Its SPENT transition is terminal.
+          await session.importAccount({
+            ...account,
+            notes: account.notes.map((note) => updates.get(note.commitment) ?? note)
+          })
+        }
+        // Stale discovery can replay an orphan on restart. Only retire confirmed spends.
+        for (const commitment of settledSpends) deleteObservedSpend(commitment)
+        if (recentSpends.every(({ block }) => block <= headBlock)) {
+          lastUnsettledFrom = unsettledFrom
+        }
+      } finally {
+        // Verified logs remain evidence even when the SDK import fails.
+        await persistObservedSpends()
+      }
       return synced
     },
     async confirmed(reservation: RelayReservation) {

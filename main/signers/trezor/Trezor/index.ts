@@ -82,7 +82,7 @@ export default class Trezor extends Signer {
   private closed = false
   private lifecycleGeneration = 0
   private activeSigningOperations = new Set<object>()
-  private transactionSigning?: { cancelled: boolean; dispatched: boolean }
+  private readonly closeController = new AbortController()
   private derivationGeneration = 0
   private verificationGeneration = 0
   private activeVerifications = new Set<number>()
@@ -145,11 +145,7 @@ export default class Trezor extends Signer {
     ++this.derivationGeneration
     ++this.verificationGeneration
     this.activeVerifications.clear()
-    if (this.transactionSigning) {
-      this.transactionSigning.cancelled = true
-      if (this.transactionSigning.dispatched) TrezorBridge.cancelCurrentRequest()
-      delete this.transactionSigning
-    }
+    this.closeController.abort()
     this.activeSigningOperations.clear()
     this.clearTimers()
     const cancellation = new Error('Trezor signer closed')
@@ -451,16 +447,18 @@ export default class Trezor extends Signer {
     index: number,
     rawTx: TransactionData,
     cb: Callback<string>,
-    onPhase?: (phase: SignerTransactionPhase) => void
+    onPhase?: (phase: SignerTransactionPhase) => void,
+    requestSignal?: AbortSignal
   ) {
     if (!this.canUseDevice(cb)) return
     const done = this.trackCallback(cb)
-    const signing = { cancelled: false, dispatched: false }
-    this.activeSigningOperations.add(signing)
-    this.transactionSigning = signing
-    onPhase?.('queued')
+    const signal = AbortSignal.any(
+      requestSignal ? [this.closeController.signal, requestSignal] : [this.closeController.signal]
+    )
+    this.activeSigningOperations.add(signal)
 
     try {
+      onPhase?.('queued')
       const compatibleTx = transactionForSigner(rawTx, this.summary())
 
       const signedTx = await sign(compatibleTx, async (tx) => {
@@ -474,13 +472,17 @@ export default class Trezor extends Signer {
         try {
           return await this.runForegroundDeviceRequest(
             async () => {
-              const signature = await TrezorBridge.signTransaction(this.device!, path, trezorTx, () => {
-                if (signing.cancelled)
-                  throw new DeviceError('Transaction signing cancelled', 'Method_Interrupted')
-                onPhase?.('waiting')
-                signing.dispatched = true
-              })
-              if (signing.cancelled) throw new SignerUserRejectedError()
+              const signature = await TrezorBridge.signTransaction(
+                this.device!,
+                path,
+                trezorTx,
+                () => {
+                  if (signal.aborted) throw new SignerUserRejectedError()
+                  onPhase?.('waiting')
+                },
+                signal
+              )
+              if (signal.aborted) throw new SignerUserRejectedError()
               return signature
             },
             this.lifecycleGeneration,
@@ -500,18 +502,8 @@ export default class Trezor extends Signer {
       const err = e as DeviceError
       done(err)
     } finally {
-      if (this.transactionSigning === signing) delete this.transactionSigning
-      this.activeSigningOperations.delete(signing)
+      this.activeSigningOperations.delete(signal)
     }
-  }
-
-  override cancelTransactionSigning() {
-    const signing = this.transactionSigning
-    if (!signing) return false
-    signing.cancelled = true
-    this.emitUpdate()
-    if (signing.dispatched) TrezorBridge.cancelCurrentRequest()
-    return true
   }
 
   hasActiveSigningOperation() {

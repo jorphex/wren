@@ -618,7 +618,7 @@ export class Send extends React.Component {
     ) {
       return
     }
-    if (recipientResolved !== this.state.recipientResolved) {
+    if (asset.native && recipientResolved !== this.state.recipientResolved) {
       return this.setState({
         maxQuoteRefreshing: false,
         maxQuoteStatus: this.state.maxQuote ? 'ready' : 'idle'

@@ -144,14 +144,21 @@ class TrezorBridge extends EventEmitter {
     ).payload.signature
   }
 
-  async signTransaction(device: SuiteDevice, path: string, transaction: unknown, onDispatch?: () => void) {
+  async signTransaction(
+    device: SuiteDevice,
+    path: string,
+    transaction: unknown,
+    onDispatch?: () => void,
+    signal?: AbortSignal
+  ) {
     return (
       await this.request(
         'ethereumSignTransaction',
         { path, transaction },
         txSignatureSchema,
         device,
-        onDispatch
+        onDispatch,
+        signal
       )
     ).payload
   }
@@ -162,12 +169,16 @@ class TrezorBridge extends EventEmitter {
     this.reset(new DeviceError('Request cancelled in Wren', 'Method_Interrupted'))
   }
 
-  private reset(error: Error) {
-    ++this.generation
+  private disposeClient() {
     const client = this.client
     delete this.client
     this.initialized = false
     void client?.dispose()
+  }
+
+  private reset(error: Error) {
+    ++this.generation
+    this.disposeClient()
     this.pending.forEach((reject) => reject(error))
     this.pending.clear()
     this.requestQueue = Promise.resolve()
@@ -209,11 +220,12 @@ class TrezorBridge extends EventEmitter {
     params: Record<string, unknown>,
     schema: S,
     device?: SuiteDevice,
-    onDispatch?: () => void
+    onDispatch?: () => void,
+    signal?: AbortSignal
   ): Promise<{ payload: z.output<S>; device?: DeviceIdentity }> {
     const generation = this.generation
     const ensureCurrent = () => {
-      if (this.closed || generation !== this.generation)
+      if (this.closed || generation !== this.generation || signal?.aborted)
         throw new DeviceError('Trezor operation cancelled', 'Method_Interrupted')
     }
     const job = this.requestQueue
@@ -266,7 +278,8 @@ class TrezorBridge extends EventEmitter {
                 })
             ),
             300_000,
-            new DeviceError('Trezor Suite request timed out. Connect again to retry.', 'Method_Timeout')
+            new DeviceError('Trezor Suite request timed out. Connect again to retry.', 'Method_Timeout'),
+            signal
           )
           ensureCurrent()
           if (!response || response.success !== true) {
@@ -334,7 +347,7 @@ class TrezorBridge extends EventEmitter {
       )
     })
   }
-  private withDeadline<T>(operation: Promise<T>, timeout: number, error: DeviceError) {
+  private withDeadline<T>(operation: Promise<T>, timeout: number, error: DeviceError, signal?: AbortSignal) {
     let timer: ReturnType<typeof setTimeout>
     let cancel: (error: Error) => void
     const deadline = new Promise<never>((_resolve, reject) => {
@@ -342,7 +355,14 @@ class TrezorBridge extends EventEmitter {
       this.pending.add(cancel)
       timer = setTimeout(() => reject(error), timeout)
     })
+    const interrupt = () => {
+      // Only the running job owns the socket. Queued jobs will open a fresh client.
+      cancel(new DeviceError('Transaction signing cancelled', 'Method_Interrupted'))
+      this.disposeClient()
+    }
+    signal?.addEventListener('abort', interrupt, { once: true })
     return Promise.race([operation, deadline]).finally(() => {
+      signal?.removeEventListener('abort', interrupt)
       clearTimeout(timer!)
       this.pending.delete(cancel!)
     })

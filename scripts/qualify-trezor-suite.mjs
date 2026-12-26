@@ -794,6 +794,16 @@ try {
       await adapter.connect()
     })
   }
+  const transaction = {
+    chainId: '0x1',
+    type: '0x0',
+    nonce: '0x0',
+    gasLimit: '0x5208',
+    gasPrice: '0x1',
+    value: '0x0',
+    data: '0x',
+    to: address
+  }
   for (const pauseAt of ['cancel', 'queue', 'handshake'])
     await check(
       pauseAt === 'cancel'
@@ -807,17 +817,8 @@ try {
         await waitFor(() => held)
         const socket = held.ws
         const before = requests.length
-        const transaction = {
-          chainId: '0x1',
-          type: '0x0',
-          nonce: '0x0',
-          gasLimit: '0x5208',
-          gasPrice: '0x1',
-          value: '0x0',
-          data: '0x',
-          to: address
-        }
         let paused = false
+        const controller = new AbortController()
         const signing = new Promise((resolve, reject) => {
           connected.signTransaction(
             0,
@@ -825,7 +826,8 @@ try {
             (error, result) => (error ? reject(error) : resolve(result)),
             (phase) => {
               if (phase === 'waiting' && paused) throw new Error('Earn vault data is off.')
-            }
+            },
+            controller.signal
           )
         })
         const rejected = assert.rejects(signing, (error) =>
@@ -837,7 +839,7 @@ try {
           (signature) => ({ signature }),
           (error) => ({ error })
         )
-        if (pauseAt === 'cancel') assert.equal(connected.cancelTransactionSigning(), true)
+        if (pauseAt === 'cancel') controller.abort()
         if (pauseAt === 'queue') paused = true
         mode = pauseAt === 'handshake' ? 'hold-handshake' : 'normal'
         socket.send(JSON.stringify({ id: held.message.id, success: true, payload: { address }, device }))
@@ -868,19 +870,31 @@ try {
         assert.equal(connected.status, 'ready')
       }
     )
+  await check('declining a transaction preserves the next queued Suite request', async () => {
+    mode = 'hold'
+    held = undefined
+    const controller = new AbortController()
+    const signing = new Promise((resolve, reject) => {
+      connected.signTransaction(
+        0,
+        transaction,
+        (error, result) => (error ? reject(error) : resolve(result)),
+        undefined,
+        controller.signal
+      )
+    })
+    const rejected = assert.rejects(signing, (error) => error.code === 4001)
+    await waitFor(() => held)
+    const following = bridge.signMessage(connected.device, `${basePath}/0`, '02')
+    mode = 'normal'
+    controller.abort()
+    const [, signature] = await Promise.all([rejected, following])
+    assert.equal(verifyMessage(getBytes('0x02'), `0x${signature}`).toLowerCase(), address)
+  })
   await check('cancellation settles Wren calls and rejects queued work', async () => {
     mode = 'hold'
     held = undefined
-    const active = sign('signTransaction', 0, {
-      chainId: '0x1',
-      type: '0x0',
-      nonce: '0x0',
-      gasLimit: '0x5208',
-      gasPrice: '0x1',
-      value: '0x0',
-      data: '0x',
-      to: address
-    })
+    const active = sign('signTransaction', 0, transaction)
     const activeRejected = assert.rejects(active)
     await waitFor(() => held)
     const queuedRejected = assert.rejects(bridge.signMessage(connected.device, `${basePath}/0`, '01'))

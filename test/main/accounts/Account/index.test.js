@@ -2985,7 +2985,13 @@ describe('#signTransaction', () => {
     await flushPromises()
 
     expect(inspectTransactionAccountCode).toHaveBeenCalledWith(rawTx, expect.any(Object))
-    expect(signer.signTransaction).toHaveBeenCalledWith(1, rawTx, expect.any(Function), expect.any(Function))
+    expect(signer.signTransaction).toHaveBeenCalledWith(
+      1,
+      rawTx,
+      expect.any(Function),
+      expect.any(Function),
+      expect.any(AbortSignal)
+    )
     expect(callback).toHaveBeenCalledTimes(1)
     expect(callback).toHaveBeenCalledWith(null, '0xsigned')
     expect(accounts.setSigningProgress.mock.calls.map((call) => call[2])).toEqual([
@@ -3020,16 +3026,43 @@ describe('#signTransaction', () => {
     expect(signer.signTransaction).not.toHaveBeenCalled()
   })
 
-  it('forwards an active transaction cancellation to the selected signer', () => {
+  it('leaves a shared signer alone when declining during account-code revalidation', async () => {
+    const check = Promise.withResolvers()
+    inspectTransactionAccountCode.mockReturnValueOnce(check.promise)
     const rawTx = validTransaction()
-    const signer = { cancelTransactionSigning: jest.fn(() => true) }
+    const signer = { addresses: [accountState.address], cancelTransactionSigning: jest.fn(() => true) }
     account.signer = 'signer-id'
-    signers.get.mockReturnValueOnce(signer)
+    signers.get.mockReturnValue(signer)
     const request = addReviewedTransaction(rawTx)
     request.status = RequestStatus.Pending
+    const callback = jest.fn()
+    account.signTransaction(rawTx, callback)
+    const cancelled = account.cancelTransactionSigning(request.handlerId)
+    request.status = RequestStatus.Declined
+    check.resolve(accountCodeEvidence())
+    await flushPromises()
 
+    expect(cancelled).toBe(false)
+    expect(signer.cancelTransactionSigning).not.toHaveBeenCalled()
+    expect(callback).toHaveBeenCalledWith(expect.objectContaining({ code: 4001 }))
+  })
+
+  it('cancels only the signing operation for the pending request', async () => {
+    const rawTx = validTransaction()
+    const signer = { addresses: [accountState.address], signTransaction: jest.fn() }
+    account.signer = 'signer-id'
+    signers.get.mockReturnValue(signer)
+    const request = addReviewedTransaction(rawTx)
+    request.status = RequestStatus.Pending
+    account.signTransaction(rawTx, jest.fn())
+    await flushPromises()
+
+    const [, , done, , signal] = signer.signTransaction.mock.calls[0]
+    expect(signal.aborted).toBe(false)
     expect(account.cancelTransactionSigning(request.handlerId)).toBe(true)
-    expect(signer.cancelTransactionSigning).toHaveBeenCalledTimes(1)
+    expect(signal.aborted).toBe(true)
+    done(new Error('cancelled'))
+    expect(account.cancelTransactionSigning(request.handlerId)).toBe(false)
   })
 
   it.each([
@@ -3191,7 +3224,13 @@ describe('#signTransaction', () => {
     account.signTransaction(rawTx, callback)
     await flushPromises()
 
-    expect(signer.signTransaction).toHaveBeenCalledWith(0, rawTx, expect.any(Function), expect.any(Function))
+    expect(signer.signTransaction).toHaveBeenCalledWith(
+      0,
+      rawTx,
+      expect.any(Function),
+      expect.any(Function),
+      undefined
+    )
     expect(callback).toHaveBeenCalledWith(null, '0xsigned')
   })
 

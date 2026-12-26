@@ -1,4 +1,5 @@
 import { TransactionFactory } from '@ethereumjs/tx'
+import { GasFeesSource } from '../../../../../resources/domain/transaction'
 import type { SuiteDevice as TrezorDevice } from '../../../../../main/signers/trezor/bridge'
 
 import { Derivation } from '../../../../../main/signers/Signer/derive'
@@ -25,6 +26,7 @@ function deferred<T>(): Deferred<T> {
 
 const device = { path: 'trezor-test-path', features: undefined } as TrezorDevice
 const rawTransaction = {
+  gasFeesSource: GasFeesSource.Frame,
   nonce: '0x1',
   gasPrice: '0x1',
   gasLimit: '0x5208',
@@ -299,11 +301,12 @@ describe('Trezor lifecycle', () => {
     const signer = createSigner()
     const callback = jest.fn()
     const onPhase = jest.fn()
-    const signing = signer.signTransaction(0, rawTransaction, callback, onPhase)
+    const controller = new AbortController()
+    const signing = signer.signTransaction(0, rawTransaction, callback, onPhase, controller.signal)
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(signer.cancelTransactionSigning()).toBe(true)
+    controller.abort()
     expect(cancel).not.toHaveBeenCalled()
     dispatchGate.resolve(undefined)
     await signing
@@ -316,30 +319,65 @@ describe('Trezor lifecycle', () => {
 
   it('cancels the active Trezor prompt and rejects a late signature result', async () => {
     const signature = deferred<typeof transactionSignature>()
+    const aborted = jest.fn()
     jest
       .spyOn(TrezorBridge, 'signTransaction')
-      .mockImplementation(async (_device, _path, _tx, onDispatch) => {
+      .mockImplementation(async (_device, _path, _tx, onDispatch, signal) => {
+        signal?.addEventListener('abort', aborted)
         onDispatch?.()
         return signature.promise
       })
-    const cancel = jest.spyOn(TrezorBridge, 'cancelCurrentRequest').mockImplementation(() => undefined)
     const signer = createSigner()
     const callback = jest.fn()
     const onPhase = jest.fn()
-    const signing = signer.signTransaction(0, rawTransaction, callback, onPhase)
+    const controller = new AbortController()
+    const signing = signer.signTransaction(0, rawTransaction, callback, onPhase, controller.signal)
     await Promise.resolve()
     await Promise.resolve()
 
     expect(signer.hasActiveSigningOperation()).toBe(true)
     expect(onPhase).toHaveBeenCalledWith('waiting')
-    expect(signer.cancelTransactionSigning()).toBe(true)
-    expect(cancel).toHaveBeenCalledTimes(1)
+    controller.abort()
+    expect(aborted).toHaveBeenCalledTimes(1)
     signature.resolve(transactionSignature)
     await signing
 
     expect(callback.mock.calls[0][0]).toMatchObject({ code: USER_REJECTED_REQUEST })
     expect(callback.mock.calls[0][1]).toBeUndefined()
     expect(signer.hasActiveSigningOperation()).toBe(false)
+    signer.close()
+  })
+
+  it('declines the second account on a shared Trezor without interrupting the first prompt', async () => {
+    const firstAnswer = deferred<typeof transactionSignature>()
+    const first = new AbortController()
+    const second = new AbortController()
+    const signer = createSigner()
+    signer.addresses = [signedFixture.getSenderAddress().toString(), rawTransaction.to]
+    const firstDone = jest.fn()
+    const secondDone = jest.fn()
+    const firstInterrupted = jest.fn()
+    jest
+      .spyOn(TrezorBridge, 'signTransaction')
+      .mockImplementationOnce(async (_device, _path, _tx, dispatch, signal) => {
+        signal?.addEventListener('abort', firstInterrupted)
+        dispatch?.()
+        return firstAnswer.promise
+      })
+      .mockImplementationOnce(async (_device, _path, _tx, dispatch) => {
+        await firstAnswer.promise
+        dispatch?.()
+        return transactionSignature
+      })
+    const active = signer.signTransaction(0, rawTransaction, firstDone, undefined, first.signal)
+    const queued = signer.signTransaction(1, rawTransaction, secondDone, undefined, second.signal)
+    second.abort()
+    firstAnswer.resolve(transactionSignature)
+    await Promise.all([active, queued])
+
+    expect(firstInterrupted).not.toHaveBeenCalled()
+    expect(firstDone).toHaveBeenCalledWith(null, expect.stringMatching(/^0x/))
+    expect(secondDone.mock.calls[0][0]).toMatchObject({ code: USER_REJECTED_REQUEST })
     signer.close()
   })
 })

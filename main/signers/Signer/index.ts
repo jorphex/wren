@@ -116,15 +116,12 @@ export default class Signer extends EventEmitter {
     index: number,
     rawTx: TransactionData,
     cb: Callback<string>,
-    _onPhase?: (phase: SignerTransactionPhase) => void
+    _onPhase?: (phase: SignerTransactionPhase) => void,
+    _signal?: AbortSignal
   ) {
     const error = new Error(`Signer: ${this.type} did not implement a signTransaction method`)
     log.warn(error.message)
     cb(error, undefined)
-  }
-
-  cancelTransactionSigning() {
-    return false
   }
 
   signTypedData(index: number, typedMessage: TypedMessage, cb: Callback<string>) {

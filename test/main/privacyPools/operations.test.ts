@@ -1,5 +1,5 @@
 import { EvmPayoutRoutingCodec, NoteManager, NoteStatus, type Note } from '@0xbow/privacy-pools-v2-sdk'
-import { Interface, formatUnits, parseEther, toQuantity } from 'ethers'
+import { Interface, ZeroHash, formatUnits, parseEther, toQuantity } from 'ethers'
 import { shieldAmountError } from '../../../resources/domain/privacyPoolAmounts'
 import { nativeAsset, yieldRoutes } from '../../../main/privacyPools/deployments'
 import { createPoolOperations } from '../../../main/privacyPools/operations'
@@ -29,6 +29,151 @@ it('uses the finalized block number when eth_call rejects the finalized tag', as
   block.mockResolvedValueOnce({ status: 'unsupported' })
   await expect(operation.finalizedSpend(reservation)).resolves.toBeUndefined()
   expect(read.mock.calls.map(([, params]) => params[1])).toEqual(['finalized', '0x10', 'finalized'])
+})
+
+describe('journaled Privacy Pools spends', () => {
+  const owner = `0x${'11'.repeat(20)}` as const
+  const commitment = `0x${'01'.repeat(32)}` as const
+  const abi = new Interface(['function spentNullifiers(uint256) view returns (uint256)'])
+
+  function fixture(finalized: string, consumed = false) {
+    let saved: Record<string, string> = { [commitment]: '0x7' }
+    const journal = {
+      readObservedSpends: jest.fn(async () => ({ ...saved })),
+      writeObservedSpends: jest.fn(async (entries: Record<string, string>) => {
+        saved = entries
+      })
+    }
+    const read = jest.fn(async () => abi.encodeFunctionResult('spentNullifiers', [consumed ? 1n : 0n]))
+    const reopen = () => {
+      const notes = new NoteManager({})
+      notes.addNote({
+        tokenId: nativeAsset,
+        ownerAddress: owner,
+        commitment,
+        label: '0x01',
+        isOwned: true,
+        status: NoteStatus.ACTIVE,
+        value: '0x3e8',
+        createdAtBlock: '0x01',
+        spentAtBlock: null,
+        noteAddressHash: commitment,
+        noteSecret: '0x06',
+        txHash: `0x${'11'.repeat(32)}`
+      })
+      notes.updateNoteStatus(commitment, NoteStatus.SPENT, '0x7')
+      const importAccount = jest.fn(notes.importState.bind(notes))
+      const exportAccount = jest.fn(async () => notes.exportState())
+      const payments: { eventName: string; blockNumber: string; args: object }[] = []
+      const operation = createPoolOperations(
+        1,
+        owner,
+        {
+          keys: { privateNullifyingKey: '0x06' },
+          hash: { hash: (inputs: string[]) => inputs[inputs.length - 1] },
+          aspClient: { getAssociationSetLeaves: async () => ['0x01'] },
+          session: {
+            discoverNotes: jest.fn(),
+            exportAccount,
+            importAccount
+          },
+          rpc: {
+            getFinalizedBlockNumber: async () => ({ status: 'finalized', blockNumber: finalized }),
+            getBlockNumber: async () => '0xa',
+            getLogsPaginated: async ({ events }: { events: { name: string }[] }) =>
+              payments.filter((log) => log.eventName === events[0]?.name),
+            readContract: async () => 1n
+          }
+        } as unknown as PoolSession,
+        read,
+        jest.fn(),
+        journal
+      )
+      return { operation, importAccount, exportAccount, payments }
+    }
+    return { reopen, journal, read }
+  }
+
+  it.each(['0x8', '0xa'])(
+    'restores an orphan across repeated restarts with stale discovery and finality at %s',
+    async (finalized) => {
+      const { reopen } = fixture(finalized)
+      for (let restart = 0; restart < 2; restart++) {
+        const { operation } = reopen()
+        expect(await operation.sync()).toMatchObject([{ status: NoteStatus.ACTIVE, spentAtBlock: null }])
+      }
+    }
+  )
+
+  it('keeps a replacement mined before the new finality boundary spent', async () => {
+    const { reopen, read, journal } = fixture('0x8', true)
+    const { operation } = reopen()
+    read.mockRejectedValueOnce(new Error('RPC unavailable'))
+    await expect(operation.sync()).rejects.toThrow('RPC unavailable')
+    expect(await journal.readObservedSpends()).toEqual({ [commitment]: '0x7' })
+    expect(await operation.sync()).toMatchObject([{ status: NoteStatus.SPENT }])
+    expect(read).toHaveBeenCalledWith('eth_call', [expect.any(Object), '0x8'])
+    expect(await journal.readObservedSpends()).toEqual({})
+  })
+
+  it('retries a failed restoration without losing the observed spend', async () => {
+    const { reopen, journal } = fixture('0x6')
+    const { operation, importAccount } = reopen()
+    importAccount.mockRejectedValueOnce(new Error('Import failed'))
+    await expect(operation.sync()).rejects.toThrow('Import failed')
+    expect(journal.writeObservedSpends).not.toHaveBeenCalled()
+    expect(await operation.sync()).toMatchObject([{ status: NoteStatus.ACTIVE, spentAtBlock: null }])
+    expect(importAccount).toHaveBeenCalledTimes(2)
+  })
+
+  it('retains a newly verified replacement if importing its block fails before a reorg', async () => {
+    const { reopen, journal } = fixture('0x6')
+    journal.readObservedSpends.mockResolvedValueOnce({})
+    const { operation, importAccount, payments } = reopen()
+    payments.push({
+      eventName: 'Transacted',
+      blockNumber: '0x8',
+      args: {
+        outputCommitments: [],
+        nullifierHashes: [BigInt(commitment)],
+        asset: nativeAsset,
+        withdrawnValue: 1000n,
+        caller: owner
+      }
+    })
+    importAccount.mockRejectedValueOnce(new Error('Import failed'))
+    await expect(operation.sync()).rejects.toThrow('Import failed')
+    expect(await journal.readObservedSpends()).toEqual({ [commitment]: '0x8' })
+    payments.pop()
+    expect(await operation.sync()).toMatchObject([{ status: NoteStatus.ACTIVE, spentAtBlock: null }])
+  })
+
+  it('checks for earlier replacements when the journal first becomes readable on a later sync', async () => {
+    const { reopen, journal } = fixture('0x6', true)
+    journal.readObservedSpends.mockRejectedValueOnce(new Error('Temporarily unavailable'))
+    const { operation } = reopen()
+    expect(await operation.sync()).toMatchObject([{ status: NoteStatus.SPENT }])
+    expect(await operation.sync()).toMatchObject([{ status: NoteStatus.SPENT }])
+  })
+
+  it('checks a journaled spend first discovered after the scan boundary advanced', async () => {
+    const { reopen } = fixture('0x6', true)
+    const { operation, exportAccount } = reopen()
+    exportAccount.mockResolvedValueOnce({ ...(await exportAccount()), notes: [] })
+    expect(await operation.sync()).toEqual([])
+    expect(await operation.sync()).toMatchObject([{ status: NoteStatus.SPENT }])
+  })
+
+  it('keeps a finalized journaled spend out of the balance while SDK status lags', async () => {
+    const { reopen } = fixture('0x8', true)
+    const { operation, exportAccount } = reopen()
+    const snapshot = await exportAccount()
+    exportAccount.mockResolvedValueOnce({
+      ...snapshot,
+      notes: snapshot.notes.map((note) => ({ ...note, status: NoteStatus.ACTIVE, spentAtBlock: null }))
+    })
+    expect(await operation.sync()).toMatchObject([{ status: NoteStatus.SPENT }])
+  })
 })
 
 it('reconciles recent spend logs before and after SDK discovery records the spends', async () => {
@@ -90,7 +235,7 @@ it('reconciles recent spend logs before and after SDK discovery records the spen
         readContract: readCommitment
       }
     } as unknown as PoolSession,
-    jest.fn(),
+    async () => ZeroHash,
     jest.fn()
   )
   noteManager.updateNoteStatus('0x04', NoteStatus.SPENT, '0x05')

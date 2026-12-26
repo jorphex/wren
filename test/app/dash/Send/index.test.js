@@ -1493,6 +1493,26 @@ it('preserves an unavailable explicit asset instead of silently sending the fall
   expect(queueSend).not.toHaveBeenCalled()
 })
 
+it('keeps token Max when the pending recipient resolves before the balance returns', async () => {
+  const lookup = Promise.withResolvers()
+  const maximum = Promise.withResolvers()
+  resolveSendRecipient.mockReturnValue(lookup.promise)
+  maxSendAmount.mockReturnValue(maximum.promise)
+  const { store } = renderSend()
+  fireEvent.click(screen.getByRole('button', { name: 'Choose an asset' }))
+  setDashStep(store, 'assetPicker', 'Choose an asset')
+  fireEvent.click(screen.getByRole('button', { name: 'Select USDC on Base' }))
+  closeDashStep(store)
+  fireEvent.change(screen.getByPlaceholderText('Enter an address'), { target: { value: recipient } })
+  await waitFor(() => expect(resolveSendRecipient).toHaveBeenCalledWith(recipient))
+  fireEvent.click(screen.getByRole('button', { name: 'Use Max' }))
+  await act(async () => lookup.resolve({ success: true, address: recipient }))
+  await act(async () => maximum.resolve({ success: true, amount: '100000000' }))
+
+  expect(screen.getByPlaceholderText('0.00').value).toBe('100')
+  expect(screen.getByRole('button', { name: 'Review send' }).disabled).toBe(false)
+})
+
 it('ignores a delayed Max result after the selected asset changes', async () => {
   let finishMax
   maxSendAmount.mockReturnValue(new Promise((resolve) => (finishMax = resolve)))
