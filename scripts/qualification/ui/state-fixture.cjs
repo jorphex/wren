@@ -250,12 +250,28 @@ const accountAccessRequest = () => ({
   payload: { id: 70, jsonrpc: '2.0', method: 'eth_requestAccounts', params: [] }
 })
 
-const messageReviewRequest = () => ({
-  handlerId: 'qualification-message-review',
+const messageReviewRequest = (warnings = false) => ({
+  handlerId: warnings ? 'qualification-message-review-warnings' : 'qualification-message-review',
   type: 'sign',
   account: QUALIFICATION_ACCOUNT,
   origin: 'workshop',
   payload: { id: 68, jsonrpc: '2.0', method: 'personal_sign', params: [] },
+  ...(warnings
+    ? {
+        approvals: [
+          {
+            type: 'approveDangerousSignature',
+            approved: false,
+            data: {
+              title: 'Message signature warnings',
+              message: '1 warning in this signature.',
+              confirmLabel: 'Accept warnings',
+              riskCodes: 'legacy-eth-sign'
+            }
+          }
+        ]
+      }
+    : {}),
   data: {
     rawMessage: '0x5265766965772074686973206578616374206d6573736167652e',
     decodedMessage: 'Review this exact message.',
@@ -265,7 +281,7 @@ const messageReviewRequest = () => ({
       origin: 'workshop.example',
       encoding: 'utf8',
       byteLength: 26,
-      risks: []
+      risks: warnings ? ['legacy-eth-sign'] : []
     }
   }
 })
@@ -2496,7 +2512,7 @@ const fixtureFor = (scenario) => {
   ) {
     const request =
       scenario.state === 'signature-message-review'
-        ? messageReviewRequest()
+        ? messageReviewRequest(Boolean(scenario.warnings))
         : scenario.state === 'signature-typed-data-review'
           ? scenario.authorityReview
             ? tokenAuthorityReviewRequest(scenario.authorityReview)

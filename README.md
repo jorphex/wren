@@ -44,7 +44,7 @@ events.
 Live monitoring starts at the current chain position and resumes from saved
 progress. Mined transaction alerts appear while Wren is hidden and within 60
 seconds of the block timestamp. Catch-up entries are silent. Alerts omit amounts
-and addresses, and clicking opens the transaction in the configured explorer.
+and addresses, and clicking opens Wren's Activity view.
 Use **Wallet activity notifications** in Settings to turn them off.
 
 Open **Find earlier activity** to scan up to 20 finalized blocks at a time

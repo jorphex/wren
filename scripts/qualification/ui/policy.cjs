@@ -3898,7 +3898,47 @@ const scenarioMatrix = ({ includeReview = false } = {}) => {
               ready: '.messageSigningReview',
               requiredControls: ['Back', 'Copy signing account address', 'Decline', 'Sign message'],
               requiredText: ['Sign a message', 'workshop.example', 'Review this exact message.'],
-              layoutExpectations: [{ kind: 'viewport-bottom', selector: '.signingDecisionShelf' }]
+              layoutExpectations: [
+                { kind: 'viewport-bottom', selector: '.signingDecisionShelf' },
+                {
+                  kind: 'computed-style',
+                  selector: '.signMessageRaw',
+                  property: 'fontSize',
+                  value: '13px'
+                }
+              ]
+            },
+            {
+              id: 'tray-signature-message-review-warnings-full-1',
+              renderer: 'tray',
+              state: 'signature-message-review',
+              warnings: true,
+              scale: 1,
+              logicalWidth: 620,
+              logicalHeight: FULL_SHELL_HEIGHT,
+              ready: '.signingReviewAcknowledgement',
+              requiredControls: ['Back', 'Copy signing account address', 'Accept warnings', 'Decline'],
+              requiredText: [
+                'Sign a message',
+                'workshop.example',
+                'Review this exact message.',
+                'Message signature warnings'
+              ],
+              layoutExpectations: [
+                { kind: 'viewport-bottom', selector: '.signingDecisionShelf' },
+                {
+                  kind: 'computed-style',
+                  selector: '.signMessageRaw',
+                  property: 'fontSize',
+                  value: '13px'
+                },
+                {
+                  kind: 'computed-style',
+                  selector: '.signingReviewAcknowledgement .approveTransactionWarningBody',
+                  property: 'display',
+                  value: 'grid'
+                }
+              ]
             },
             {
               id: 'tray-signature-typed-data-review-full-1',

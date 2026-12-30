@@ -87,6 +87,12 @@ updates:
       - dependency-name: uuid
         update-types:
           - version-update:semver-major
+      # viem >= 2.46 breaks @0xbow/privacy-pools-v2-sdk ViemRPCInteractor publicClient
+      # type assignability. Remove this ignore once the SDK supports newer viem types.
+      - dependency-name: viem
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
     groups:
       react:
         patterns:
