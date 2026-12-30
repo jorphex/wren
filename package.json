@@ -41,7 +41,7 @@
     "typecheck": "tsc --project tsconfig.build.json --noEmit",
     "format": "prettier --write '**/*.{yml,json,md,html,ts,js}'",
     "format:check": "prettier --check '**/*.{yml,json,md,html,ts,js}'",
-    "verify:ci": "npm run format:check && npm run lint && npm run typecheck && npm run compile && npm test && npm run test:e2e && npm run test:usbAdapters",
+    "verify:ci": "npm run audit:release && npm run format:check && npm run lint && npm run typecheck && npm run compile && npm test && npm run test:e2e && npm run test:usbAdapters",
     "prod": "npm run compile && npm run bundle && npm run launch",
     "compile:clean": "rimraf compiled",
     "compile": "npm run compile:clean && npm run copy-assets && npm run brand:verify && node scripts/verify-tray-icons.mjs && tsc --project tsconfig.build.json && node scripts/write-build-identity.mjs",
@@ -287,7 +287,8 @@
     "@ledgerhq/hw-transport-node-hid-noevents": {
       "@ledgerhq/hw-transport": "$@ledgerhq/hw-transport"
     },
-    "tar@>=7.0.0 <8.1.2": "8.1.2"
+    "tar@>=7.0.0 <8.2.3": "8.2.3",
+    "parse5@>=7.0.0 <8.1.1": "8.1.1"
   },
   "lavamoat": {
     "allowScripts": {
